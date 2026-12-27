@@ -3,7 +3,11 @@
 // corrected and re-checked. Ids are stable: saved feedback is keyed by them.
 
 import {
+  computeBackControlPoses,
   computeFinishPoses,
+  computeGuardPullPoses,
+  computeMountPoses,
+  computeOpponentMountPoses,
   computeScenePoses,
   type BottomPoseInput,
   type FinishKind,
@@ -49,6 +53,8 @@ export type LabScene = Readonly<{
   bottom?: Partial<BottomPoseInput>;
   top?: Partial<TopPoseInput>;
   finish?: FinishKind;
+  // A position with its own generator (standing, back control, mount).
+  poses?: (tMs: number) => ScenePoses;
 }>;
 
 export const LAB_SCENES: readonly LabScene[] = Object.freeze([
@@ -66,6 +72,26 @@ export const LAB_SCENES: readonly LabScene[] = Object.freeze([
     id: "side_control", group: "基本姿勢", label: "サイドコントロール",
     check: "上は胸を合わせて直角に乗り、枕と脇差しで固定。下は仰向けで肘を締めてフレームを作る。",
     bottom: { guard: "SIDE_CONTROL" },
+  },
+  {
+    id: "standing", group: "基本姿勢", label: "立ち組み",
+    check: "両者とも足裏全体でマットに立つ。下の選手（白）が襟と袖、相手が両襟を持つ。",
+    poses: (t) => computeGuardPullPoses(t, 0),
+  },
+  {
+    id: "back_control", group: "基本姿勢", label: "バックコントロール",
+    check: "白が相手の背中につき、両足のかかとを相手の内ももに掛ける。片腕は肩の上、片腕は脇の下から胸の前で握る。",
+    poses: (t) => computeBackControlPoses(t, 0),
+  },
+  {
+    id: "mount_top", group: "基本姿勢", label: "マウント（白が上）",
+    check: "白が相手の腹にまたがり、両膝をマットに着ける。下の相手は膝を立て、両手で腰を押す。",
+    poses: (t) => computeMountPoses(t),
+  },
+  {
+    id: "mount_bottom", group: "基本姿勢", label: "マウント（相手が上）",
+    check: "相手が白の腹にまたがる。白は膝を立て、両手で相手の腰を押してフレームを作る。",
+    poses: (t) => computeOpponentMountPoses(t, 1),
   },
   {
     id: "exhausted", group: "基本姿勢", label: "スタミナ切れ",
@@ -144,6 +170,7 @@ export function sceneById(id: string): LabScene {
 // `tMs` is the scene clock: idle time for live scenes, time since the
 // technique resolved for finish tableaux.
 export function computeLabPoses(scene: LabScene, tMs: number): ScenePoses {
+  if (scene.poses !== undefined) return scene.poses(tMs);
   if (scene.finish !== undefined) return computeFinishPoses(scene.finish, tMs);
   return computeScenePoses(
     bottomBase({ ...scene.bottom, nowMs: tMs }),

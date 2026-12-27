@@ -8,8 +8,12 @@
 // made to those poses.
 
 import {
+  computeAmericanaPoses,
+  computeBackControlPoses,
   computeFinishPoses,
+  computeGuardPullPoses,
   computeMountPoses,
+  computeOpponentMountPoses,
   computeScenePoses,
   lerpBodyPose,
   lowestJointY,
@@ -84,12 +88,15 @@ export type SequenceStep = Readonly<{
   via?: (u: number, tMs: number) => ScenePoses;
 }>;
 
+export const SEQUENCE_KINDS = ["立ち技", "絞め・関節", "スイープ", "パスガード", "ポジション移行"] as const;
+export type SequenceKind = (typeof SEQUENCE_KINDS)[number];
+
 export type TechniqueSequence = Readonly<{
   id: string;
   label: string;
   // Who performs it, and what kind of technique it is.
   role: "下" | "上";
-  kind: "絞め・関節" | "スイープ" | "パスガード";
+  kind: SequenceKind;
   from: string;
   steps: readonly SequenceStep[];
 }>;
@@ -106,7 +113,32 @@ const step = (caption: string, poses: (tMs: number) => ScenePoses, t: Timing = {
 const UNLOCKED = { leftFootState: "UNLOCKED", rightFootState: "UNLOCKED" } as const;
 const LAST = { holdMs: 2200 } as const;
 
+// Paths through the staged positions (pose.ts "More positions").
+const pullAt = (p: number) => (t: number): ScenePoses => computeGuardPullPoses(t, p);
+const pullVia = (from: number, to: number) => (u: number, t: number): ScenePoses =>
+  computeGuardPullPoses(t, from + (to - from) * u);
+const backAt = (choke: number, tight = 0) => (t: number): ScenePoses => computeBackControlPoses(t, choke, tight);
+const backVia = (c0: number, c1: number, g0 = 0, g1 = 0) => (u: number, t: number): ScenePoses =>
+  computeBackControlPoses(t, c0 + (c1 - c0) * u, g0 + (g1 - g0) * u);
+const oppMountAt = (m: number, deep = 0) => (t: number): ScenePoses => computeOpponentMountPoses(t, m, deep);
+const oppMountVia = (m0: number, m1: number, d0 = 0, d1 = 0) => (u: number, t: number): ScenePoses =>
+  computeOpponentMountPoses(t, m0 + (m1 - m0) * u, d0 + (d1 - d0) * u);
+const americanaAt = (pin: number, crank = 0) => (t: number): ScenePoses => computeAmericanaPoses(t, pin, crank);
+const americanaVia = (p0: number, p1: number, c0 = 0, c1 = 0) => (u: number, t: number): ScenePoses =>
+  computeAmericanaPoses(t, p0 + (p1 - p0) * u, c0 + (c1 - c0) * u);
+
 export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
+  {
+    id: "guard_pull", label: "ガードの引き込み", role: "下", kind: "立ち技", from: "立ち組み",
+    steps: [
+      step("立って組み、相手の襟と袖をつかむ。", pullAt(0), { moveMs: 500 }),
+      step("片足を相手の腰骨に当てる。", pullAt(0.38), { moveMs: 800, via: pullVia(0, 0.38) }),
+      step("腰に当てた足を支えにして、相手の近くに腰を下ろす。襟と袖を引いて相手を膝立ちまで崩す。",
+        pullAt(0.72), { moveMs: 1000, via: pullVia(0.38, 0.72) }),
+      step("背中をマットに着け、両脚を相手の腰の後ろで組む。クローズドガードの完成。",
+        pullAt(1), { moveMs: 900, via: pullVia(0.72, 1), ...LAST }),
+    ],
+  },
   {
     id: "triangle", label: "三角絞め", role: "下", kind: "絞め・関節", from: "クローズドガード",
     steps: [
@@ -152,6 +184,32 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
     ],
   },
   {
+    id: "rear_naked_choke", label: "バックからの裸絞め", role: "下", kind: "絞め・関節", from: "バックコントロール",
+    steps: [
+      step("相手の背中につき、両足を内ももに掛ける。片腕は肩の上から、もう片腕は脇の下から回して胸の前で握る。", backAt(0), { moveMs: 500 }),
+      step("上から回した腕を、相手のあごの下へ滑り込ませる。", backAt(0.6), { moveMs: 900, via: backVia(0, 0.6) }),
+      step("その手を相手の反対の肩へ深く回し、もう片方の手を頭の後ろに当てる。", backAt(1), { moveMs: 800, via: backVia(0.6, 1) }),
+      step("胸を張って後ろへ体を預け、両肘を締めて絞める。", backAt(1, 1), { moveMs: 700, via: backVia(1, 1, 0, 1), ...LAST }),
+    ],
+  },
+  {
+    id: "americana", label: "アメリカーナ", role: "上", kind: "絞め・関節", from: "サイドコントロール",
+    steps: [
+      step("サイドコントロールで胸を合わせて抑える。", americanaAt(0), { moveMs: 500 }),
+      step("相手の遠い側の手首をつかみ、頭の横のマットに押しつける。肘は直角に曲がる。", americanaAt(0.5), { moveMs: 900, via: americanaVia(0, 0.5) }),
+      step("もう片方の手を相手の二の腕の下から通し、自分の手首をつかむ。", americanaAt(1), { moveMs: 800, via: americanaVia(0.5, 1) }),
+      step("相手の手首をマットに沿って腰の方へ滑らせ、肘を持ち上げて肩を極める。", americanaAt(1, 1), { moveMs: 800, via: americanaVia(1, 1, 0, 1), ...LAST }),
+    ],
+  },
+  {
+    id: "mount_cross_choke", label: "マウントからの十字絞め", role: "上", kind: "絞め・関節", from: "マウント",
+    steps: [
+      step("マウントで両膝を相手の脇腹につけ、両手を襟に入れる。", oppMountAt(1), { moveMs: 500 }),
+      step("手首を返して襟を深く握り直す。", oppMountAt(1, 0.4), { moveMs: 700, via: oppMountVia(1, 1, 0, 0.4) }),
+      step("頭を相手の頭の横へ落とし、胸を合わせて両肘を引き、絞める。", oppMountAt(1, 1), { moveMs: 800, via: oppMountVia(1, 1, 0.4, 1), ...LAST }),
+    ],
+  },
+  {
     id: "hip_bump", label: "ヒップバンプスイープ", role: "下", kind: "スイープ", from: "クローズドガード",
     steps: [
       step("クローズドガード。相手が姿勢を立て直して後ろに体重を戻す瞬間を待つ。", scene({}, { weightForward: -0.6 }), { moveMs: 500 }),
@@ -178,6 +236,14 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
         finish("SCISSOR_SWEEP", { phase: 0.7 }), { moveMs: 600, via: through("SCISSOR_SWEEP", "phase", 0, 0.7), holdMs: 300 }),
       step("倒れた相手を追って起き上がり、上を取りにいく。",
         finish("SCISSOR_SWEEP", { phase: 1 }), { moveMs: 600, via: through("SCISSOR_SWEEP", "phase", 0.7, 1), ...LAST }),
+    ],
+  },
+  {
+    id: "side_to_mount", label: "サイドコントロールからマウント", role: "上", kind: "ポジション移行", from: "サイドコントロール",
+    steps: [
+      step("サイドコントロールで抑える。腰に近い側の膝を相手の腰に寄せる。", oppMountAt(0), { moveMs: 500 }),
+      step("その膝を相手の腹の上へ滑らせる。", oppMountAt(0.5), { moveMs: 1000, via: oppMountVia(0, 0.5), holdMs: 500 }),
+      step("膝を反対側のマットまで渡し、上体を起こして馬乗りになる。", oppMountAt(1), { moveMs: 1000, via: oppMountVia(0.5, 1), ...LAST }),
     ],
   },
   {

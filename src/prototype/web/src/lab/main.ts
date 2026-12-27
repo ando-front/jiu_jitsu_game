@@ -9,7 +9,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { buildBlockman, type BlockmanRig } from "../scene/blockman.js";
 import { applyPoseOffsets, OFFSET_FIELDS, OFFSET_GROUPS, sanitizeOffsets, type OffsetField } from "./pose_offsets.js";
 import { computeLabPoses, LAB_SCENES, sceneById } from "./scenes.js";
-import { sampleSequence, sequenceById, sequenceDurationMs, SEQUENCES, stepStartMs } from "../scene/sequences.js";
+import { sampleSequence, sequenceById, sequenceDurationMs, SEQUENCE_KINDS, SEQUENCES, stepStartMs } from "../scene/sequences.js";
 
 type Role = "bottom" | "top";
 type Verdict = "" | "ok" | "fix";
@@ -250,7 +250,7 @@ function start(hotData: unknown): void {
   }
   // ---- Technique panel ------------------------------------------------------
   const seqSel = $<HTMLSelectElement>("seq");
-  for (const kind of ["絞め・関節", "スイープ", "パスガード"] as const) {
+  for (const kind of SEQUENCE_KINDS) {
     const g = document.createElement("optgroup");
     g.label = kind;
     for (const q of SEQUENCES.filter((x) => x.kind === kind)) {

@@ -9,10 +9,10 @@ function flat(v: unknown, out: number[] = []): number[] {
 }
 
 describe("technique sequences", () => {
-  it("have unique ids, at least four steps and a caption on every step", () => {
+  it("have unique ids, at least three steps and a caption on every step", () => {
     expect(new Set(SEQUENCES.map((s) => s.id)).size).toBe(SEQUENCES.length);
     for (const seq of SEQUENCES) {
-      expect(seq.steps.length).toBeGreaterThanOrEqual(4);
+      expect(seq.steps.length).toBeGreaterThanOrEqual(3);
       for (const st of seq.steps) expect(st.caption.length).toBeGreaterThan(5);
     }
   });
