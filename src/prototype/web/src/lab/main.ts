@@ -548,6 +548,24 @@ function start(hotData: unknown): void {
   (window as unknown as Record<string, unknown>)["__lab"] = {
     scenes: LAB_SCENES.map((s) => s.id),
     sequences: SEQUENCES.map((q) => ({ id: q.id, steps: q.steps.length })),
+    // Freeze a sequence at `tMs` (no spring lag) — for motion strips.
+    showAt(id: string, tMs: number, cam: string): void {
+      state.mode = "seq";
+      state.seqId = sequenceById(id).id;
+      setCam(cam);
+      buildRigs();
+      const seq = sequenceById(id);
+      seqT = tMs;
+      const sample = sampleSequence(seq, tMs, 0);
+      for (let k = 0; k < 2; k += 1) {
+        bottomRig.applyPose(sample.poses.bottom, 0);
+        topRig.applyPose(sample.poses.top, 0);
+      }
+      clockMs = 0;
+      setPaused(true);
+      renderer.render(scene, camera);
+    },
+    durationMs: (id: string): number => sequenceDurationMs(sequenceById(id)),
     showStep(id: string, index: number, cam: string): void {
       state.mode = "seq";
       state.seqId = sequenceById(id).id;

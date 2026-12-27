@@ -32,6 +32,27 @@ describe("technique sequences", () => {
     }
   });
 
+  it("never jump: consecutive frames stay close, through blends and solved paths alike", () => {
+    const pts = (p: ReturnType<typeof sampleSequence>["poses"]): number[][] => {
+      const b = computeBodyFrames(p.bottom, BOTTOM_PLACEMENT);
+      const t = computeBodyFrames(p.top, TOP_PLACEMENT);
+      return [b.pelvisPos, b.headPos, b.kneeL, b.kneeR, t.pelvisPos, t.headPos, t.kneeL, t.kneeR].map((v) => [...v]);
+    };
+    for (const seq of SEQUENCES) {
+      const total = sequenceDurationMs(seq);
+      let prev = pts(sampleSequence(seq, 0, 0).poses);
+      for (let t = 16; t <= total; t += 16) {
+        const cur = pts(sampleSequence(seq, t, 0).poses);
+        cur.forEach((c, i) => {
+          const d = Math.hypot(c[0]! - prev[i]![0]!, c[1]! - prev[i]![1]!, c[2]! - prev[i]![2]!);
+          // 16 ms at a brisk 6 m/s limb speed is ~0.10 m.
+          expect(d, `${seq.id} @${t}ms point ${i}`).toBeLessThan(0.10);
+        });
+        prev = cur;
+      }
+    }
+  });
+
   it("walk the steps in order and end on the last one", () => {
     for (const seq of SEQUENCES) {
       let last = 0;

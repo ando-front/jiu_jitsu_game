@@ -592,6 +592,22 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     return stepSpring(s, target, dtS, tune.freq, tune.zeta);
   }
 
+  // Limb joint angles: the target may arrive as any equivalent angle (IK
+  // solves return atan2 values, which flip between ±π for near-identical
+  // limbs). Chase the equivalent nearest to where the spring already is, so
+  // a flip in the numbers never becomes a full swing of the limb.
+  function driveAngle(
+    key: string,
+    target: number,
+    dtS: number,
+    tune: { freq: number; zeta: number },
+  ): number {
+    const cur = springs.get(key);
+    if (cur === undefined) return drive(key, target, dtS, tune);
+    const turns = Math.round((cur.x - target) / (2 * Math.PI));
+    return drive(key, target + turns * 2 * Math.PI, dtS, tune);
+  }
+
   // High-frequency strain jitter, added after smoothing (a 5 Hz spring
   // would swallow a 13 Hz tremor). `phase` decorrelates limbs.
   function jitter(nowMs: number, amp: number, phase: number): number {
@@ -609,9 +625,9 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     phase: number,
   ): void {
     const tre = jitter(nowMs, pose.tremor, phase);
-    joints.shoulder.rotation.x = drive(`${prefix}.sp`, pose.shoulderPitch, dtS, TUNE.arm) + tre;
-    joints.shoulder.rotation.z = drive(`${prefix}.sr`, pose.shoulderRoll, dtS, TUNE.arm) * sideSign;
-    joints.shoulder.rotation.y = drive(`${prefix}.sy`, pose.shoulderYaw, dtS, TUNE.arm) * sideSign;
+    joints.shoulder.rotation.x = driveAngle(`${prefix}.sp`, pose.shoulderPitch, dtS, TUNE.arm) + tre;
+    joints.shoulder.rotation.z = driveAngle(`${prefix}.sr`, pose.shoulderRoll, dtS, TUNE.arm) * sideSign;
+    joints.shoulder.rotation.y = driveAngle(`${prefix}.sy`, pose.shoulderYaw, dtS, TUNE.arm) * sideSign;
     joints.elbow.rotation.x = -(drive(`${prefix}.eb`, pose.elbowBend, dtS, TUNE.arm) + tre * 1.5);
     // Hand open/close: grip 0 splays the hand flat & wide, grip 1 clenches
     // it into a compact fist. Smoothed so the squeeze reads continuously.
@@ -626,9 +642,9 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     sideSign: number,
     dtS: number,
   ): void {
-    joints.hip.rotation.x = drive(`${prefix}.hp`, pose.hipPitch, dtS, TUNE.leg);
-    joints.hip.rotation.y = drive(`${prefix}.hy`, pose.hipYaw, dtS, TUNE.leg) * sideSign;
-    joints.hip.rotation.z = drive(`${prefix}.hr`, pose.hipRoll, dtS, TUNE.leg) * sideSign;
+    joints.hip.rotation.x = driveAngle(`${prefix}.hp`, pose.hipPitch, dtS, TUNE.leg);
+    joints.hip.rotation.y = driveAngle(`${prefix}.hy`, pose.hipYaw, dtS, TUNE.leg) * sideSign;
+    joints.hip.rotation.z = driveAngle(`${prefix}.hr`, pose.hipRoll, dtS, TUNE.leg) * sideSign;
     joints.knee.rotation.x = drive(`${prefix}.kb`, pose.kneeBend, dtS, TUNE.leg);
     // Ankle: + plantarflexes (toes/foot swing back, hooking), − dorsiflexes.
     joints.ankle.rotation.x = drive(`${prefix}.ak`, pose.ankle ?? 0, dtS, TUNE.leg);

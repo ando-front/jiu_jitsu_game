@@ -19,6 +19,7 @@ import {
   type BottomPoseInput,
   type RigPlacement,
   type FinishKind,
+  type FinishStage,
   type ScenePoses,
   type TopPoseInput,
 } from "./pose.js";
@@ -52,18 +53,35 @@ function scene(bottom: Partial<BottomPoseInput>, top: Partial<TopPoseInput> = {}
     );
 }
 
-// A finish tableau frozen at a point of its own execution ramp: `at` = 0 is
-// the mid-action keyframe, a large value the settled hold (still breathing).
-function finish(kind: FinishKind, at: number): (tMs: number) => ScenePoses {
-  return (tMs) => computeFinishPoses(kind, at > 0 ? at + tMs : 0);
+// A finish tableau held at a stage of its own movement (pose.ts FinishStage).
+// The tableau keeps breathing; `at` offsets its clock so the squeeze pulse
+// of two neighbouring steps is not in lockstep.
+function finish(kind: FinishKind, stage: FinishStage = {}, at = 2000): (tMs: number) => ScenePoses {
+  return (tMs) => computeFinishPoses(kind, at + tMs, stage);
+}
+
+// Moving through a tableau: `u` 0..1 is mapped onto one of its stage
+// parameters, so every frame of the move is solved, not blended.
+function through(
+  kind: FinishKind,
+  key: "phase" | "lock" | "turn" | "tight",
+  from: number,
+  to: number,
+  fixed: FinishStage = {},
+): (u: number, tMs: number) => ScenePoses {
+  return (u, tMs) => computeFinishPoses(kind, 2000 + tMs, { ...fixed, [key]: from + (to - from) * u });
 }
 
 export type SequenceStep = Readonly<{
   caption: string;
   poses: (tMs: number) => ScenePoses;
-  // Time to blend into this step from the previous one, then to hold it.
+  // Time to move into this step from the previous one, then to hold it.
   moveMs: number;
   holdMs: number;
+  // How to get here. Omitted → joint angles blend from the previous step.
+  // Given → the move follows this path (u 0..1), eased in from the previous
+  // step over its first third.
+  via?: (u: number, tMs: number) => ScenePoses;
 }>;
 
 export type TechniqueSequence = Readonly<{
@@ -76,81 +94,105 @@ export type TechniqueSequence = Readonly<{
   steps: readonly SequenceStep[];
 }>;
 
-const step = (caption: string, poses: (tMs: number) => ScenePoses, moveMs = 700, holdMs = 1100): SequenceStep =>
-  ({ caption, poses, moveMs, holdMs });
+type Timing = Readonly<{ moveMs?: number; holdMs?: number; via?: (u: number, tMs: number) => ScenePoses }>;
+const step = (caption: string, poses: (tMs: number) => ScenePoses, t: Timing = {}): SequenceStep => ({
+  caption,
+  poses,
+  moveMs: t.moveMs ?? 750,
+  holdMs: t.holdMs ?? 1000,
+  ...(t.via ? { via: t.via } : {}),
+});
 
 const UNLOCKED = { leftFootState: "UNLOCKED", rightFootState: "UNLOCKED" } as const;
+const LAST = { holdMs: 2200 } as const;
 
 export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
   {
     id: "triangle", label: "三角絞め", role: "下", kind: "絞め・関節", from: "クローズドガード",
     steps: [
-      step("足を組んだまま、相手の両袖をつかむ。", scene({ leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") }), 600),
+      step("足を組んだまま、相手の両袖をつかむ。", scene({ leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") }), { moveMs: 500 }),
       step("袖を引きながら脚で引きつけ、相手の姿勢を前に崩す。",
         scene({ leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") }, { postureBreakY: 0.8 })),
       step("足をほどいて両足を相手の腰に当て、自分の腰を横にずらして角度を作る。",
         scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 }, { postureBreakY: 0.55 })),
-      step("片腕を押し出し、その側の脚を相手の肩の上へ振り上げる。",
-        scene({ windowOpen: true, windowTechnique: "TRIANGLE", rightHand: grip("SLEEVE_L") }, { postureBreakY: 0.6, armExtractedR: true })),
-      step("すねを首の後ろに回し、もう片方の膝裏で足首をロックする。", finish("TRIANGLE", 2000), 900),
-      step("両膝を締め、頭を引きつけ、腰を上げて絞める。", finish("TRIANGLE", 2400), 400, 2200),
+      step("相手の片腕を外へ押し出し、その側の脚を肩の上から首の後ろへ回す。もう片足は腰に当てたまま。",
+        finish("TRIANGLE", { lock: 0 }), { moveMs: 900 }),
+      step("腰に当てていた足を外し、膝裏を首の後ろの足首にかぶせてロックする。",
+        finish("TRIANGLE", { lock: 1 }), { moveMs: 900, via: through("TRIANGLE", "lock", 0, 1) }),
+      step("両手で頭を引きつけ、膝を締めて腰を上げ、絞める。",
+        finish("TRIANGLE", { lock: 1, tight: 1 }, 2400), { moveMs: 600, via: through("TRIANGLE", "tight", 0, 1, { lock: 1 }), ...LAST }),
     ],
   },
   {
     id: "cross_collar", label: "十字絞め", role: "下", kind: "絞め・関節", from: "クローズドガード",
     steps: [
-      step("片手を相手の襟の奥へ深く差し込む。", scene({ leftHand: grip("COLLAR_L") }), 600),
+      step("片手を相手の襟の奥へ深く差し込む。", scene({ leftHand: grip("COLLAR_L") }), { moveMs: 500 }),
       step("襟を引いて相手の姿勢を前に崩す。", scene({ leftHand: grip("COLLAR_L") }, { postureBreakY: 0.8 })),
-      step("もう片方の手を交差させて、反対側の襟を取りにいく。",
+      step("もう片方の手を、最初の腕の下から交差させて反対側の襟へ伸ばす。",
         scene({ leftHand: grip("COLLAR_L"), rightHand: reach("COLLAR_R"), windowOpen: true, windowTechnique: "CROSS_COLLAR" }, { postureBreakY: 0.85 })),
-      step("両肘を脇に引きつけ、胸が合うまで相手を落として絞める。", finish("CROSS_COLLAR", 2000), 800, 2200),
+      step("両手で襟を握り、手首を返す。",
+        scene({ leftHand: grip("COLLAR_L"), rightHand: grip("COLLAR_R"), windowOpen: true, windowTechnique: "CROSS_COLLAR" }, { postureBreakY: 0.95 }), { moveMs: 500 }),
+      step("両肘を脇に引きつけ、胸が合うまで相手を落として絞める。", finish("CROSS_COLLAR"), { moveMs: 800, ...LAST }),
     ],
   },
   {
     id: "omoplata", label: "オモプラッタ", role: "下", kind: "絞め・関節", from: "クローズドガード",
     steps: [
       step("袖と襟をつかみ、相手の姿勢を崩す。",
-        scene({ rightHand: grip("COLLAR_R"), leftHand: grip("SLEEVE_R") }, { postureBreakY: 0.7 }), 600),
-      step("相手の片腕を自分の腰の外へ流し、腰を切って横を向く。",
-        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.5, hipAngle: 0.5 }, { postureBreakY: 0.6, armExtractedR: true })),
-      step("脚を相手の肩の上へ回し、肩を巻き込む。",
-        scene({ windowOpen: true, windowTechnique: "OMOPLATA", leftHand: grip("SLEEVE_R") }, { postureBreakY: 0.75, armExtractedR: true })),
-      step("半回転して相手の肩の横に起き上がり、背中越しに腰を抱える。前に体重をかけて肩を極める。",
-        finish("OMOPLATA", 2000), 1300, 2200),
+        scene({ rightHand: grip("COLLAR_R"), leftHand: grip("SLEEVE_R") }, { postureBreakY: 0.7 }), { moveMs: 500 }),
+      step("足をほどき、相手の片腕を自分の腰の外へ流す。",
+        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.4 }, { postureBreakY: 0.6, armExtractedR: true })),
+      step("その腕の肩の上へ脚を掛ける。", finish("OMOPLATA", { turn: 0 }), { moveMs: 900 }),
+      step("背中で回って、頭を相手の腰の側へ運ぶ。相手の肩が巻き込まれて前に崩れる。",
+        finish("OMOPLATA", { turn: 0.55 }), { moveMs: 1300, via: through("OMOPLATA", "turn", 0, 0.55) }),
+      step("相手の肩の横に起き上がる。",
+        finish("OMOPLATA", { turn: 0.85 }), { moveMs: 900, via: through("OMOPLATA", "turn", 0.55, 0.85), holdMs: 500 }),
+      step("背中越しに相手の腰を抱え、前に体重をかけて肩を極める。",
+        finish("OMOPLATA", { turn: 1 }), { moveMs: 600, via: through("OMOPLATA", "turn", 0.85, 1), ...LAST }),
     ],
   },
   {
     id: "hip_bump", label: "ヒップバンプスイープ", role: "下", kind: "スイープ", from: "クローズドガード",
     steps: [
-      step("クローズドガード。相手が姿勢を立て直して後ろに体重を戻す瞬間を待つ。", scene({}, { weightForward: -0.6 }), 600),
+      step("クローズドガード。相手が姿勢を立て直して後ろに体重を戻す瞬間を待つ。", scene({}, { weightForward: -0.6 }), { moveMs: 500 }),
       step("足をほどき、片手を後ろに突いて一気に上体を起こす。",
         scene({ ...UNLOCKED, windowOpen: true, windowTechnique: "HIP_BUMP" }, { weightForward: -0.6 })),
-      step("反対の腕を相手の肩の上から回し、腰を相手の胸にぶつける。", finish("HIP_BUMP", 0), 500, 500),
-      step("相手を後ろに崩す。相手は片手をマットに突いてこらえる。", finish("HIP_BUMP", 2000), 500, 900),
-      step("そのまま相手の上に乗り、マウントを取る。", (t) => computeMountPoses(t), 1100, 2200),
+      step("反対の腕を相手の肩の上から回し、両足で踏ん張る。",
+        finish("HIP_BUMP", { phase: 0 }), { moveMs: 500, holdMs: 500 }),
+      step("腰を浮かせて相手の胸にぶつけ、後ろへ崩す。相手は片手を突いてこらえる。",
+        finish("HIP_BUMP", { phase: 1 }), { moveMs: 700, via: through("HIP_BUMP", "phase", 0, 1), holdMs: 800 }),
+      step("そのまま相手の上に乗り、マウントを取る。", (t) => computeMountPoses(t), { moveMs: 1100, ...LAST }),
     ],
   },
   {
     id: "scissor_sweep", label: "シザースイープ", role: "下", kind: "スイープ", from: "クローズドガード",
     steps: [
-      step("襟と袖をつかむ。", scene({ leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L") }), 600),
+      step("襟と袖をつかむ。", scene({ leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L") }), { moveMs: 500 }),
       step("足をほどき、腰を横に逃がして相手に対して斜めになる。",
         scene({ ...UNLOCKED, leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.6, hipAngle: 0.3 })),
       step("片方のすねを相手の腹に当て、もう片方の脚をマットに沿わせる。",
         scene({ windowOpen: true, windowTechnique: "SCISSOR_SWEEP", leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 })),
-      step("襟と袖を引きながら、両脚をはさみのように交差させて相手を横に倒す。", finish("SCISSOR_SWEEP", 0), 450, 400),
-      step("倒れた相手を追って起き上がり、上を取りにいく。", finish("SCISSOR_SWEEP", 2000), 700, 2200),
+      step("襟と袖を引いて相手の体重を自分の上に乗せる。",
+        finish("SCISSOR_SWEEP", { phase: 0 }), { moveMs: 600, holdMs: 400 }),
+      step("両脚をはさみのように交差させ、相手を横に倒す。",
+        finish("SCISSOR_SWEEP", { phase: 0.7 }), { moveMs: 600, via: through("SCISSOR_SWEEP", "phase", 0, 0.7), holdMs: 300 }),
+      step("倒れた相手を追って起き上がり、上を取りにいく。",
+        finish("SCISSOR_SWEEP", { phase: 1 }), { moveMs: 600, via: through("SCISSOR_SWEEP", "phase", 0.7, 1), ...LAST }),
     ],
   },
   {
     id: "guard_pass", label: "ガードを開けてパスガード", role: "上", kind: "パスガード", from: "クローズドガード",
     steps: [
-      step("両手を相手の腰に置き、背筋を伸ばして姿勢を作る。", scene({}, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), 600),
-      step("相手の足がほどける。", scene({ ...UNLOCKED }, { leftHand: grip("HIP"), rightHand: grip("HIP") })),
+      step("両手を相手の腰に置き、背筋を伸ばして姿勢を作る。",
+        scene({}, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), { moveMs: 500 }),
+      step("腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。",
+        scene({ ...UNLOCKED }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })),
       step("片膝を立てて前に圧をかけ、相手の脚を片側へ流す。",
-        scene({ ...UNLOCKED }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: 0.6 })),
-      step("脚を越えて横へ回り込む。", finish("PASS", 0), 700, 500),
-      step("胸を合わせ、枕と脇を取ってサイドコントロールで抑える。", finish("PASS", 2000), 700, 2200),
+        scene({ ...UNLOCKED }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })),
+      step("流した脚を越え、相手の横へ回り込む。",
+        finish("PASS", { phase: 0.5 }), { moveMs: 900, via: through("PASS", "phase", 0, 0.5), holdMs: 300 }),
+      step("胸を合わせ、枕と脇を取ってサイドコントロールで抑える。",
+        finish("PASS", { phase: 1 }), { moveMs: 700, via: through("PASS", "phase", 0.5, 1), ...LAST }),
     ],
   },
 ]);
@@ -194,7 +236,23 @@ export function sampleSequence(seq: TechniqueSequence, tMs: number, clockMs: num
       const target = s.poses(clockMs);
       if (i === 0 || into >= s.moveMs) return { poses: target, stepIndex: i, moving: false };
       const from = seq.steps[i - 1]!.poses(clockMs);
-      const u = smooth(Math.max(0, into / s.moveMs));
+      const raw = Math.max(0, into / s.moveMs);
+      if (s.via !== undefined) {
+        // Follow the solved path; ease out of the previous pose over the
+        // first third so a small mismatch at its start never pops.
+        const along = s.via(smooth(raw), clockMs);
+        const w = smooth(Math.min(1, raw / 0.34));
+        if (w >= 1) return { poses: along, stepIndex: i, moving: true };
+        return {
+          poses: {
+            bottom: clearOfMat(lerpBodyPose(from.bottom, along.bottom, w), BOTTOM_PLACEMENT),
+            top: clearOfMat(lerpBodyPose(from.top, along.top, w), TOP_PLACEMENT),
+          },
+          stepIndex: i,
+          moving: true,
+        };
+      }
+      const u = smooth(raw);
       return {
         poses: {
           bottom: clearOfMat(lerpBodyPose(from.bottom, target.bottom, u), BOTTOM_PLACEMENT),
