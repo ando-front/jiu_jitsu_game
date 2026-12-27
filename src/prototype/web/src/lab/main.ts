@@ -81,11 +81,24 @@ function start(hotData: unknown): void {
   const canvas = $<HTMLCanvasElement>("view");
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  // Shadows are the ground cue: a body part that floats shows a detached
+  // shadow, one that rests on the mat meets its own.
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x101316);
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x20242a, 1.0));
   const key = new THREE.DirectionalLight(0xffffff, 1.3);
-  key.position.set(2, 4, 3);
+  key.position.set(0.6, 5, 0.9);
+  key.castShadow = true;
+  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.camera.left = -2.2;
+  key.shadow.camera.right = 2.2;
+  key.shadow.camera.top = 2.2;
+  key.shadow.camera.bottom = -2.2;
+  key.shadow.camera.near = 1;
+  key.shadow.camera.far = 9;
+  key.shadow.bias = -0.0015;
   scene.add(key);
   const fill = new THREE.DirectionalLight(0xffe2b8, 0.45);
   fill.position.set(-3, 2, -2);
@@ -95,6 +108,7 @@ function start(hotData: unknown): void {
     new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.95 }),
   );
   mat.rotation.x = -Math.PI / 2;
+  mat.receiveShadow = true;
   scene.add(mat);
   const grid = new THREE.GridHelper(8, 16, 0x3d4a53, 0x323d45);
   grid.position.y = 0.002;
@@ -132,6 +146,9 @@ function start(hotData: unknown): void {
     bottomRig.root.rotation.y = Math.PI;
     topRig = buildBlockman("top", false);
     topRig.root.position.set(0, 0, -0.5);
+    for (const rig of [bottomRig, topRig]) {
+      rig.root.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = true; });
+    }
     scene.add(bottomRig.root, topRig.root);
   };
   buildRigs();

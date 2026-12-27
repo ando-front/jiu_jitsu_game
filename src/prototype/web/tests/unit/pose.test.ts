@@ -365,25 +365,38 @@ describe("computeScenePoses — contact IK", () => {
     expect(dist(bf.handR, tf.handL)).toBeLessThan(0.06);
   });
 
-  it("an out-of-range collar grip strains at full extension, then connects as posture breaks", () => {
-    const upright = computeScenePoses(
+  it("a held collar grip on an upright opponent connects by folding them down, not by floating up", () => {
+    const free = computeScenePoses(bottomInput(), topInput());
+    const held = computeScenePoses(
       bottomInput({ leftHand: { state: "GRIPPED", target: "COLLAR_R" } }),
       topInput(),
     );
-    const broken = computeScenePoses(
-      bottomInput({ leftHand: { state: "GRIPPED", target: "COLLAR_R" } }),
-      topInput({ postureBreakY: 0.95 }),
-    );
-    const ubf = computeBodyFrames(upright.bottom, BOTTOM_PLACEMENT);
-    const utf = computeBodyFrames(upright.top, TOP_PLACEMENT);
-    const bbf = computeBodyFrames(broken.bottom, BOTTOM_PLACEMENT);
+    const hbf = computeBodyFrames(held.bottom, BOTTOM_PLACEMENT);
+    const htf = computeBodyFrames(held.top, TOP_PLACEMENT);
+    // The hand is on the collar (minus the few-cm pull toward the chest).
+    expect(dist(hbf.handL, gripZoneAnchor("COLLAR_R", htf)!)).toBeLessThan(0.08);
+    // The opponent's chest came down to meet it.
+    expect(held.top.torsoPitch).toBeGreaterThan(free.top.torsoPitch + 0.2);
+    // The guard player's hips did not leave their place to get there.
+    expect(Math.abs(hbf.pelvisPos[1] - computeBodyFrames(free.bottom, BOTTOM_PLACEMENT).pelvisPos[1])).toBeLessThan(0.02);
+  });
+
+  it("the guard player's shoulders rest on the mat and the kneeling legs are grounded", () => {
+    const poses = computeScenePoses(bottomInput(), topInput());
+    const bf = computeBodyFrames(poses.bottom, BOTTOM_PLACEMENT);
+    const tf = computeBodyFrames(poses.top, TOP_PLACEMENT);
+    expect(bf.shoulderL[1]).toBeLessThan(0.20);
+    expect(bf.shoulderR[1]).toBeLessThan(0.20);
+    expect(bf.shoulderL[1]).toBeGreaterThan(0.05);
+    // Hips hang from the locked legs, above the shoulders.
+    expect(bf.pelvisPos[1]).toBeGreaterThan(bf.shoulderL[1]);
+    // Knees on the mat — also when the posture is broken and the hips sink.
+    expect(tf.kneeL[1]).toBeGreaterThan(0.02);
+    expect(tf.kneeL[1]).toBeLessThan(0.10);
+    const broken = computeScenePoses(bottomInput(), topInput({ postureBreakY: 0.9 }));
     const btf = computeBodyFrames(broken.top, TOP_PLACEMENT);
-    // Upright: anchor unreachable → arm near max extension (0.55 m chain).
-    expect(dist(ubf.shoulderL, ubf.handL)).toBeGreaterThan(0.5);
-    // Broken down: the collar comes into range and the gap closes hard.
-    const uGap = dist(ubf.handL, gripZoneAnchor("COLLAR_R", utf)!);
-    const bGap = dist(bbf.handL, gripZoneAnchor("COLLAR_R", btf)!);
-    expect(bGap).toBeLessThan(uGap - 0.15);
+    expect(btf.kneeR[1]).toBeGreaterThan(0.02);
+    expect(btf.kneeR[1]).toBeLessThan(0.10);
   });
 
   it("a defender knee post lands on the attacker's actual knee", () => {

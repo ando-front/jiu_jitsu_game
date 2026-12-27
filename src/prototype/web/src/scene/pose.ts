@@ -126,18 +126,19 @@ export type TopPoseInput = Readonly<{
 
 type ReachTarget = Readonly<{ pitch: number; roll: number; yaw: number; elbow: number }>;
 
-// Attacker (supine). Pitch −θ tilts the arm from "along the body toward the
+// Attacker (supine, flat on the back — pitches are 0.60 steeper than when
+// they were authored against the old chest-up base). Pitch −θ tilts the arm from "along the body toward the
 // opponent" (θ→0) up toward "straight off the chest" (θ→π/2); the kneeling
 // opponent's grips live in between, higher zones = steeper.
 const ATTACK_ZONE_REACH: Readonly<Record<string, ReachTarget>> = Object.freeze({
-  COLLAR_L:      { pitch: -0.85, roll: 0.10, yaw: -0.20, elbow: 0.50 },
-  COLLAR_R:      { pitch: -0.85, roll: 0.10, yaw: -0.20, elbow: 0.50 },
-  SLEEVE_L:      { pitch: -0.65, roll: 0.12, yaw:  0.10, elbow: 0.55 },
-  SLEEVE_R:      { pitch: -0.65, roll: 0.12, yaw:  0.10, elbow: 0.55 },
-  WRIST_L:       { pitch: -0.60, roll: 0.35, yaw:  0.15, elbow: 0.40 },
-  WRIST_R:       { pitch: -0.60, roll: 0.35, yaw:  0.15, elbow: 0.40 },
-  BELT:          { pitch: -0.40, roll: 0.05, yaw: -0.25, elbow: 0.60 },
-  POSTURE_BREAK: { pitch: -0.95, roll: 0.05, yaw: -0.10, elbow: 0.85 },
+  COLLAR_L:      { pitch: -1.45, roll: 0.10, yaw: -0.20, elbow: 0.50 },
+  COLLAR_R:      { pitch: -1.45, roll: 0.10, yaw: -0.20, elbow: 0.50 },
+  SLEEVE_L:      { pitch: -1.25, roll: 0.12, yaw:  0.10, elbow: 0.55 },
+  SLEEVE_R:      { pitch: -1.25, roll: 0.12, yaw:  0.10, elbow: 0.55 },
+  WRIST_L:       { pitch: -1.20, roll: 0.35, yaw:  0.15, elbow: 0.40 },
+  WRIST_R:       { pitch: -1.20, roll: 0.35, yaw:  0.15, elbow: 0.40 },
+  BELT:          { pitch: -1.00, roll: 0.05, yaw: -0.25, elbow: 0.60 },
+  POSTURE_BREAK: { pitch: -1.55, roll: 0.05, yaw: -0.10, elbow: 0.85 },
 });
 
 // Defender (kneeling): the attacker is *below*, so posting pitches are
@@ -154,8 +155,11 @@ const DEFENSE_ZONE_REACH: Readonly<Record<string, ReachTarget>> = Object.freeze(
 
 // Idle guard frame for the supine attacker: elbows in, hands up like a boxer.
 const ATTACK_REST: ReachTarget = Object.freeze({ pitch: -0.70, roll: 0.14, yaw: 0.05, elbow: 0.80 });
+// Flat on the back (closed guard): elbows by the ribs, forearms up and in,
+// hands ready between the two bodies.
+const ATTACK_REST_FLAT: ReachTarget = Object.freeze({ pitch: -0.72, roll: 0.16, yaw: 0.05, elbow: 0.85 });
 // Defender rest: hands posted down onto the opponent's torso below.
-const DEFENSE_REST: ReachTarget = Object.freeze({ pitch: -0.70, roll: 0.14, yaw: 0, elbow: 0.35 });
+const DEFENSE_REST: ReachTarget = Object.freeze({ pitch: -0.52, roll: 0.10, yaw: -0.12, elbow: 0.12 });
 // Arm knocked aside by a parry — flung wide, nearly straight.
 const PARRIED_ARM: ReachTarget = Object.freeze({ pitch: -0.75, roll: 0.90, yaw: 0.30, elbow: 0.30 });
 // Defender arm dragged across centre line (omoplata / triangle setups).
@@ -406,13 +410,34 @@ export function legDirections(pose: LegPose): { thigh: V3; shin: V3 } {
 // runs the thigh up the opponent's flank and the shin across behind their
 // back, so the ankles cross past the midline; unlocked frames put the foot
 // on the opponent's hip; open guard widens the frame.
+//
+// Grounding (2026-12-27 review): the guard player's shoulders stay on the mat.
+// With the legs locked the hips hang from the opponent's waist, so the spine
+// slopes *down* from hips to shoulders (pelvis pitched past flat by
+// SUPINE_LOCKED_PITCH); unlocked, the hips rest on the mat and the spine is
+// nearly level. The direction pairs below were authored against the old
+// chest-up base (+0.15), so `rebaseDir` rotates them about the body x axis by
+// the pitch difference — their world direction is unchanged.
+const SUPINE_AUTHORED_PITCH = 0.15;
+const SUPINE_LOCKED_PITCH = -0.36;
+const SUPINE_UNLOCKED_PITCH = -0.05;
+function rebaseDir(v: V3, newPitch: number): V3 {
+  const a = SUPINE_AUTHORED_PITCH - newPitch;
+  const c = Math.cos(a);
+  const sn = Math.sin(a);
+  return [v[0], v[1] * c - v[2] * sn, v[1] * sn + v[2] * c];
+}
+const lockedDir = (v: V3): V3 => rebaseDir(v, SUPINE_LOCKED_PITCH);
+// Locked / unlocked pairs are solved for the grounded base directly (tools/
+// pose_probe.ts): locked — knees high on the opponent's flanks, ankles crossing
+// behind their back; unlocked — knees flared, soles on the front of their hips.
 const LEG_DIR_LOCKED = Object.freeze({
-  thigh: [0.31, -0.76, 0.56] as V3,
-  shin: [-0.78, -0.62, -0.10] as V3,
+  thigh: [0.49, -0.68, 0.55] as V3,
+  shin: [-0.88, -0.30, -0.37] as V3,
 });
 const LEG_DIR_UNLOCKED = Object.freeze({
-  thigh: [0.52, -0.69, 0.49] as V3,
-  shin: [-0.75, -0.66, 0.0] as V3,
+  thigh: [0.58, 0.15, 0.80] as V3,
+  shin: [-0.70, -0.67, -0.26] as V3,
 });
 const LEG_DIR_OPEN = Object.freeze({
   thigh: [0.62, -0.65, 0.35] as V3,
@@ -440,7 +465,10 @@ const OPEN_GUARD_SHIELD_LEG_L: LegNudge = Object.freeze({ hipPitch: -0.935, hipY
 const OPEN_GUARD_HIP_LEG_R: LegNudge = Object.freeze({ hipYaw: -0.047, hipRoll: -0.116, kneeBend: -0.079 });
 // With the shield in, the guard player curls up onto the left side and the
 // free left hand reaches long toward the opponent's collar line.
-const OPEN_GUARD_TORSO_PITCH = 0.747;
+// (0.747 from the review + 0.15, the chest-up base it was tuned on.)
+const OPEN_GUARD_TORSO_PITCH = 0.897;
+// The shield guard keeps the old chest-up pelvis tilt it was tuned on.
+const OPEN_GUARD_PELVIS_PITCH = SUPINE_AUTHORED_PITCH - SUPINE_UNLOCKED_PITCH;
 const OPEN_GUARD_TORSO_ROLL = -0.389;
 const OPEN_GUARD_REST_ARM_L = Object.freeze({ pitch: -0.482, roll: -0.396, yaw: 0.198, elbow: -0.42, grip: 0.5 });
 
@@ -554,6 +582,7 @@ type WindowEntry = Readonly<{
   legR?: LegPose;
   armL?: ArmPose;
   armR?: ArmPose;
+  pelvisPitch?: number;
 }>;
 
 function windowEntry(tech: Technique): WindowEntry {
@@ -562,11 +591,14 @@ function windowEntry(tech: Technique): WindowEntry {
       // Hips climb, the near leg rides up toward the shoulder line, hands
       // reach to frame the head.
       return {
+        // Shoulders stay pinned to the mat while the hips climb: the pelvis
+        // tips further past flat instead of the chest curling up.
         pelvisY: 0.06,
-        torsoPitch: 0.18,
+        pelvisPitch: -0.15,
+        torsoPitch: 0.0,
         // Near leg climbs up over the shoulder line: thigh & shin both lift
         // toward the chest-front (+z) instead of wrapping low behind.
-        legL: { ...solveLeg([0.22, -0.45, 0.86], [-0.78, -0.30, 0.08]), ankle: 0.4 },
+        legL: { ...solveLeg(lockedDir([0.22, -0.45, 0.86]), lockedDir([-0.78, -0.30, 0.08])), ankle: 0.4 },
         armL: mkArm(-0.65, 0.12, -0.14, 0.85, 0.3, 0.6),
         armR: mkArm(-0.65, 0.12, -0.14, 0.85, 0.3, 0.6),
       };
@@ -575,14 +607,17 @@ function windowEntry(tech: Technique): WindowEntry {
       return {
         pelvisYaw: 0.45,
         torsoPitch: 0.10,
-        legL: { ...solveLeg([-0.20, -0.55, 0.78], [-0.55, -0.62, -0.30]), ankle: 0.3 },
+        legL: { ...solveLeg(lockedDir([-0.20, -0.55, 0.78]), lockedDir([-0.55, -0.62, -0.30])), ankle: 0.3 },
       };
     case "HIP_BUMP":
       // Post a hand back and start sitting up hard.
       return {
-        pelvisY: 0.08,
-        torsoPitch: 0.55,
-        armR: mkArm(0.45, 0.30, 0, 0.20, 0, 0.2), // posting hand behind
+        // Sitting up off a flat back: the pelvis rocks upright with the torso.
+        pelvisY: 0.0,
+        pelvisPitch: 0.50,
+        torsoPitch: 0.50,
+        torsoRoll: -0.20,
+        armR: mkArm(0.90, 0.22, 0, 0.05, 0, 0.0), // posting hand behind, palm on the mat
         armL: mkArm(-0.90, 0.25, -0.10, 0.45, 0.2, 0.7),
       };
     case "CROSS_COLLAR":
@@ -597,7 +632,7 @@ function windowEntry(tech: Technique): WindowEntry {
       return {
         pelvisRoll: 0.18,
         torsoRoll: 0.14,
-        legR: { ...solveLeg([0.55, -0.60, 0.45], [-0.30, -0.80, -0.20]), ankle: -0.1 },
+        legR: { ...solveLeg(lockedDir([0.55, -0.60, 0.45]), lockedDir([-0.30, -0.80, -0.20])), ankle: -0.1 },
       };
     case "FLOWER_SWEEP":
       // Hips swing under, far arm reaches across for the leg.
@@ -667,8 +702,9 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
   // Open-guard posture (shield leg in): only while that leg is actually
   // framing, so a guard that is re-closing uncurls with it.
   const openShield = input.guard === "OPEN" && input.leftFootState === "UNLOCKED" ? 1 : 0;
+  const rest = input.guard === "OPEN" ? ATTACK_REST : ATTACK_REST_FLAT;
   const restArmL = (): ArmPose => {
-    const a = armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthL, input.nowMs);
+    const a = armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, rest, input.gripStrengthL, input.nowMs);
     if (openShield === 0 || input.leftHand.state !== "IDLE") return a;
     return {
       ...a,
@@ -683,18 +719,20 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
   return {
     pelvisX: input.hipLateral * 0.20 + sway * 0.012,
     pelvisY:
-      0.26 + (legsLocked ? 0.10 : 0) + Math.abs(input.hipPush) * 0.03 + coil * 0.04 +
+      0.16 + (legsLocked ? 0.16 : 0) + Math.abs(input.hipPush) * 0.03 + coil * 0.04 +
       (entry.pelvisY ?? 0),
     pelvisZ: input.hipPush * 0.42 + sway2 * 0.008,
     // Supine: −π/2 lays the body flat with the chest facing up and (after
     // the rig's yaw flip) the head toward the camera; the small addition
     // keeps the shoulders just off the mat.
-    pelvisPitch: -Math.PI / 2 + 0.15,
+    pelvisPitch:
+      -Math.PI / 2 + (legsLocked ? SUPINE_LOCKED_PITCH : SUPINE_UNLOCKED_PITCH) +
+      openShield * OPEN_GUARD_PELVIS_PITCH + (entry.pelvisPitch ?? 0),
     pelvisYaw: input.hipAngle + (entry.pelvisYaw ?? 0) + shuffleYaw,
     pelvisRoll: input.hipLateral * 0.45 + (entry.pelvisRoll ?? 0) + shuffleRoll,
     // Positive pitch curls the chest up toward the opponent (supine front
     // = world up); fatigue sags it back toward the mat.
-    torsoPitch: 0.20 + sitUp * 0.7 + coil * 0.10 + breath * 0.04 - fatigue * 0.15 + (entry.torsoPitch ?? 0) +
+    torsoPitch: 0.05 + sitUp * 0.7 + coil * 0.10 + breath * 0.04 - fatigue * 0.05 + (entry.torsoPitch ?? 0) +
       openShield * OPEN_GUARD_TORSO_PITCH,
     torsoYaw: input.hipAngle * 0.35 + sway2 * 0.02 + reachTwist,
     torsoRoll: input.hipLateral * 0.28 + sway * 0.015 + (entry.torsoRoll ?? 0) + openShield * OPEN_GUARD_TORSO_ROLL,
@@ -703,11 +741,11 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
     headYaw: input.hipAngle * 0.3 + headScan,
     breath,
     armL: handBusy(input.leftHand)
-      ? armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthL, input.nowMs)
+      ? armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, rest, input.gripStrengthL, input.nowMs)
       : entry.armL ?? restArmL(),
     armR: handBusy(input.rightHand)
-      ? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthR, input.nowMs)
-      : entry.armR ?? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthR, input.nowMs),
+      ? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, rest, input.gripStrengthR, input.nowMs)
+      : entry.armR ?? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, rest, input.gripStrengthR, input.nowMs),
     legL: shuffleLeg(entry.legL ?? bottomLegPose(input.leftFootState, input.guard, input.nowMs, "L"), shuffleSqueeze),
     legR: shuffleLeg(entry.legR ?? bottomLegPose(input.rightFootState, input.guard, input.nowMs, "R"), shuffleSqueeze),
   };
@@ -746,6 +784,33 @@ const POST_ARM: ArmPose = Object.freeze({
   tremor: 0.2,
   grip: 0.0, // flat palm on the mat
 });
+
+// Grounded kneeling legs, solved from the pelvis height so the knees and the
+// tops of the feet stay on the mat however far the hips sink (posture break,
+// fatigue, a held collar grip). Knee centre rides KNEE_ON_MAT above the mat;
+// the shin lies back along it.
+const KNEE_ON_MAT = 0.06;
+const KNEEL_ROLL = 0.30;
+function kneelLeg(pelvisY: number): LegPose {
+  const hipH = pelvisY + RIG_DIMS.hipY;
+  const drop = (hipH - KNEE_ON_MAT) / (RIG_DIMS.thigh * Math.cos(KNEEL_ROLL));
+  const theta = Math.acos(clampUnit(drop));
+  return { hipPitch: -theta, hipYaw: 0, hipRoll: KNEEL_ROLL, kneeBend: theta + Math.PI / 2 - 0.05, ankle: 0.6 };
+}
+// Pass drive: the lead leg steps up — foot flat, shin vertical, thigh angled
+// so the sole meets the mat; the trail leg stays a grounded kneel.
+function steppedLeg(pelvisY: number): LegPose {
+  const hipH = pelvisY + RIG_DIMS.hipY;
+  const theta = Math.acos(clampUnit((hipH - 0.05 - RIG_DIMS.shin) / RIG_DIMS.thigh));
+  return { hipPitch: -theta, hipYaw: 0, hipRoll: 0.25, kneeBend: theta, ankle: 0 };
+}
+function topLegs(input: TopPoseInput, pelvisY: number): { legL: LegPose; legR: LegPose } {
+  const kneel = kneelLeg(pelvisY);
+  const passT = input.passElapsedMs === null ? 0 : clamp01(input.passElapsedMs / 400);
+  if (passT === 0) return { legL: kneel, legR: kneel };
+  const lead = lerpLeg(kneel, steppedLeg(pelvisY), passT);
+  return input.weightLateral >= 0 ? { legL: kneel, legR: lead } : { legL: lead, legR: kneel };
+}
 
 export function computeTopPose(input: TopPoseInput): BodyPose {
   const fatigue = clamp01(1 - input.stamina);
@@ -789,25 +854,12 @@ export function computeTopPose(input: TopPoseInput): BodyPose {
     else armR = lerpArm(armR, POST_ARM, post.t);
   }
 
-  // Kneeling combat base; weight intent rocks the hips, posture break drags
-  // the whole pelvis toward the attacker.
-  const kneel: LegPose = {
-    hipPitch: -0.55 + input.weightForward * 0.15,
-    hipYaw: 0,
-    hipRoll: 0.30,
-    kneeBend: 1.65,
-  };
-
-  // Pass attempt: drive in low — lead knee steps up (knee-slice shape),
-  // trail leg extends back, torso drops, hips surge forward.
   const passT = input.passElapsedMs === null ? 0 : clamp01(input.passElapsedMs / 400);
   const passSurge =
     input.passElapsedMs === null
       ? 0
       : Math.sin((input.passElapsedMs / 1000) * TWO_PI * 1.5) * 0.04;
   const driveRight = input.weightLateral >= 0;
-  const leadLeg = lerpLeg(kneel, { hipPitch: -1.15, hipYaw: 0, hipRoll: 0.25, kneeBend: 1.45 }, passT);
-  const trailLeg = lerpLeg(kneel, { hipPitch: -0.20, hipYaw: 0, hipRoll: 0.30, kneeBend: 0.70 }, passT);
 
   // Counter window: brace — posture up a touch, ready to spring.
   const brace = input.counterWindowOpen ? 1 : 0;
@@ -821,18 +873,23 @@ export function computeTopPose(input: TopPoseInput): BodyPose {
     (input.armExtractedL ? -0.045 : 0) + (input.armExtractedR ? 0.045 : 0);
   const extractDip = (input.armExtractedL ? -0.07 : 0) + (input.armExtractedR ? 0.07 : 0);
 
+  // Kneeling height: low enough that the thighs angle forward under the
+  // guard player's hips with the knees still on the mat.
+  const pelvisY = 0.44 - fatigue * 0.04 - pbMag * 0.06 - passT * 0.04 + brace * 0.02;
+
   return {
     pelvisX: pbX * 0.25 + input.weightLateral * 0.22 + (driveRight ? 1 : -1) * passT * 0.10 + sway * 0.014 + weightShiftX + weaveX,
-    pelvisY: 0.50 - fatigue * 0.04 - pbMag * 0.06 - passT * 0.06 + brace * 0.02,
-    pelvisZ: pbY * 0.30 + input.weightForward * 0.22 + passT * (0.18 + passSurge) + sway2 * 0.010 + weaveProbe,
+    pelvisY,
+    pelvisZ: pbY * 0.12 + input.weightForward * 0.22 + passT * (0.18 + passSurge) + sway2 * 0.010 + weaveProbe,
     pelvisPitch: 0,
     pelvisYaw: 0,
     pelvisRoll: input.weightLateral * 0.10 + sway * 0.018 + extractDip + weaveRoll,
-    // Combat-base hunch (constant +0.10 forward), then posture break
+    // Posture in the guard: leaning in far enough that straight arms post on
+    // the guard player's belly / hips (constant +0.26 forward), then posture break
     // crumples the torso forward / sideways; the pass drive and fatigue
     // round it further, while a counter brace straightens it.
     torsoPitch:
-      0.10 + pbY * 0.55 + input.weightForward * 0.10 + fatigue * 0.12 + breath * 0.03 +
+      0.26 + pbY * 0.55 + input.weightForward * 0.10 + fatigue * 0.12 + breath * 0.03 +
       passT * 0.30 - brace * 0.08,
     torsoYaw: pbX * 0.20 + sway2 * 0.025,
     torsoRoll: pbX * 0.45 + sway * 0.02,
@@ -843,8 +900,7 @@ export function computeTopPose(input: TopPoseInput): BodyPose {
     breath,
     armL,
     armR,
-    legL: driveRight ? trailLeg : leadLeg,
-    legR: driveRight ? leadLeg : trailLeg,
+    ...topLegs(input, pelvisY),
   };
 }
 
@@ -1536,9 +1592,55 @@ function computeSideControlTopPose(nowMs: number): BodyPose {
   };
 }
 
+// Reach assist. A supine guard player cannot reach the collar of an upright
+// opponent — arms are too short. What really happens: they crunch up toward
+// the grip, and once it is *held* it drags the opponent's chest down. One
+// solve measures how far the anchors are out of reach; a second solve adds
+// the crunch (any engaged hand) and the fold (gripped hands only).
+const CLOSED_GUARD_CLOSENESS = 0.15;
+const ARM_REACH = (RIG_DIMS.upperArm + RIG_DIMS.foreArm) * 0.97;
+
+function reachShortfall(bottomIn: BottomPoseInput, poses: ScenePoses): { reach: number; pull: number } {
+  const bF = computeBodyFrames(poses.bottom, BOTTOM_PLACEMENT);
+  const tF = computeBodyFrames(poses.top, TOP_PLACEMENT);
+  let reach = 0;
+  let pull = 0;
+  for (const [hand, shoulder] of [
+    [bottomIn.leftHand, bF.shoulderL],
+    [bottomIn.rightHand, bF.shoulderR],
+  ] as const) {
+    if (!ikEngaged(hand.state) || hand.target === null) continue;
+    const anchor = gripZoneAnchor(hand.target, tF);
+    if (anchor === null) continue;
+    const short = Math.max(0, v3len(v3sub(anchor, shoulder)) - ARM_REACH);
+    reach = Math.max(reach, short);
+    if (hand.state === "GRIPPED") pull = Math.max(pull, short);
+  }
+  return { reach, pull };
+}
+
 export function computeScenePoses(
   bottomIn: BottomPoseInput,
   topIn: TopPoseInput,
+): ScenePoses {
+  const first = solveScenePoses(bottomIn, topIn, 0, 0);
+  if (bottomIn.guard === "SIDE_CONTROL") return first;
+  const a = reachShortfall(bottomIn, first);
+  if (a.reach < 0.01) return first;
+  // Held grips pull the opponent down first; whatever is still out of reach
+  // after that is closed by the guard player crunching up.
+  const fold = Math.min(0.55, a.pull * 1.6);
+  const folded = fold > 0 ? solveScenePoses(bottomIn, topIn, 0, fold) : first;
+  const b = fold > 0 ? reachShortfall(bottomIn, folded) : a;
+  if (b.reach < 0.01) return folded;
+  return solveScenePoses(bottomIn, topIn, Math.min(0.60, b.reach * 1.5), fold);
+}
+
+function solveScenePoses(
+  bottomIn: BottomPoseInput,
+  topIn: TopPoseInput,
+  crunch: number,
+  fold: number,
 ): ScenePoses {
   // Side control is a settled hold — bypass the grip/IK coupling and place
   // both bodies in the canned tableau.
@@ -1549,8 +1651,24 @@ export function computeScenePoses(
     };
   }
 
-  const b0 = computeBottomPose(bottomIn);
-  const t0 = computeTopPose(topIn);
+  const bBase = computeBottomPose(bottomIn);
+  const tBase = computeTopPose(topIn);
+  const b0: BodyPose = crunch === 0 ? bBase : { ...bBase, torsoPitch: bBase.torsoPitch + crunch };
+  // A held grip folds the chest forward and sinks the hips a little with it.
+  // Against an open guard the passer sits back onto the heels, under the
+  // shield, rather than kneeling tall.
+  const sink = fold * 0.10 + (bottomIn.guard === "OPEN" ? 0.10 : 0);
+  // Inside a closed guard the two pelvises are tight: the guard player's hips
+  // ride on the kneeling thighs, not half a metre away.
+  const close = bottomIn.guard === "CLOSED" ? CLOSED_GUARD_CLOSENESS : 0;
+  const tY = tBase.pelvisY - sink;
+  const t0: BodyPose = {
+    ...tBase,
+    torsoPitch: tBase.torsoPitch + fold,
+    pelvisY: tY,
+    pelvisZ: tBase.pelvisZ + close + fold * 0.12,
+    ...topLegs(topIn, tY),
+  };
 
   // 1. Defender hands plant on the attacker's torso-level anchors. (Cut
   //    chops and extracted arms already replaced the canned pose in
