@@ -12,7 +12,9 @@ import { computeLabPoses, LAB_SCENES, sceneById } from "./scenes.js";
 
 type Role = "bottom" | "top";
 type Verdict = "" | "ok" | "fix";
-type Entry = { verdict: Verdict; comment: string; bottom: Record<string, number>; top: Record<string, number>; savedAt: string };
+type Entry = { verdict: Verdict; comment: string; bottom: Record<string, number>; top: Record<string, number>; savedAt: string;
+  // Set from outside once this scene's feedback has been folded into pose.ts.
+  applied: string };
 type LabState = { sceneId: string; role: Role; entries: Record<string, Entry> };
 
 type DocSnap = { id: string; exists: boolean; data(): Record<string, unknown> | undefined; metadata: { fromCache: boolean } };
@@ -32,7 +34,7 @@ const DRAFT_KEY = "bjj-pose-lab-v1";
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 function emptyEntry(): Entry {
-  return { verdict: "", comment: "", bottom: {}, top: {}, savedAt: "" };
+  return { verdict: "", comment: "", bottom: {}, top: {}, savedAt: "", applied: "" };
 }
 
 function parseEntry(raw: unknown): Entry {
@@ -44,6 +46,7 @@ function parseEntry(raw: unknown): Entry {
     bottom: sanitizeOffsets(r["bottom"]),
     top: sanitizeOffsets(r["top"]),
     savedAt: typeof r["savedAt"] === "string" ? r["savedAt"] : "",
+    applied: typeof r["applied"] === "string" ? r["applied"].slice(0, 400) : "",
   };
 }
 
@@ -264,6 +267,9 @@ function start(hotData: unknown): void {
     const done = LAB_SCENES.filter((x) => (state.entries[x.id]?.verdict ?? "") !== "").length;
     $("progress").textContent = `${LAB_SCENES.length} 場面中 ${done} 場面を判定済み`;
     const e = entry();
+    const applied = $("applied");
+    applied.textContent = e.applied;
+    applied.hidden = e.applied === "";
     document.querySelectorAll<HTMLButtonElement>("[data-v]").forEach((b) =>
       b.setAttribute("aria-pressed", String(b.dataset["v"] === e.verdict)));
     if (document.activeElement !== comment) comment.value = e.comment;
@@ -334,6 +340,7 @@ function start(hotData: unknown): void {
     const id = state.sceneId;
     const e = entry();
     e.savedAt = new Date().toISOString();
+    e.applied = ""; // a new round of feedback supersedes the last applied note
     saveDraft();
     if (!db) {
       setStatus(

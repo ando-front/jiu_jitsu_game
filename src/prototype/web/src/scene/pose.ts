@@ -419,10 +419,36 @@ const LEG_DIR_OPEN = Object.freeze({
   shin: [-0.45, -0.85, -0.2] as V3,
 });
 
+// Practitioner corrections from the Pose Lab (docs/design/
+// pose_review_workflow_v1.md) are joint-angle deltas on top of a solved pose.
+// They are baked in with these helpers so the reviewed numbers stay readable.
+type LegNudge = Readonly<{ hipPitch?: number; hipYaw?: number; hipRoll?: number; kneeBend?: number; ankle?: number }>;
+function nudgeLeg(leg: LegPose, d: LegNudge): LegPose {
+  return {
+    hipPitch: leg.hipPitch + (d.hipPitch ?? 0),
+    hipYaw: leg.hipYaw + (d.hipYaw ?? 0),
+    hipRoll: leg.hipRoll + (d.hipRoll ?? 0),
+    kneeBend: Math.max(0, leg.kneeBend + (d.kneeBend ?? 0)),
+    ankle: (leg.ankle ?? 0) + (d.ankle ?? 0),
+  };
+}
+
+// Open guard, reviewed 2026-12-27 ("膝を曲げて相手の胸に当てていない"): the
+// left leg is not a second foot-on-hip — its knee folds and the shin comes
+// across as a shield on the opponent's chest. The right foot stays on the hip.
+const OPEN_GUARD_SHIELD_LEG_L: LegNudge = Object.freeze({ hipPitch: -0.935, hipYaw: -1.373, hipRoll: -0.134, kneeBend: 1.195 });
+const OPEN_GUARD_HIP_LEG_R: LegNudge = Object.freeze({ hipYaw: -0.047, hipRoll: -0.116, kneeBend: -0.079 });
+// With the shield in, the guard player curls up onto the left side and the
+// free left hand reaches long toward the opponent's collar line.
+const OPEN_GUARD_TORSO_PITCH = 0.747;
+const OPEN_GUARD_TORSO_ROLL = -0.389;
+const OPEN_GUARD_REST_ARM_L = Object.freeze({ pitch: -0.482, roll: -0.396, yaw: 0.198, elbow: -0.42, grip: 0.5 });
+
 function bottomLegPose(
   footState: string,
   guard: "CLOSED" | "OPEN" | "SIDE_CONTROL",
   nowMs: number,
+  side: "L" | "R",
 ): LegPose {
   const unlocked = guard === "OPEN" ? LEG_DIR_OPEN : LEG_DIR_UNLOCKED;
   switch (footState) {
@@ -441,8 +467,11 @@ function bottomLegPose(
         ankle: 0.2 + mix * 0.3,
       };
     }
-    default: // UNLOCKED — ball of the foot framing on the hip → toes up.
-      return { ...solveLeg(unlocked.thigh, unlocked.shin), ankle: -0.35 };
+    default: { // UNLOCKED — ball of the foot framing on the hip → toes up.
+      const framed: LegPose = { ...solveLeg(unlocked.thigh, unlocked.shin), ankle: -0.35 };
+      if (guard !== "OPEN") return framed;
+      return nudgeLeg(framed, side === "L" ? OPEN_GUARD_SHIELD_LEG_L : OPEN_GUARD_HIP_LEG_R);
+    }
   }
 }
 
@@ -635,6 +664,21 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
       : {};
   const handBusy = (h: LimbSnapshot): boolean =>
     h.state === "REACHING" || h.state === "CONTACT" || h.state === "GRIPPED";
+  // Open-guard posture (shield leg in): only while that leg is actually
+  // framing, so a guard that is re-closing uncurls with it.
+  const openShield = input.guard === "OPEN" && input.leftFootState === "UNLOCKED" ? 1 : 0;
+  const restArmL = (): ArmPose => {
+    const a = armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthL, input.nowMs);
+    if (openShield === 0 || input.leftHand.state !== "IDLE") return a;
+    return {
+      ...a,
+      shoulderPitch: a.shoulderPitch + OPEN_GUARD_REST_ARM_L.pitch,
+      shoulderRoll: a.shoulderRoll + OPEN_GUARD_REST_ARM_L.roll,
+      shoulderYaw: a.shoulderYaw + OPEN_GUARD_REST_ARM_L.yaw,
+      elbowBend: Math.max(0, a.elbowBend + OPEN_GUARD_REST_ARM_L.elbow),
+      grip: Math.min(1, (a.grip ?? 0.25) + OPEN_GUARD_REST_ARM_L.grip),
+    };
+  };
 
   return {
     pelvisX: input.hipLateral * 0.20 + sway * 0.012,
@@ -650,21 +694,22 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
     pelvisRoll: input.hipLateral * 0.45 + (entry.pelvisRoll ?? 0) + shuffleRoll,
     // Positive pitch curls the chest up toward the opponent (supine front
     // = world up); fatigue sags it back toward the mat.
-    torsoPitch: 0.20 + sitUp * 0.7 + coil * 0.10 + breath * 0.04 - fatigue * 0.15 + (entry.torsoPitch ?? 0),
+    torsoPitch: 0.20 + sitUp * 0.7 + coil * 0.10 + breath * 0.04 - fatigue * 0.15 + (entry.torsoPitch ?? 0) +
+      openShield * OPEN_GUARD_TORSO_PITCH,
     torsoYaw: input.hipAngle * 0.35 + sway2 * 0.02 + reachTwist,
-    torsoRoll: input.hipLateral * 0.28 + sway * 0.015 + (entry.torsoRoll ?? 0),
+    torsoRoll: input.hipLateral * 0.28 + sway * 0.015 + (entry.torsoRoll ?? 0) + openShield * OPEN_GUARD_TORSO_ROLL,
     torsoTremor: 0,
     headPitch: 0.45 + sitUp * 0.4 - fatigue * 0.35 + breath * 0.02,
     headYaw: input.hipAngle * 0.3 + headScan,
     breath,
     armL: handBusy(input.leftHand)
       ? armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthL, input.nowMs)
-      : entry.armL ?? armPoseFrom(input.leftHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthL, input.nowMs),
+      : entry.armL ?? restArmL(),
     armR: handBusy(input.rightHand)
       ? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthR, input.nowMs)
       : entry.armR ?? armPoseFrom(input.rightHand, ATTACK_ZONE_REACH, ATTACK_REST, input.gripStrengthR, input.nowMs),
-    legL: shuffleLeg(entry.legL ?? bottomLegPose(input.leftFootState, input.guard, input.nowMs), shuffleSqueeze),
-    legR: shuffleLeg(entry.legR ?? bottomLegPose(input.rightFootState, input.guard, input.nowMs), shuffleSqueeze),
+    legL: shuffleLeg(entry.legL ?? bottomLegPose(input.leftFootState, input.guard, input.nowMs, "L"), shuffleSqueeze),
+    legR: shuffleLeg(entry.legR ?? bottomLegPose(input.rightFootState, input.guard, input.nowMs, "R"), shuffleSqueeze),
   };
 }
 
@@ -850,10 +895,18 @@ export function computeFinishPoses(kind: FinishKind, tMs: number): FinishPoses {
     case "TRIANGLE": {
       // Legs locked high around the neck, both hands pulling the head down;
       // the defender is folded deep, posting wide and shuddering.
-      bottom.pelvisY = 0.34 + squeeze * 0.015;
-      bottom.torsoPitch = 0.45;
-      bottom.legR = solveLeg([0.18, -0.50, 0.85], [-0.90, -0.25, -0.35]);
-      bottom.legL = solveLeg([0.35, -0.55, 0.76], [-0.70, -0.50, -0.50]);
+      // Reviewed in the Pose Lab 2026-12-27: hips higher and angled off to
+      // the side (cutting the angle), the right leg straightened across the
+      // back of the neck, the left leg swung over it to lock, foot pointed.
+      bottom.pelvisY = 0.42 + squeeze * 0.015;
+      bottom.pelvisPitch = -Math.PI / 2 + 0.15 - 0.186;
+      bottom.pelvisYaw = 0.041;
+      bottom.pelvisRoll = 0.407;
+      bottom.torsoPitch = 0.673;
+      bottom.legR = nudgeLeg(solveLeg([0.18, -0.50, 0.85], [-0.90, -0.25, -0.35]),
+        { hipPitch: -0.656, hipRoll: -0.972, kneeBend: -1.562 });
+      bottom.legL = nudgeLeg(solveLeg([0.35, -0.55, 0.76], [-0.70, -0.50, -0.50]),
+        { hipPitch: -1.581, hipYaw: -0.832, hipRoll: 0.442, kneeBend: -0.079, ankle: 0.361 });
       bottom.armL = mkArm(-0.70, 0.10, -0.15, 1.05 + squeeze * 0.08, 0.5, 0.9);
       bottom.armR = mkArm(-0.70, 0.10, -0.15, 1.05 + squeeze * 0.08, 0.5, 0.9);
       top.pelvisY = 0.42;
@@ -861,8 +914,10 @@ export function computeFinishPoses(kind: FinishKind, tMs: number): FinishPoses {
       top.torsoPitch = 0.85;
       top.headPitch = 0.95;
       top.torsoTremor = 0.45;
-      top.armL = mkArm(-0.50, 0.55, 0.1, 0.25, 0.4);
-      top.armR = mkArm(-0.50, 0.55, 0.1, 0.25, 0.4);
+      // Left arm posts; the right arm is the trapped one — dragged straight
+      // across and up past the attacker's head, inside the triangle.
+      top.armL = mkArm(-0.685, 0.55, 0.1, 0.25, 0.4);
+      top.armR = mkArm(-2.36, 0.119, -0.139, 0.0, 0.4);
       break;
     }
     case "OMOPLATA": {

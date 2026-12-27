@@ -52,6 +52,7 @@ h2 { font-size: 13px; font-weight: 700; color: var(--ink-dim); margin: 0 0 8px; 
 select, textarea { background: var(--mat); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; width: 100%; }
 textarea { min-height: 84px; resize: vertical; }
 .check { border-left: 3px solid var(--belt); padding: 2px 0 2px 12px; color: var(--ink); font-size: 14px; margin: 0; }
+.applied { margin: 0; font-size: 13px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 8px; padding: 6px 10px; }
 .progress { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 
 .verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -119,6 +120,7 @@ summary small { color: var(--belt); font-weight: 700; }
       <select id="scene" aria-label="場面を選ぶ"></select>
       <p class="progress" id="progress"></p>
       <p class="check" id="check"></p>
+      <p class="applied" id="applied" hidden></p>
     </div>
 
     <div class="field">
