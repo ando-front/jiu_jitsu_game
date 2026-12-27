@@ -333,10 +333,14 @@ function limbCapsule(
 // a single colour, but to read the two athletes apart at blockman fidelity we
 // split top-half / bottom-half: one player wears blue over white, the other
 // white over blue. The belt is brown-belt gold; the head is bare skin.
-const GI_BLUE = 0x1133cc;
-const GI_WHITE = 0xeeeeee;
-const GI_SKIN = 0xf0c0a0;
-const GI_BELT = 0x8b6914;
+// One gi colour per player (jacket and trousers match, as a real gi does);
+// the two players are told apart by gi, belt, skin and hair.
+const GI_BLUE = 0x2446b8;
+const GI_WHITE = 0xecebe4;
+const LOOK = Object.freeze({
+  bottom: { gi: GI_WHITE, belt: 0x6a3d9a, skin: 0xe2b08c, hair: 0x3a2618 },
+  top: { gi: GI_BLUE, belt: 0x5a3a1e, skin: 0xc48a62, hair: 0x14110f },
+});
 
 // Exported for headless pose previews (tools/pose_preview.ts) — the rig and
 // its spring smoothing run fine without a WebGL context. `mirrorXZ` negates
@@ -345,8 +349,9 @@ const GI_BELT = 0x8b6914;
 // white jacket / blue pants.
 export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): BlockmanRig {
   // Jacket (torso + arms) vs pants (hips + legs) colours per role.
-  const torsoColor = new THREE.Color(role === "top" ? GI_BLUE : GI_WHITE);
-  const legColor = new THREE.Color(role === "top" ? GI_WHITE : GI_BLUE);
+  const look = LOOK[role];
+  const torsoColor = new THREE.Color(look.gi);
+  const legColor = new THREE.Color(look.gi);
   // setBreakBucket retints the torso material, so break tinting reads on the
   // jacket; the leg/belt/head materials are left to their gi colours.
   const baseColor = torsoColor;
@@ -363,16 +368,28 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     roughness: 0.6,
   });
 
-  // The pelvis capsule reads as the belt — brown-belt gold, on its own
-  // material so the break-tint never touches it.
-  const beltMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(GI_BELT),
-    roughness: 0.6,
-  });
-  // Belt: a flattened horizontal capsule wrapping the pelvis joint (gold).
-  const pelvisMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.12, 6, 12), beltMat);
+  // Hips: trousers, on their own material so the break-tint never touches
+  // them. The belt is a separate band at the waist with a knot in front, and
+  // the jacket's skirt hangs over the hips below it.
+  const hipsMat = new THREE.MeshStandardMaterial({ color: legColor.clone(), roughness: 0.7 });
+  const pelvisMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.12, 6, 12), hipsMat);
   pelvisMesh.rotation.z = Math.PI / 2;
+  pelvisMesh.scale.set(1, 1, 0.9);
   pelvis.add(pelvisMesh);
+  const beltMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.belt), roughness: 0.6 });
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.158, 0.05, 20), beltMat);
+  belt.position.y = 0.085;
+  belt.scale.set(1.08, 1, 0.84);
+  pelvis.add(belt);
+  const knot = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.045, 0.04), beltMat);
+  knot.position.set(0, 0.085, 0.135);
+  pelvis.add(knot);
+  for (const sx of [-1, 1]) {
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.015), beltMat);
+    tail.position.set(sx * 0.03, 0.02, 0.145);
+    tail.rotation.z = sx * 0.3;
+    pelvis.add(tail);
+  }
 
   const torsoGroup = new THREE.Group();
   torsoGroup.position.set(0, RIG_DIMS.pelvisToTorso, 0);
@@ -380,9 +397,23 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
 
   // Skin material (head + neck — bare flesh above the gi collar).
   const headMat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(GI_SKIN),
-    roughness: 0.55,
+    color: new THREE.Color(look.skin),
+    roughness: 0.6,
   });
+  const hairMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.hair), roughness: 0.9 });
+  // Jacket trim (lapels, collar): a shade off the gi so the wrap reads.
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: torsoColor.clone().multiplyScalar(role === "top" ? 0.72 : 0.84),
+    roughness: 0.7,
+  });
+  // Jacket skirt: open cone flaring over the hips, below the belt.
+  const skirt = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.155, 0.185, 0.15, 20, 1, true),
+    new THREE.MeshStandardMaterial({ color: torsoColor.clone(), roughness: 0.7, side: THREE.DoubleSide }),
+  );
+  skirt.position.y = -0.005;
+  skirt.scale.set(1.08, 1, 0.86);
+  pelvis.add(skirt);
 
   // Two-segment torso: a narrower abdomen (lower) tapering up into a broad
   // chest (upper) for shoulder breadth. Both wear the jacket material so the
@@ -390,7 +421,20 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
   // the breathing-scale target.
   const lowerTorsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.16, 6, 12), material);
   lowerTorsoMesh.position.y = 0.06;
+  lowerTorsoMesh.scale.set(1.08, 1, 0.84);
   torsoGroup.add(lowerTorsoMesh);
+  // Lapels: two bands crossing from the shoulders down to the belt, left
+  // over right, with a wedge of skin at the neck.
+  for (const sx of [-1, 1]) {
+    const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.44, 0.02), trimMat);
+    lapel.position.set(sx * 0.055, 0.25, 0.118 + (sx > 0 ? 0.006 : 0));
+    lapel.rotation.z = sx * 0.30;
+    lapel.rotation.x = -0.05;
+    torsoGroup.add(lapel);
+  }
+  const chestSkin = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.10, 0.02), headMat);
+  chestSkin.position.set(0, 0.43, 0.112);
+  torsoGroup.add(chestSkin);
 
   const torsoMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.14, 0.28, 6, 14), material);
   torsoMesh.position.y = 0.30;
@@ -404,9 +448,30 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
   const headGroup = new THREE.Group();
   headGroup.position.set(0, RIG_DIMS.headY, 0);
   torsoGroup.add(headGroup);
-  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), headMat);
+  const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 16), headMat);
   headMesh.position.y = RIG_DIMS.headCenterY;
+  headMesh.scale.set(0.9, 1.08, 0.98);
   headGroup.add(headMesh);
+  // Hair: a cap over the crown and the back of the head.
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.116, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+  hair.position.set(0, RIG_DIMS.headCenterY + 0.006, -0.008);
+  hair.rotation.x = -0.42;
+  hair.scale.set(0.92, 1.08, 1.0);
+  headGroup.add(hair);
+  // Face: brow line, eyes and nose are enough to read which way the head
+  // is turned — the thing that matters in a grappling pose.
+  for (const sx of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), hairMat);
+    eye.position.set(sx * 0.038, RIG_DIMS.headCenterY + 0.012, 0.1);
+    headGroup.add(eye);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 6), headMat);
+    ear.position.set(sx * 0.098, RIG_DIMS.headCenterY, 0.0);
+    ear.scale.set(0.5, 1, 0.8);
+    headGroup.add(ear);
+  }
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), headMat);
+  nose.position.set(0, RIG_DIMS.headCenterY - 0.012, 0.108);
+  headGroup.add(nose);
 
   // Limbs need their own materials so we can tint them per FSM state
   // without affecting the torso/head. Upper + lower segments share one
@@ -424,13 +489,19 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     // plane, pitch raises the arm within it).
     shoulder.rotation.order = "YXZ";
     torsoGroup.add(shoulder);
-    shoulder.add(limbCapsule(0.045, 0.26, RIG_DIMS.upperArm, mat));
+    shoulder.add(limbCapsule(0.05, 0.25, RIG_DIMS.upperArm, mat));
+    // Shoulder cap rounds the jacket out to the arm.
+    shoulder.add(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), mat));
     const elbow = new THREE.Group();
     elbow.position.set(0, -RIG_DIMS.upperArm, 0);
     shoulder.add(elbow);
-    elbow.add(limbCapsule(0.038, 0.24, RIG_DIMS.foreArm, mat));
-    // The hand sphere is squashed/splayed by grip in applyArm.
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), mat);
+    // Sleeve stops short of the wrist; a bare forearm end shows below it.
+    elbow.add(limbCapsule(0.042, 0.15, RIG_DIMS.foreArm - 0.06, mat));
+    const wrist = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.07, 4, 8), headMat);
+    wrist.position.y = -RIG_DIMS.foreArm + 0.045;
+    elbow.add(wrist);
+    // The hand is squashed/splayed by grip in applyArm.
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), headMat);
     hand.position.y = -RIG_DIMS.foreArm;
     elbow.add(hand);
     return { shoulder, elbow, hand };
@@ -444,17 +515,25 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
     // thigh within it — matches pose.ts's solveLeg decomposition.
     hip.rotation.order = "YXZ";
     pelvis.add(hip);
-    hip.add(limbCapsule(0.065, 0.38, RIG_DIMS.thigh, mat));
+    hip.add(limbCapsule(0.072, 0.37, RIG_DIMS.thigh, mat));
     const knee = new THREE.Group();
     knee.position.set(0, -RIG_DIMS.thigh, 0);
     hip.add(knee);
-    knee.add(limbCapsule(0.048, 0.35, RIG_DIMS.shin, mat));
+    // Trouser leg ends above the ankle.
+    knee.add(limbCapsule(0.054, 0.22, RIG_DIMS.shin - 0.05, mat));
+    const shinSkin = new THREE.Mesh(new THREE.CapsuleGeometry(0.034, 0.06, 4, 8), headMat);
+    shinSkin.position.y = -RIG_DIMS.shin + 0.035;
+    knee.add(shinSkin);
     // Foot hangs off an ankle pivot so it can plantar/dorsiflex.
     const ankle = new THREE.Group();
     ankle.position.set(0, -RIG_DIMS.shin, 0);
     knee.add(ankle);
-    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.20), mat);
-    foot.position.set(0, 0, 0.06);
+    // Bare foot: heel ball plus a flattened forefoot.
+    const heel = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), headMat);
+    heel.position.set(0, -0.005, -0.005);
+    ankle.add(heel);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.045, 0.19), headMat);
+    foot.position.set(0, -0.012, 0.075);
     ankle.add(foot);
     return { hip, knee, ankle };
   }
@@ -638,7 +717,8 @@ export function buildBlockman(role: "top" | "bottom", mirrorXZ: boolean): Blockm
       // Breathing: chest expands and the shoulders rise with it; raw
       // oscillator, already smooth.
       const b = pose.breath * 0.5 + 0.5;
-      torsoMesh.scale.set(1 + b * 0.04, 1, 1 + b * 0.06);
+      // Chest is broad and shallow (1.2 × 0.86) — breathing swells it.
+      torsoMesh.scale.set(1.2 * (1 + b * 0.04), 1, 0.86 * (1 + b * 0.06));
       armL.shoulder.position.y = RIG_DIMS.shoulderY + b * 0.012;
       armR.shoulder.position.y = RIG_DIMS.shoulderY + b * 0.012;
 

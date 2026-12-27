@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>柔術ポーズラボ</title>
-<meta name="claude:search" content="BJJ Simulator の姿勢を3Dで確認して直すためのレビュー用ページ。クローズドガードや三角絞めなどの場面を選び、視点を回して見ながら、関節のスライダーで形を直し、判定とコメントを場面ごとに保存する。暗い道場風の画面に2体の人形が表示される。ポーズエディタ、モーションレビュー、キーポーズ調整ツール。">
+<meta name="claude:search" content="BJJ Simulator の技と姿勢を3Dで確認して直すためのレビュー用ページ。三角絞めなどの技を数段階の連続した動きと解説で再生でき、クローズドガードなどの場面を選び、視点を回して見ながら、関節のスライダーで形を直し、判定とコメントを場面ごとに保存する。暗い道場風の画面に2体の人形が表示される。ポーズエディタ、モーションレビュー、キーポーズ調整ツール。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Shippori+Mincho+B1:wght@700&display=swap" rel="stylesheet">
 <style>
@@ -53,6 +53,15 @@ select, textarea { background: var(--mat); border: 1px solid var(--line); border
 textarea { min-height: 84px; resize: vertical; }
 .check { border-left: 3px solid var(--belt); padding: 2px 0 2px 12px; color: var(--ink); font-size: 14px; margin: 0; }
 .applied { margin: 0; font-size: 13px; color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); border-radius: 8px; padding: 6px 10px; }
+.panel > * { flex-shrink: 0; }
+.mode { align-self: flex-start; }
+.mode button { padding: 8px 16px; font-size: 14px; }
+.steps { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; counter-reset: step; }
+.steps button { width: 100%; text-align: left; display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; background: var(--mat); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; cursor: pointer; font-size: 14px; line-height: 1.5; }
+.steps button::before { counter-increment: step; content: counter(step); font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink-dim); text-align: center; border: 1px solid var(--line); border-radius: 6px; line-height: 24px; height: 26px; }
+.steps button[aria-current="step"] { border-color: var(--belt); background: color-mix(in srgb, var(--belt) 16%, var(--mat)); }
+.steps button[aria-current="step"]::before { background: var(--belt); border-color: var(--belt); color: #1a1408; }
+.steps button:hover { background: #2a3238; }
 .progress { font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 
 .verdict { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -106,16 +115,36 @@ summary small { color: var(--belt); font-weight: 700; }
       </div>
     </div>
     <div class="legend">
-      <span><i style="background:var(--gi-white)"></i>白い上衣：下の選手（プレイヤー）</span>
-      <span><i style="background:var(--gi-blue)"></i>青い上衣：上の選手（相手）</span>
+      <span><i style="background:var(--gi-white)"></i>白い道着：下の選手（プレイヤー）</span>
+      <span><i style="background:var(--gi-blue)"></i>青い道着：上の選手（相手）</span>
       <span>ドラッグで回転、ホイールやピンチで拡大</span>
     </div>
   </div>
 
   <div class="panel">
-    <h1>柔術ポーズラボ<span>BJJ Simulator の姿勢を見て、直して、伝える</span></h1>
+    <h1>柔術ポーズラボ<span>BJJ Simulator の技と姿勢を見て、直して、伝える</span></h1>
 
-    <div class="field">
+    <div class="seg mode" role="group" aria-label="表示の切り替え">
+      <button type="button" data-mode="seq" aria-pressed="true">技の流れ</button>
+      <button type="button" data-mode="pose" aria-pressed="false">姿勢の確認</button>
+    </div>
+
+    <div class="field" id="seq-panel">
+      <h2>技</h2>
+      <select id="seq" aria-label="技を選ぶ"></select>
+      <p class="progress" id="seq-meta"></p>
+      <div class="actions">
+        <button type="button" class="btn primary" id="seq-play">一時停止</button>
+        <button type="button" class="btn" id="seq-restart">最初から</button>
+        <div class="seg" role="group" aria-label="再生速度">
+          <button type="button" data-speed="0.5" aria-pressed="false">ゆっくり</button>
+          <button type="button" data-speed="1" aria-pressed="true">ふつう</button>
+        </div>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </div>
+
+    <div class="field" id="pose-panel" hidden>
       <h2>場面</h2>
       <select id="scene" aria-label="場面を選ぶ"></select>
       <p class="progress" id="progress"></p>
@@ -129,10 +158,10 @@ summary small { color: var(--belt); font-weight: 700; }
         <button type="button" data-v="ok" aria-pressed="false">柔術として正しい</button>
         <button type="button" data-v="fix" aria-pressed="false">直したい</button>
       </div>
-      <textarea id="comment" placeholder="どこが違うかを書いてください。例：下の膝がもっと相手の脇の下まで上がる"></textarea>
+      <textarea id="comment" placeholder="どこが違うかを書いてください。例：3番目で、下の膝がもっと相手の脇の下まで上がる"></textarea>
     </div>
 
-    <div class="field">
+    <div class="field" id="joints-panel" hidden>
       <div class="role">
         <h2 style="margin:0">関節を直す</h2>
         <div class="seg" role="group" aria-label="直す選手">
@@ -146,8 +175,8 @@ summary small { color: var(--belt); font-weight: 700; }
 
     <div class="field">
       <div class="actions">
-        <button type="button" class="btn primary" id="btn-save">この場面を保存</button>
-        <button type="button" class="btn" id="btn-reset">関節を元に戻す</button>
+        <button type="button" class="btn primary" id="btn-save">判定とコメントを保存</button>
+        <button type="button" class="btn" id="btn-reset" hidden>関節を元に戻す</button>
         <button type="button" class="btn" id="btn-copy">全場面の結果をコピー</button>
       </div>
       <p class="status" id="status" role="status"></p>

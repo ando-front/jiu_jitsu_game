@@ -9,13 +9,18 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { buildBlockman, type BlockmanRig } from "../scene/blockman.js";
 import { applyPoseOffsets, OFFSET_FIELDS, OFFSET_GROUPS, sanitizeOffsets, type OffsetField } from "./pose_offsets.js";
 import { computeLabPoses, LAB_SCENES, sceneById } from "./scenes.js";
+import { sampleSequence, sequenceById, sequenceDurationMs, SEQUENCES, stepStartMs } from "../scene/sequences.js";
 
 type Role = "bottom" | "top";
 type Verdict = "" | "ok" | "fix";
 type Entry = { verdict: Verdict; comment: string; bottom: Record<string, number>; top: Record<string, number>; savedAt: string;
   // Set from outside once this scene's feedback has been folded into pose.ts.
   applied: string };
-type LabState = { sceneId: string; role: Role; entries: Record<string, Entry> };
+type Mode = "seq" | "pose";
+type LabState = { mode: Mode; seqId: string; sceneId: string; role: Role; entries: Record<string, Entry> };
+// Feedback keys: a scene's own id, or `seq_<id>` for a technique sequence.
+const seqKey = (id: string): string => `seq_${id}`;
+const FEEDBACK_KEYS: ReadonlySet<string> = new Set([...LAB_SCENES.map((s) => s.id), ...SEQUENCES.map((s) => seqKey(s.id))]);
 
 type DocSnap = { id: string; exists: boolean; data(): Record<string, unknown> | undefined; metadata: { fromCache: boolean } };
 type Db = {
@@ -54,8 +59,10 @@ function parseState(raw: unknown): LabState {
   const r = (raw ?? {}) as Record<string, unknown>;
   const entries: Record<string, Entry> = {};
   const rawEntries = (r["entries"] ?? {}) as Record<string, unknown>;
-  for (const s of LAB_SCENES) if (rawEntries[s.id] !== undefined) entries[s.id] = parseEntry(rawEntries[s.id]);
+  for (const k of FEEDBACK_KEYS) if (rawEntries[k] !== undefined) entries[k] = parseEntry(rawEntries[k]);
   return {
+    mode: r["mode"] === "pose" ? "pose" : "seq",
+    seqId: sequenceById(typeof r["seqId"] === "string" ? r["seqId"] : "").id,
     sceneId: sceneById(typeof r["sceneId"] === "string" ? r["sceneId"] : "").id,
     role: r["role"] === "top" ? "top" : "bottom",
     entries,
@@ -72,7 +79,10 @@ function start(hotData: unknown): void {
   const dirty = new Set<string>(); // scenes edited here and not yet saved
   claude?.hot?.snapshot(() => state);
 
-  const entry = (): Entry => (state.entries[state.sceneId] ??= emptyEntry());
+  const currentKey = (): string => (state.mode === "seq" ? seqKey(state.seqId) : state.sceneId);
+  const labelFor = (key: string): string =>
+    key.startsWith("seq_") ? `技の流れ：${sequenceById(key.slice(4)).label}` : sceneById(key).label;
+  const entry = (): Entry => (state.entries[currentKey()] ??= emptyEntry());
   const saveDraft = (): void => {
     try { localStorage.setItem(DRAFT_KEY, JSON.stringify(state)); } catch { /* storage unavailable */ }
   };
@@ -86,7 +96,7 @@ function start(hotData: unknown): void {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x101316);
+  scene.background = new THREE.Color(0x232a30);
   scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x20242a, 1.0));
   const key = new THREE.DirectionalLight(0xffffff, 1.3);
   key.position.set(0.6, 5, 0.9);
@@ -103,14 +113,32 @@ function start(hotData: unknown): void {
   const fill = new THREE.DirectionalLight(0xffe2b8, 0.45);
   fill.position.set(-3, 2, -2);
   scene.add(fill);
+  // Dojo floor: a dark surround, an ochre safety border, and a green tatami
+  // working area ruled into 1 m panels.
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(30, 30),
+    new THREE.MeshStandardMaterial({ color: 0x2b2622, roughness: 1 }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = -0.004;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  const border = new THREE.Mesh(
+    new THREE.PlaneGeometry(10, 10),
+    new THREE.MeshStandardMaterial({ color: 0xc9983f, roughness: 0.95 }),
+  );
+  border.rotation.x = -Math.PI / 2;
+  border.position.y = -0.002;
+  border.receiveShadow = true;
+  scene.add(border);
   const mat = new THREE.Mesh(
     new THREE.PlaneGeometry(8, 8),
-    new THREE.MeshStandardMaterial({ color: 0x27323a, roughness: 0.95 }),
+    new THREE.MeshStandardMaterial({ color: 0x5f8a66, roughness: 0.95 }),
   );
   mat.rotation.x = -Math.PI / 2;
   mat.receiveShadow = true;
   scene.add(mat);
-  const grid = new THREE.GridHelper(8, 16, 0x3d4a53, 0x323d45);
+  const grid = new THREE.GridHelper(8, 8, 0x4c7354, 0x4c7354);
   grid.position.y = 0.002;
   scene.add(grid);
 
@@ -169,10 +197,30 @@ function start(hotData: unknown): void {
   let paused = false;
   let replayUntilMs = -1;
   let lastFrame = performance.now();
+  // Technique playback: position in the sequence, speed, and the step shown.
+  let seqT = 0;
+  let seqSpeed = 1;
+  let shownStep = -1;
+  const SEQ_REST_MS = 1600; // pause on the last step before looping
   const frame = (now: number): void => {
     const dt = Math.min(100, now - lastFrame);
     lastFrame = now;
     if (!paused) clockMs += dt;
+    if (state.mode === "seq") {
+      const seq = sequenceById(state.seqId);
+      if (!paused) {
+        seqT += dt * seqSpeed;
+        if (seqT > sequenceDurationMs(seq) + SEQ_REST_MS) seqT = 0;
+      }
+      const sample = sampleSequence(seq, seqT, clockMs);
+      bottomRig.applyPose(sample.poses.bottom, clockMs);
+      topRig.applyPose(sample.poses.top, clockMs);
+      if (sample.stepIndex !== shownStep) markStep(sample.stepIndex);
+      controls.update();
+      renderer.render(scene, camera);
+      requestAnimationFrame(frame);
+      return;
+    }
     const inReplayLead = clockMs < replayUntilMs;
     const active = inReplayLead ? LAB_SCENES[0]! : sceneById(state.sceneId);
     const t = active.finish !== undefined ? Math.max(0, clockMs - sceneStartMs) : clockMs;
@@ -200,6 +248,81 @@ function start(hotData: unknown): void {
     o.value = s.id;
     g.append(o);
   }
+  // ---- Technique panel ------------------------------------------------------
+  const seqSel = $<HTMLSelectElement>("seq");
+  for (const kind of ["絞め・関節", "スイープ", "パスガード"] as const) {
+    const g = document.createElement("optgroup");
+    g.label = kind;
+    for (const q of SEQUENCES.filter((x) => x.kind === kind)) {
+      const o = document.createElement("option");
+      o.value = q.id;
+      g.append(o);
+    }
+    seqSel.append(g);
+  }
+  const stepsEl = $("steps");
+  const markStep = (index: number): void => {
+    shownStep = index;
+    stepsEl.querySelectorAll("button").forEach((b, i) => {
+      if (i === index) b.setAttribute("aria-current", "step");
+      else b.removeAttribute("aria-current");
+    });
+  };
+  const buildSteps = (): void => {
+    const seq = sequenceById(state.seqId);
+    stepsEl.replaceChildren(
+      ...seq.steps.map((st, i) => {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        const text = document.createElement("span");
+        text.textContent = st.caption;
+        b.append(text);
+        b.addEventListener("click", () => {
+          seqT = stepStartMs(seq, i);
+          setPaused(true);
+          markStep(i);
+        });
+        li.append(b);
+        return li;
+      }),
+    );
+    $("seq-meta").textContent = `${seq.role}の選手の技 ・ ${seq.kind} ・ ${seq.from}から ・ ${seq.steps.length} 段階`;
+    shownStep = -1;
+  };
+  const setPaused = (p: boolean): void => {
+    paused = p;
+    const stageBtn = $("btn-pause");
+    stageBtn.setAttribute("aria-pressed", String(p));
+    stageBtn.textContent = p ? "再開" : "一時停止";
+    $("seq-play").textContent = p ? "再生" : "一時停止";
+  };
+  seqSel.addEventListener("change", () => {
+    state.seqId = sequenceById(seqSel.value).id;
+    seqT = 0;
+    setPaused(false);
+    saveDraft();
+    buildSteps();
+    syncPanel();
+  });
+  $("seq-play").addEventListener("click", () => setPaused(!paused));
+  $("seq-restart").addEventListener("click", () => { seqT = 0; setPaused(false); });
+  document.querySelectorAll<HTMLButtonElement>("[data-speed]").forEach((b) =>
+    b.addEventListener("click", () => {
+      seqSpeed = Number(b.dataset["speed"]) || 1;
+      document.querySelectorAll<HTMLButtonElement>("[data-speed]").forEach((x) =>
+        x.setAttribute("aria-pressed", String(x === b)));
+    }));
+  document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.mode = b.dataset["mode"] === "pose" ? "pose" : "seq";
+      seqT = 0;
+      sceneStartMs = clockMs;
+      setPaused(false);
+      saveDraft();
+      syncPanel();
+    }));
+
   const status = $("status");
   const setStatus = (text: string, kind: "" | "warn" | "good" = ""): void => {
     status.textContent = text;
@@ -273,6 +396,21 @@ function start(hotData: unknown): void {
   const comment = $<HTMLTextAreaElement>("comment");
   const syncPanel = (): void => {
     const s = sceneById(state.sceneId);
+    const isSeq = state.mode === "seq";
+    document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset["mode"] === state.mode)));
+    $("seq-panel").hidden = !isSeq;
+    $("pose-panel").hidden = isSeq;
+    $("joints-panel").hidden = isSeq;
+    $("btn-reset").hidden = isSeq;
+    $("btn-replay").hidden = isSeq;
+    for (const o of seqSel.options) {
+      const q = sequenceById(o.value);
+      const v = state.entries[seqKey(q.id)]?.verdict ?? "";
+      const mark = v === "ok" ? "○ " : v === "fix" ? "△ " : "　 ";
+      o.textContent = mark + q.label + (dirty.has(seqKey(q.id)) ? "（未保存）" : "");
+    }
+    seqSel.value = state.seqId;
     for (const o of sceneSel.options) {
       const sc = sceneById(o.value);
       const v = state.entries[sc.id]?.verdict ?? "";
@@ -296,7 +434,7 @@ function start(hotData: unknown): void {
   };
 
   const markDirty = (): void => {
-    dirty.add(state.sceneId);
+    dirty.add(currentKey());
     saveDraft();
     setStatus("未保存の変更があります。");
   };
@@ -320,16 +458,9 @@ function start(hotData: unknown): void {
       syncPanel();
     }));
   comment.addEventListener("input", () => { entry().comment = comment.value; markDirty(); });
-  $("btn-pause").addEventListener("click", (ev) => {
-    paused = !paused;
-    const b = ev.currentTarget as HTMLButtonElement;
-    b.setAttribute("aria-pressed", String(paused));
-    b.textContent = paused ? "再開" : "一時停止";
-  });
+  $("btn-pause").addEventListener("click", () => setPaused(!paused));
   $("btn-replay").addEventListener("click", () => {
-    paused = false;
-    $("btn-pause").setAttribute("aria-pressed", "false");
-    $("btn-pause").textContent = "一時停止";
+    setPaused(false);
     replayUntilMs = clockMs + 900;
     sceneStartMs = replayUntilMs;
   });
@@ -344,17 +475,17 @@ function start(hotData: unknown): void {
   let dbSettled = false;
   const exportAll = (): string => {
     const out: Record<string, unknown> = {};
-    for (const s of LAB_SCENES) {
-      const e = state.entries[s.id];
+    for (const k of FEEDBACK_KEYS) {
+      const e = state.entries[k];
       if (!e) continue;
       if (e.verdict === "" && e.comment === "" && Object.keys(e.bottom).length + Object.keys(e.top).length === 0) continue;
-      out[s.id] = { label: s.label, verdict: e.verdict, comment: e.comment, bottom: e.bottom, top: e.top };
+      out[k] = { label: labelFor(k), verdict: e.verdict, comment: e.comment, bottom: e.bottom, top: e.top };
     }
     return JSON.stringify({ tool: "bjj-pose-lab", version: 1, scenes: out }, null, 1);
   };
 
   $("btn-save").addEventListener("click", async () => {
-    const id = state.sceneId;
+    const id = currentKey();
     const e = entry();
     e.savedAt = new Date().toISOString();
     e.applied = ""; // a new round of feedback supersedes the last applied note
@@ -371,7 +502,7 @@ function start(hotData: unknown): void {
     setStatus("保存しています…");
     try {
       await db.doc(`feedback/${id}`).set({
-        scene: id, label: sceneById(id).label,
+        scene: id, label: labelFor(id),
         verdict: e.verdict, comment: e.comment, bottom: { ...e.bottom }, top: { ...e.top }, savedAt: e.savedAt,
       });
       dirty.delete(id);
@@ -402,7 +533,7 @@ function start(hotData: unknown): void {
       if (!snap.metadata.fromCache) window.clearTimeout(timer);
       for (const d of snap.docs) {
         // Local unsaved edits win over what is stored.
-        if (!d.exists || dirty.has(d.id) || !LAB_SCENES.some((s) => s.id === d.id)) continue;
+        if (!d.exists || dirty.has(d.id) || !FEEDBACK_KEYS.has(d.id)) continue;
         state.entries[d.id] = parseEntry(d.data());
       }
       syncPanel();
@@ -416,7 +547,28 @@ function start(hotData: unknown): void {
   // Test hook for headless screenshots (tools/lab_shots.mjs).
   (window as unknown as Record<string, unknown>)["__lab"] = {
     scenes: LAB_SCENES.map((s) => s.id),
+    sequences: SEQUENCES.map((q) => ({ id: q.id, steps: q.steps.length })),
+    showStep(id: string, index: number, cam: string): void {
+      state.mode = "seq";
+      state.seqId = sequenceById(id).id;
+      buildSteps();
+      syncPanel();
+      setCam(cam);
+      buildRigs();
+      const seq = sequenceById(id);
+      seqT = stepStartMs(seq, index);
+      for (let ms = 0; ms <= 1500; ms += 16) {
+        const p = sampleSequence(seq, seqT, ms).poses;
+        bottomRig.applyPose(p.bottom, ms);
+        topRig.applyPose(p.top, ms);
+      }
+      clockMs = 1500;
+      setPaused(true);
+      markStep(index);
+      renderer.render(scene, camera);
+    },
     show(id: string, cam: string, settleMs: number): void {
+      state.mode = "pose";
       selectScene(id);
       setCam(cam);
       buildRigs();
@@ -436,6 +588,7 @@ function start(hotData: unknown): void {
 
   setCam("game");
   resize();
+  buildSteps();
   syncPanel();
   requestAnimationFrame(frame);
 }

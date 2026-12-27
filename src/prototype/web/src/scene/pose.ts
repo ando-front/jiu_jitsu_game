@@ -1279,11 +1279,11 @@ export function computeFinishPoses(kind: FinishKind, tMs: number): FinishPoses {
       // game state moves to next, with the attacker's legs still thrown to
       // the far side.
       const sb = computeSideControlBottomPose(tMs);
-      const st = computeSideControlTopPose(tMs);
+      // Arriving from in front of the hips; the hands are re-solved for
+      // wherever the body is, so they stay on the mat on the way in.
+      const st = computeSideControlTopPose(tMs, { pelvisX: ramp(-0.15, -0.44), pelvisZ: ramp(0.45, 0.78) });
       Object.assign(bottom, sb);
       Object.assign(top, st);
-      top.pelvisX = ramp(-0.15, st.pelvisX);
-      top.pelvisZ = ramp(0.45, st.pelvisZ);
       bottom.legL = legAim(bottom, B, "L", [0.40, 0.22, -0.28], [0.55, 0.06, -0.58]);
       bottom.legR = legAim(bottom, B, "R", [0.18, 0.30, -0.30], [0.36, 0.08, -0.60]);
       break;
@@ -1291,6 +1291,108 @@ export function computeFinishPoses(kind: FinishKind, tMs: number): FinishPoses {
   }
 
   return { bottom, top };
+}
+
+// ---- Mount -----------------------------------------------------------------
+// Where a hip bump ends: the opponent flat on their back (head away from
+// where the guard was), the attacker astride the belly on both knees, chest
+// over them, hands on the collar. The guard-player rig is the one on top
+// here — roles follow the bodies, not the position.
+
+export function computeMountPoses(tMs: number): ScenePoses {
+  const breathB = breathOscillator(tMs, 0.5);
+  const breathT = breathOscillator(tMs, 0.45, Math.PI * 0.6);
+  const under: Draft = {
+    pelvisX: 0, pelvisY: 0.12, pelvisZ: topZ(-0.95),
+    pelvisPitch: -Math.PI / 2 + 0.03, pelvisYaw: 0, pelvisRoll: 0,
+    torsoPitch: 0.04 + breathT * 0.03, torsoYaw: 0, torsoRoll: 0, torsoTremor: 0.1,
+    headPitch: 0.25, headYaw: 0,
+    breath: breathT,
+    armL: mkArm(0, 0, 0, 0), armR: mkArm(0, 0, 0, 0),
+    legL: kneelLeg(0.44), legR: kneelLeg(0.44),
+  };
+  const over: Draft = {
+    pelvisX: 0, pelvisY: 0.37, pelvisZ: -1.08,
+    pelvisPitch: 0.22, pelvisYaw: 0, pelvisRoll: 0,
+    torsoPitch: 0.18 + breathB * 0.03, torsoYaw: 0, torsoRoll: 0, torsoTremor: 0,
+    headPitch: 0.35, headYaw: 0,
+    breath: breathB,
+    armL: mkArm(0, 0, 0, 0), armR: mkArm(0, 0, 0, 0),
+    legL: kneelLeg(0.44), legR: kneelLeg(0.44),
+  };
+  const B = BOTTOM_PLACEMENT;
+  const T = TOP_PLACEMENT;
+  for (const side of ["L", "R"] as const) {
+    const key = side === "L" ? "legL" : "legR";
+    // Underneath: knees up, soles on the mat (ready to bridge).
+    const ux = Math.sign(hipWorld(computeBodyFrames(under, T), side === "L" ? -1 : 1)[0]) || 1;
+    under[key] = legReach(under, T, side, [ux * 0.20, 0.05, -0.42], [ux * 0.22, 0.50, -0.62]);
+    // On top: knees on the mat beside the ribs, feet tucked back by the hips.
+    const ox = Math.sign(hipWorld(computeBodyFrames(over, B), side === "L" ? -1 : 1)[0]) || 1;
+    over[key] = legAim(over, B, side, [ox * 0.30, KNEE_ON_MAT, -1.24], [ox * 0.26, 0.05, -0.88], 0.6);
+  }
+  const uf = computeBodyFrames(under, T);
+  const of = computeBodyFrames(over, B);
+  // Top: both hands on the collar line. Bottom: forearms framing on the hips.
+  const collar = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0, 0.42, 0.12]));
+  for (const side of ["L", "R"] as const) {
+    const key = side === "L" ? "armL" : "armR";
+    const oShoulder = side === "L" ? of.shoulderL : of.shoulderR;
+    over[key] = armReach(over, B, side, v3add(collar, [Math.sign(oShoulder[0]) * 0.07, 0.02, 0]), 0.1, 0.9);
+    const uShoulder = side === "L" ? uf.shoulderL : uf.shoulderR;
+    const hipFrame = v3add(of.pelvisPos, [Math.sign(uShoulder[0]) * 0.14, -0.02, -0.10]);
+    under[key] = armReach(under, T, side, hipFrame, 0.25, 0.6);
+  }
+  return { bottom: over, top: under };
+}
+
+// Lowest joint centre of a posed body, ankles included — how far a blend
+// between two key poses has pushed something toward (or through) the mat.
+export function lowestJointY(pose: BodyPose, place: RigPlacement): number {
+  const fr = computeBodyFrames(pose, place);
+  let low = Math.min(fr.pelvisPos[1], fr.headPos[1], fr.shoulderL[1], fr.shoulderR[1], fr.kneeL[1], fr.kneeR[1]);
+  for (const sx of [-1, 1]) {
+    const d = legDirections(sx < 0 ? pose.legL : pose.legR);
+    const hip = hipWorld(fr, sx);
+    const knee = v3add(hip, v3scale(m3MulV(fr.pelvisRot, [d.thigh[0] * sx, d.thigh[1], d.thigh[2]]), RIG_DIMS.thigh));
+    const ankle = v3add(knee, v3scale(m3MulV(fr.pelvisRot, [d.shin[0] * sx, d.shin[1], d.shin[2]]), RIG_DIMS.shin));
+    low = Math.min(low, ankle[1]);
+  }
+  return low;
+}
+
+// ---- Pose blending ---------------------------------------------------------
+// Straight per-channel interpolation between two full poses. Technique
+// sequences (sequences.ts) play as a chain of key poses blended with this,
+// then smoothed again by the rig's springs.
+
+export function lerpBodyPose(a: BodyPose, b: BodyPose, t: number): BodyPose {
+  const l = (x: number, y: number): number => x + (y - x) * t;
+  const arm = (p: ArmPose, q: ArmPose): ArmPose => ({
+    shoulderPitch: l(p.shoulderPitch, q.shoulderPitch),
+    shoulderRoll: l(p.shoulderRoll, q.shoulderRoll),
+    shoulderYaw: l(p.shoulderYaw, q.shoulderYaw),
+    elbowBend: l(p.elbowBend, q.elbowBend),
+    tremor: l(p.tremor, q.tremor),
+    grip: l(p.grip ?? 0.25, q.grip ?? 0.25),
+  });
+  const leg = (p: LegPose, q: LegPose): LegPose => ({
+    hipPitch: l(p.hipPitch, q.hipPitch),
+    hipYaw: l(p.hipYaw, q.hipYaw),
+    hipRoll: l(p.hipRoll, q.hipRoll),
+    kneeBend: l(p.kneeBend, q.kneeBend),
+    ankle: l(p.ankle ?? 0, q.ankle ?? 0),
+  });
+  return {
+    pelvisX: l(a.pelvisX, b.pelvisX), pelvisY: l(a.pelvisY, b.pelvisY), pelvisZ: l(a.pelvisZ, b.pelvisZ),
+    pelvisPitch: l(a.pelvisPitch, b.pelvisPitch), pelvisYaw: l(a.pelvisYaw, b.pelvisYaw), pelvisRoll: l(a.pelvisRoll, b.pelvisRoll),
+    torsoPitch: l(a.torsoPitch, b.torsoPitch), torsoYaw: l(a.torsoYaw, b.torsoYaw), torsoRoll: l(a.torsoRoll, b.torsoRoll),
+    torsoTremor: l(a.torsoTremor, b.torsoTremor),
+    headPitch: l(a.headPitch, b.headPitch), headYaw: l(a.headYaw, b.headYaw),
+    breath: l(a.breath, b.breath),
+    armL: arm(a.armL, b.armL), armR: arm(a.armR, b.armR),
+    legL: leg(a.legL, b.legL), legR: leg(a.legR, b.legR),
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -1668,16 +1770,16 @@ function computeSideControlBottomPose(nowMs: number): BodyPose {
   };
 }
 
-function computeSideControlTopPose(nowMs: number): BodyPose {
+function computeSideControlTopPose(nowMs: number, at?: Readonly<{ pelvisX: number; pelvisZ: number }>): BodyPose {
   const breath = breathOscillator(nowMs, 0.30, Math.PI * 0.6);
   // Prone and perpendicular: spine along world +x across the bottom player's
   // chest, chest facing the mat. With the rig's XYZ Euler order that is
   // pitch +π/2 with roll −π/2 (yaw stays 0); pelvis offsets are relative to
   // TOP_PLACEMENT, so z = +0.78 puts the hips level with the pinned chest.
   const pose: BodyPose = {
-    pelvisX: -0.44,
+    pelvisX: at?.pelvisX ?? -0.44,
     pelvisY: 0.33 + breath * 0.006,
-    pelvisZ: 0.78,
+    pelvisZ: at?.pelvisZ ?? 0.78,
     pelvisPitch: Math.PI / 2,
     pelvisYaw: 0,
     pelvisRoll: -Math.PI / 2,
@@ -1704,10 +1806,19 @@ function computeSideControlTopPose(nowMs: number): BodyPose {
   const hipSide: "L" | "R" = headSide === "L" ? "R" : "L";
   const crossFace = armReach(pose, TOP_PLACEMENT, headSide, [0.16, 0.06, 0.66], 0, 1);
   const hipBlock = armReach(pose, TOP_PLACEMENT, hipSide, [0.26, 0.04, 0.02], 0, 0.3);
+  // Legs by world target too: hip-side knee tucked against the opponent's
+  // hip, head-side leg sprawled back on the toes. Offsets ride the pelvis so
+  // the shape holds while the body is still arriving.
+  const px = fr.pelvisPos[0];
+  const pz = fr.pelvisPos[2];
+  const tucked = legAim(pose, TOP_PLACEMENT, hipSide, [px + 0.18, KNEE_ON_MAT, pz - 0.26], [px - 0.16, 0.05, pz - 0.28], 0.6);
+  const sprawled = legAim(pose, TOP_PLACEMENT, headSide, [px - 0.30, 0.10, pz + 0.17], [px - 0.62, 0.05, pz + 0.20], -0.5);
   return {
     ...pose,
     armL: headSide === "L" ? crossFace : hipBlock,
     armR: headSide === "L" ? hipBlock : crossFace,
+    legL: headSide === "L" ? sprawled : tucked,
+    legR: headSide === "L" ? tucked : sprawled,
   };
 }
 
