@@ -6,8 +6,11 @@ import {
   computeBackControlPoses,
   computeFinishPoses,
   computeGuardPullPoses,
+  computeHalfGuardPoses,
+  computeKneeOnBellyPoses,
   computeMountPoses,
   computeOpponentMountPoses,
+  computeTurtlePoses,
   computeScenePoses,
   type BottomPoseInput,
   type FinishKind,
@@ -92,6 +95,21 @@ export const LAB_SCENES: readonly LabScene[] = Object.freeze([
     id: "mount_bottom", group: "基本姿勢", label: "マウント（相手が上）",
     check: "相手が白の腹にまたがる。白は膝を立て、両手で相手の腰を押してフレームを作る。",
     poses: (t) => computeOpponentMountPoses(t, 1),
+  },
+  {
+    id: "half_guard", group: "基本姿勢", label: "ハーフガード",
+    check: "白は横を向いて相手の片脚を両脚で挟む。相手は胸を落として抑えにくる。白の片腕は脇に差し、もう片腕は首に当てる。",
+    poses: (t) => computeHalfGuardPoses(t, 0),
+  },
+  {
+    id: "turtle", group: "基本姿勢", label: "タートル",
+    check: "相手が肘と膝をマットに着けて丸くなる。白はその背中に胸をつけ、腕を回して握る。",
+    poses: (t) => computeTurtlePoses(t, 0),
+  },
+  {
+    id: "knee_on_belly", group: "基本姿勢", label: "ニーオンベリー",
+    check: "相手のすねが白の腹に乗り、反対の脚は外へ出して支える。相手の上体は起きている。白は両手でその膝を押す。",
+    poses: (t) => computeKneeOnBellyPoses(t, 1),
   },
   {
     id: "exhausted", group: "基本姿勢", label: "スタミナ切れ",

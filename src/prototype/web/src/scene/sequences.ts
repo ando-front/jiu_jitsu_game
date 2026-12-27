@@ -12,9 +12,14 @@ import {
   computeBackControlPoses,
   computeFinishPoses,
   computeGuardPullPoses,
+  computeHalfGuardPoses,
+  computeKneeOnBellyPoses,
   computeMountPoses,
   computeOpponentMountPoses,
   computeScenePoses,
+  computeTakedownPoses,
+  computeTurtlePoses,
+  computeUpaPoses,
   lerpBodyPose,
   lowestJointY,
   BOTTOM_PLACEMENT,
@@ -88,7 +93,7 @@ export type SequenceStep = Readonly<{
   via?: (u: number, tMs: number) => ScenePoses;
 }>;
 
-export const SEQUENCE_KINDS = ["立ち技", "絞め・関節", "スイープ", "パスガード", "ポジション移行"] as const;
+export const SEQUENCE_KINDS = ["立ち技", "絞め・関節", "スイープ", "パスガード", "ポジション移行", "エスケープ"] as const;
 export type SequenceKind = (typeof SEQUENCE_KINDS)[number];
 
 export type TechniqueSequence = Readonly<{
@@ -127,7 +132,32 @@ const americanaAt = (pin: number, crank = 0) => (t: number): ScenePoses => compu
 const americanaVia = (p0: number, p1: number, c0 = 0, c1 = 0) => (u: number, t: number): ScenePoses =>
   computeAmericanaPoses(t, p0 + (p1 - p0) * u, c0 + (c1 - c0) * u);
 
+// One staged position walked from stage to stage: every step is the same
+// generator at a later value, every move a solved path between two values.
+type Staged = (tMs: number, stage: number) => ScenePoses;
+function walk(gen: Staged, stops: ReadonlyArray<readonly [number, string, Timing?]>): SequenceStep[] {
+  return stops.map(([at, caption, timing], i) => {
+    const prev = i === 0 ? at : stops[i - 1]![0];
+    return step(caption, (t) => gen(t, at), {
+      moveMs: i === 0 ? 500 : 900,
+      ...(i === 0 ? {} : { via: (u: number, t: number) => gen(t, prev + (at - prev) * u) }),
+      ...(i === stops.length - 1 ? LAST : {}),
+      ...timing,
+    });
+  });
+}
+
 export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
+  {
+    id: "double_leg", label: "両足タックル", role: "下", kind: "立ち技", from: "立ち組み",
+    steps: walk(computeTakedownPoses, [
+      [0, "相手と向き合って立つ。手は前に構える。"],
+      [0.32, "背筋を伸ばしたまま膝を曲げ、腰を落とす。目線は上げておく。"],
+      [0.58, "前の膝を相手の両足の間に踏み込んでマットに着き、両腕で相手の両膝の裏を抱える。"],
+      [0.80, "頭を相手の脇腹につけ、脚を引き寄せながら前へ押し込んで倒す。", { moveMs: 700, holdMs: 400 }],
+      [1, "倒れた相手の腰の上で両膝を着き、胸に手を置いて上を取る。"],
+    ]),
+  },
   {
     id: "guard_pull", label: "ガードの引き込み", role: "下", kind: "立ち技", from: "立ち組み",
     steps: [
@@ -245,6 +275,41 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       step("その膝を相手の腹の上へ滑らせる。", oppMountAt(0.5), { moveMs: 1000, via: oppMountVia(0, 0.5), holdMs: 500 }),
       step("膝を反対側のマットまで渡し、上体を起こして馬乗りになる。", oppMountAt(1), { moveMs: 1000, via: oppMountVia(0.5, 1), ...LAST }),
     ],
+  },
+  {
+    id: "side_to_knee_on_belly", label: "サイドコントロールからニーオンベリー", role: "上", kind: "ポジション移行", from: "サイドコントロール",
+    steps: walk(computeKneeOnBellyPoses, [
+      [0, "サイドコントロールで抑える。"],
+      [0.5, "両手で襟と膝を押さえ、腰を浮かせる。"],
+      [1, "腰に近い側のすねを相手の腹に乗せ、反対の脚を外へ大きく出して支える。上体は起こす。"],
+    ]),
+  },
+  {
+    id: "turtle_back_take", label: "タートルからバックを取る", role: "下", kind: "ポジション移行", from: "タートル",
+    steps: walk(computeTurtlePoses, [
+      [0, "亀になった相手の背中に胸をつけ、片腕を肩の上、片腕を脇の下から回して胸の前で握る。"],
+      [0.5, "握りを保ったまま後ろへ体重をかけ、相手を引き起こす。"],
+      [1, "後ろに座り込み、両足のかかとを相手の内ももに掛ける。バックコントロールの完成。"],
+    ]),
+  },
+  {
+    id: "half_guard_recovery", label: "ハーフガードからガードに戻す", role: "下", kind: "エスケープ", from: "ハーフガード",
+    steps: walk(computeHalfGuardPoses, [
+      [0, "ハーフガード。横を向き、相手の片脚を両脚で挟む。片腕を脇に差し、もう片腕で首を押して胸をつけさせない。"],
+      [0.35, "腰を外へ逃がして相手との間にすき間を作る。"],
+      [0.65, "外側の膝をそのすき間から相手の腰の前へ入れる。"],
+      [1, "挟んでいた脚を抜き、両脚を相手の腰の後ろで組み直す。クローズドガードに戻る。"],
+    ]),
+  },
+  {
+    id: "upa", label: "ブリッジ返し（ウパ）", role: "下", kind: "エスケープ", from: "マウント（相手が上）",
+    steps: walk(computeUpaPoses, [
+      [0, "マウントを取られている。膝を立て、両手で相手の腰を押す。"],
+      [0.3, "相手の片腕を抱え込み、同じ側の足も自分の足で外から押さえる。相手を胸まで引きつける。"],
+      [0.52, "腰を高く突き上げ、腕と足を押さえた側の肩越しに転がる。", { moveMs: 700, holdMs: 300 }],
+      [0.75, "相手が背中から落ち、自分が上になる。相手の脚の間に入った形。", { moveMs: 700, holdMs: 500 }],
+      [1, "膝立ちになって上体を起こす。相手のクローズドガードの中から攻め直す。"],
+    ]),
   },
   {
     id: "guard_pass", label: "ガードを開けてパスガード", role: "上", kind: "パスガード", from: "クローズドガード",
