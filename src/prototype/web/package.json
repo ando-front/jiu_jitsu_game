@@ -11,7 +11,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
-    "pose:preview": "vite-node tools/pose_preview.ts"
+    "pose:preview": "vite-node tools/pose_preview.ts",
+    "lab": "vite --open /lab.html",
+    "lab:build": "tsc --noEmit && vite build -c vite.lab.config.ts"
   },
   "dependencies": {
     "three": "^0.165.0"

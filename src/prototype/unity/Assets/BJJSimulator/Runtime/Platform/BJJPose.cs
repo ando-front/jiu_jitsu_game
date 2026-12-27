@@ -1035,35 +1035,42 @@ namespace BJJSimulator.Platform
                 HeadPitch = 0.2f,
                 HeadYaw = 0.3f, // turned away from the pressure
                 Breath = breath,
-                ArmL = new ArmPose { ShoulderPitch = 0.3f, ShoulderRoll = 0f, ShoulderYaw = -0.5f, ElbowBend = 1.0f, Tremor = 0f, Grip = 1f },
-                ArmR = new ArmPose { ShoulderPitch = 0.3f, ShoulderRoll = 0f, ShoulderYaw = 0.5f, ElbowBend = 1.0f, Tremor = 0f, Grip = 1f },
-                LegL = SolveLeg(new Vector3(0f, -1f, 0f), new Vector3(0f, -1f, 0f)),
-                LegR = SolveLeg(new Vector3(0f, -1f, 0f), new Vector3(0f, -1f, 0f)),
+                // Defensive frames: elbows tight, forearms up between the chests.
+                ArmL = new ArmPose { ShoulderPitch = -0.75f, ShoulderRoll = 0.10f, ShoulderYaw = -0.35f, ElbowBend = 1.75f, Tremor = 0.15f, Grip = 1f },
+                ArmR = new ArmPose { ShoulderPitch = -0.55f, ShoulderRoll = 0.20f, ShoulderYaw = -0.20f, ElbowBend = 1.55f, Tremor = 0.15f, Grip = 1f },
+                // Knees up, soles on the mat — ready to bridge or shrimp.
+                LegL = SolveLeg(new Vector3(0.18f, -0.74f, 0.65f), new Vector3(0.02f, -0.55f, -0.83f)),
+                LegR = SolveLeg(new Vector3(0.14f, -0.80f, 0.58f), new Vector3(0.02f, -0.62f, -0.78f)),
             };
         }
 
         public static BodyPose ComputeSideControlTopPose(float nowMs)
         {
             float breath = BreathOscillator(nowMs, 0.30f, Mathf.PI * 0.6f);
+            // Prone and perpendicular: spine along world +x across the pinned
+            // chest, chest facing the mat. With the XYZ Euler order that is
+            // pitch +π/2 with roll −π/2; offsets are relative to TopPlacement.
             return new BodyPose
             {
-                PelvisX = 0f,
-                PelvisY = 0.30f,
-                PelvisZ = -0.3f, // alongside the bottom player
-                PelvisPitch = 0f,
-                PelvisYaw = Mathf.PI / 2f, // perpendicular across them
-                PelvisRoll = 0.1f,
-                TorsoPitch = 0.2f, // leaning in, chest pressure
+                PelvisX = -0.44f,
+                PelvisY = 0.33f + breath * 0.006f,
+                PelvisZ = 0.78f,
+                PelvisPitch = Mathf.PI / 2f,
+                PelvisYaw = 0f,
+                PelvisRoll = -Mathf.PI / 2f,
+                TorsoPitch = 0.12f, // chest sinks onto the opponent
                 TorsoYaw = 0f,
                 TorsoRoll = 0f,
                 TorsoTremor = 0f,
-                HeadPitch = 0.3f,
-                HeadYaw = 0f,
+                HeadPitch = -0.25f, // head up, looking past the far shoulder
+                HeadYaw = 0.35f,
                 Breath = breath,
-                ArmL = new ArmPose { ShoulderPitch = 1.0f, ShoulderRoll = 0.2f, ShoulderYaw = -0.3f, ElbowBend = 1.2f, Tremor = 0f, Grip = 1f },
-                ArmR = new ArmPose { ShoulderPitch = 0.5f, ShoulderRoll = -0.1f, ShoulderYaw = 0.5f, ElbowBend = 0.8f, Tremor = 0f, Grip = 1f },
-                LegL = SolveLeg(new Vector3(0.1f, -0.9f, 0.4f), new Vector3(-0.2f, -0.98f, 0f)),
-                LegR = SolveLeg(new Vector3(-0.1f, -0.85f, -0.5f), new Vector3(0.1f, -0.95f, -0.2f)),
+                // Head-side arm cross-faces; hip-side arm blocks the far hip.
+                ArmL = new ArmPose { ShoulderPitch = -2.00f, ShoulderRoll = 0.30f, ShoulderYaw = 0.10f, ElbowBend = 1.50f, Tremor = 0f, Grip = 1f },
+                ArmR = new ArmPose { ShoulderPitch = -1.85f, ShoulderRoll = 0.35f, ShoulderYaw = 0.00f, ElbowBend = 0.75f, Tremor = 0f, Grip = 0.8f },
+                // Hip-side knee tucked to the opponent's hip; head-side leg sprawled.
+                LegL = SolveLeg(new Vector3(0.22f, -0.72f, 0.66f), new Vector3(0.05f, -0.93f, 0.36f)),
+                LegR = SolveLeg(new Vector3(0.12f, 0.30f, 0.95f), new Vector3(0.04f, -0.99f, 0.10f)),
             };
         }
 

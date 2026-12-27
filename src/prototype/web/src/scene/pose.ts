@@ -1440,37 +1440,44 @@ function computeSideControlBottomPose(nowMs: number): BodyPose {
     headPitch: 0.2,
     headYaw: 0.3, // turned away from the pressure
     breath,
-    // Arms pinned / framing against the chest.
-    armL: { shoulderPitch: 0.3, shoulderRoll: 0, shoulderYaw: -0.5, elbowBend: 1.0, tremor: 0, grip: 1 },
-    armR: { shoulderPitch: 0.3, shoulderRoll: 0, shoulderYaw: 0.5, elbowBend: 1.0, tremor: 0, grip: 1 },
-    // Legs straight out along the mat.
-    legL: solveLeg([0, -1, 0], [0, -1, 0]),
-    legR: solveLeg([0, -1, 0], [0, -1, 0]),
+    // Defensive frames: elbows tight to the ribs, forearms up between the
+    // two chests (hip-side arm blocks the hip, head-side arm guards the neck).
+    armL: { shoulderPitch: -0.75, shoulderRoll: 0.10, shoulderYaw: -0.35, elbowBend: 1.75, tremor: 0.15, grip: 1 },
+    armR: { shoulderPitch: -0.55, shoulderRoll: 0.20, shoulderYaw: -0.20, elbowBend: 1.55, tremor: 0.15, grip: 1 },
+    // Knees up, soles on the mat — ready to bridge or shrimp, never flat.
+    legL: solveLeg([0.18, -0.74, 0.65], [0.02, -0.55, -0.83]),
+    legR: solveLeg([0.14, -0.80, 0.58], [0.02, -0.62, -0.78]),
   };
 }
 
 function computeSideControlTopPose(nowMs: number): BodyPose {
   const breath = breathOscillator(nowMs, 0.30, Math.PI * 0.6);
+  // Prone and perpendicular: spine along world +x across the bottom player's
+  // chest, chest facing the mat. With the rig's XYZ Euler order that is
+  // pitch +π/2 with roll −π/2 (yaw stays 0); pelvis offsets are relative to
+  // TOP_PLACEMENT, so z = +0.78 puts the hips level with the pinned chest.
   return {
-    pelvisX: 0,
-    pelvisY: 0.30,
-    pelvisZ: -0.3, // alongside the bottom player
-    pelvisPitch: 0,
-    pelvisYaw: Math.PI / 2, // perpendicular across the bottom player
-    pelvisRoll: 0.1,
-    torsoPitch: 0.2, // leaning in, chest pressure
+    pelvisX: -0.44,
+    pelvisY: 0.33 + breath * 0.006,
+    pelvisZ: 0.78,
+    pelvisPitch: Math.PI / 2,
+    pelvisYaw: 0,
+    pelvisRoll: -Math.PI / 2,
+    torsoPitch: 0.12, // chest sinks onto the opponent
     torsoYaw: 0,
     torsoRoll: 0,
     torsoTremor: 0,
-    headPitch: 0.3,
-    headYaw: 0,
+    headPitch: -0.25, // head up, looking past the far shoulder
+    headYaw: 0.35,
     breath,
-    // Cross-face / underhook arms controlling the pinned player.
-    armL: { shoulderPitch: 1.0, shoulderRoll: 0.2, shoulderYaw: -0.3, elbowBend: 1.2, tremor: 0, grip: 1 },
-    armR: { shoulderPitch: 0.5, shoulderRoll: -0.1, shoulderYaw: 0.5, elbowBend: 0.8, tremor: 0, grip: 1 },
-    // Knee-on-belly-ish base: one leg in, one posted back.
-    legL: solveLeg([0.1, -0.9, 0.4], [-0.2, -0.98, 0]),
-    legR: solveLeg([-0.1, -0.85, -0.5], [0.1, -0.95, -0.2]),
+    // Head-side arm: cross-face, reaching under the neck. Hip-side arm:
+    // over the body, elbow blocking the far hip.
+    armL: { shoulderPitch: -2.00, shoulderRoll: 0.30, shoulderYaw: 0.10, elbowBend: 1.50, tremor: 0, grip: 1 },
+    armR: { shoulderPitch: -1.85, shoulderRoll: 0.35, shoulderYaw: 0.00, elbowBend: 0.75, tremor: 0, grip: 0.8 },
+    // Hip-side knee tucked tight against the opponent's hip; head-side leg
+    // sprawled back on the toes to drive weight through the chest.
+    legL: solveLeg([0.22, -0.72, 0.66], [0.05, -0.93, 0.36]),
+    legR: solveLeg([0.12, 0.30, 0.95], [0.04, -0.99, 0.10]),
   };
 }
 

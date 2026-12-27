@@ -1,0 +1,146 @@
+// PURE — the scripted situations the Pose Lab reviews. Each one pins the
+// pose inputs (or a finish tableau) so the same picture can be discussed,
+// corrected and re-checked. Ids are stable: saved feedback is keyed by them.
+
+import {
+  computeFinishPoses,
+  computeScenePoses,
+  type BottomPoseInput,
+  type FinishKind,
+  type ScenePoses,
+  type TopPoseInput,
+} from "../scene/pose.js";
+
+const IDLE = { state: "IDLE", target: null } as const;
+
+export function bottomBase(overrides: Partial<BottomPoseInput>): BottomPoseInput {
+  return {
+    nowMs: 0, stamina: 1, guard: "CLOSED",
+    leftHand: IDLE, rightHand: IDLE,
+    leftFootState: "LOCKED", rightFootState: "LOCKED",
+    hipAngle: 0, hipPush: 0, hipLateral: 0,
+    gripStrengthL: 0, gripStrengthR: 0,
+    windowOpen: false,
+    ...overrides,
+  };
+}
+
+export function topBase(overrides: Partial<TopPoseInput>): TopPoseInput {
+  return {
+    nowMs: 0, stamina: 1,
+    leftHand: IDLE, rightHand: IDLE,
+    postureBreakX: 0, postureBreakY: 0,
+    weightForward: 0, weightLateral: 0,
+    armExtractedL: false, armExtractedR: false,
+    passElapsedMs: null,
+    cutElapsedLMs: null,
+    cutElapsedRMs: null,
+    counterWindowOpen: false,
+    ...overrides,
+  };
+}
+
+export type LabScene = Readonly<{
+  id: string;
+  group: "基本姿勢" | "組み手" | "仕掛け" | "決まり形";
+  label: string;
+  // What a correct picture should show — the checklist the reviewer judges.
+  check: string;
+  bottom?: Partial<BottomPoseInput>;
+  top?: Partial<TopPoseInput>;
+  finish?: FinishKind;
+}>;
+
+export const LAB_SCENES: readonly LabScene[] = Object.freeze([
+  {
+    id: "closed_guard_idle", group: "基本姿勢", label: "クローズドガード",
+    check: "下は足首を相手の背中で組み、膝で胴を締める。上は正座に近い姿勢で背筋を立て、両手は相手の腰か胸。",
+  },
+  {
+    id: "open_guard_feet_on_hips", group: "基本姿勢", label: "オープンガード（足を腰に当てる）",
+    check: "下は足裏を相手の腰骨に当て、膝を曲げて距離を作る。上は前に体重をかけている。",
+    bottom: { leftFootState: "UNLOCKED", rightFootState: "UNLOCKED", guard: "OPEN" },
+    top: { weightForward: 0.5, leftHand: { state: "GRIPPED", target: "CHEST" }, rightHand: { state: "GRIPPED", target: "HIP" } },
+  },
+  {
+    id: "side_control", group: "基本姿勢", label: "サイドコントロール",
+    check: "上は胸を合わせて直角に乗り、枕と脇差しで固定。下は仰向けで肘を締めてフレームを作る。",
+    bottom: { guard: "SIDE_CONTROL" },
+  },
+  {
+    id: "exhausted", group: "基本姿勢", label: "スタミナ切れ",
+    check: "両者とも呼吸が大きく、姿勢が落ちる。下は上体が床に沈む。",
+    bottom: { stamina: 0.1 }, top: { stamina: 0.1 },
+  },
+  {
+    id: "reach_collar", group: "組み手", label: "襟に手を伸ばす＋袖を持つ",
+    check: "下の左手は相手の右襟へ伸び、右手は相手の左袖を握って引く。肘が開きすぎない。",
+    bottom: { leftHand: { state: "REACHING", target: "COLLAR_R" }, rightHand: { state: "GRIPPED", target: "SLEEVE_L" }, gripStrengthR: 0.7 },
+  },
+  {
+    id: "posture_broken", group: "組み手", label: "襟袖で姿勢を崩す",
+    check: "下は襟と袖を引きつけ、上は頭が下がって背中が丸まる。上の手は床か相手の体に突く。",
+    bottom: { leftHand: { state: "GRIPPED", target: "COLLAR_R" }, rightHand: { state: "GRIPPED", target: "SLEEVE_L" }, gripStrengthL: 1, gripStrengthR: 1 },
+    top: { postureBreakX: 0.3, postureBreakY: 0.85 },
+  },
+  {
+    id: "grip_cut", group: "組み手", label: "グリップを切る",
+    check: "上が襟を持たれた側の手で、相手の手首を上から叩き切る動き。",
+    bottom: { leftHand: { state: "GRIPPED", target: "COLLAR_R" }, gripStrengthL: 1 },
+    top: { cutElapsedRMs: 450 },
+  },
+  {
+    id: "pass_drive", group: "組み手", label: "パスの圧力",
+    check: "上は片膝を立てて前へ圧をかけ、上体を低くする。下は足が解けている。",
+    bottom: { leftFootState: "UNLOCKED", rightFootState: "UNLOCKED" },
+    top: { passElapsedMs: 800, weightLateral: 0.6, weightForward: 0.6 },
+  },
+  {
+    id: "entry_triangle", group: "仕掛け", label: "三角絞めの入り",
+    check: "下は腰を高く上げ、片脚を相手の首の後ろへ運ぶ準備。上は姿勢が半分崩れている。",
+    bottom: { windowOpen: true, windowTechnique: "TRIANGLE" }, top: { postureBreakY: 0.5 },
+  },
+  {
+    id: "entry_hip_bump", group: "仕掛け", label: "ヒップバンプの入り",
+    check: "下は片手を床に突いて上体を起こし、腰を相手にぶつける直前。",
+    bottom: { windowOpen: true, windowTechnique: "HIP_BUMP" },
+  },
+  {
+    id: "entry_scissor", group: "仕掛け", label: "シザースイープの入り",
+    check: "下は横を向き、片方のすねを相手の腹に当て、もう片脚を床に沿わせる。",
+    bottom: { windowOpen: true, windowTechnique: "SCISSOR_SWEEP" },
+  },
+  {
+    id: "entry_omoplata", group: "仕掛け", label: "オモプラッタの入り",
+    check: "下は腰を切って横向きになり、脚を相手の肩の上へ回す。",
+    bottom: { windowOpen: true, windowTechnique: "OMOPLATA" }, top: { armExtractedL: true },
+  },
+  { id: "finish_triangle", group: "決まり形", label: "三角絞め", finish: "TRIANGLE",
+    check: "片脚が首の後ろ、もう片脚の膝裏で足首をロック。相手の片腕が中に入り、頭を引きつける。" },
+  { id: "finish_omoplata", group: "決まり形", label: "オモプラッタ", finish: "OMOPLATA",
+    check: "下は起き上がって相手の腰を抱え、脚で肩を極める。上はうつ伏せに崩れる。" },
+  { id: "finish_cross_collar", group: "決まり形", label: "十字絞め", finish: "CROSS_COLLAR",
+    check: "下は両手を交差して深く襟を取り、肘を引いて絞める。上は頭が引きつけられる。" },
+  { id: "finish_scissor", group: "決まり形", label: "シザースイープ", finish: "SCISSOR_SWEEP",
+    check: "上が横に倒され、下が上になる途中、または上になった形。" },
+  { id: "finish_flower", group: "決まり形", label: "フラワースイープ", finish: "FLOWER_SWEEP",
+    check: "下が相手の脚をすくい、振り子の勢いで相手を横に返す。" },
+  { id: "finish_hip_bump", group: "決まり形", label: "ヒップバンプ", finish: "HIP_BUMP",
+    check: "下が起き上がって相手を後ろに倒し、マウントへ移る形。" },
+  { id: "finish_pass", group: "決まり形", label: "パスガード成功", finish: "PASS",
+    check: "上が脚を越えて横につく。下は脚が外されている。" },
+]);
+
+export function sceneById(id: string): LabScene {
+  return LAB_SCENES.find((s) => s.id === id) ?? LAB_SCENES[0]!;
+}
+
+// `tMs` is the scene clock: idle time for live scenes, time since the
+// technique resolved for finish tableaux.
+export function computeLabPoses(scene: LabScene, tMs: number): ScenePoses {
+  if (scene.finish !== undefined) return computeFinishPoses(scene.finish, tMs);
+  return computeScenePoses(
+    bottomBase({ ...scene.bottom, nowMs: tMs }),
+    topBase({ ...scene.top, nowMs: tMs }),
+  );
+}

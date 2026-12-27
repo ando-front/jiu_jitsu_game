@@ -16,5 +16,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["vitest/globals", "node"]
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "tools/**/*.ts"]
+  "include": ["vite.lab.config.ts", "src/**/*.ts", "tests/**/*.ts", "tools/**/*.ts"]
 }
