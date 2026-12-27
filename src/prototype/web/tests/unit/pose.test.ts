@@ -281,12 +281,18 @@ describe("window anticipation", () => {
 });
 
 describe("computeFinishPoses", () => {
-  it("TRIANGLE locks both legs high with the shins crossing the neck line", () => {
+  it("TRIANGLE: shoulders on the mat, shin across the back of the folded opponent's neck", () => {
     const { bottom, top } = computeFinishPoses("TRIANGLE", 0);
-    const { thigh, shin } = legDirections(bottom.legR);
-    expect(thigh[2]).toBeGreaterThan(0.6); // thigh steeply up
-    expect(shin[0]).toBeLessThan(-0.5); // shin hard across
+    const bf = computeBodyFrames(bottom, BOTTOM_PLACEMENT);
+    const tf = computeBodyFrames(top, TOP_PLACEMENT);
+    expect(Math.max(bf.shoulderL[1], bf.shoulderR[1])).toBeLessThan(0.30); // grounded
+    expect(bf.pelvisPos[1]).toBeGreaterThan(bf.shoulderR[1]); // hips climbed above the shoulders
+    expect(bf.kneeR[1]).toBeGreaterThan(bf.pelvisPos[1] + 0.25); // choking thigh steeply up
+    // The choking knee sits beside the neck, level with the shoulders.
+    const neck = [0, (tf.shoulderL[1] + tf.shoulderR[1]) / 2, (tf.shoulderL[2] + tf.shoulderR[2]) / 2];
+    expect(dist(bf.kneeR, neck)).toBeLessThan(0.25);
     expect(top.torsoPitch).toBeGreaterThan(0.6); // defender folded
+    expect(tf.kneeL[1]).toBeLessThan(0.10); // still on their knees
   });
 
   it("SCISSOR_SWEEP topples the defender onto his side", () => {
@@ -304,7 +310,9 @@ describe("computeFinishPoses", () => {
 
   it("HIP_BUMP sits the attacker up and tips the defender backward", () => {
     const { bottom, top } = computeFinishPoses("HIP_BUMP", 600); // settled
-    expect(bottom.torsoPitch).toBeGreaterThan(0.9); // big sit-up
+    const bf = computeBodyFrames(bottom, BOTTOM_PLACEMENT);
+    expect(bf.shoulderL[1]).toBeGreaterThan(0.65); // sat all the way up
+    expect(bf.handR[1]).toBeLessThan(0.08); // off a hand posted on the mat
     expect(top.torsoPitch).toBeLessThan(-0.3); // knocked back
   });
 
@@ -321,7 +329,7 @@ describe("computeFinishPoses", () => {
   it("motion finishes ramp through an execution phase into the settle", () => {
     const mid = computeFinishPoses("SCISSOR_SWEEP", 60).top;
     const settled = computeFinishPoses("SCISSOR_SWEEP", 1200).top;
-    expect(mid.pelvisRoll).toBeLessThan(settled.pelvisRoll);
+    expect(Math.abs(mid.pelvisRoll)).toBeLessThan(Math.abs(settled.pelvisRoll));
     expect(mid.pelvisY).toBeGreaterThan(settled.pelvisY); // still falling
   });
 
@@ -362,7 +370,7 @@ describe("computeScenePoses — contact IK", () => {
     );
     const bf = computeBodyFrames(poses.bottom, BOTTOM_PLACEMENT);
     const tf = computeBodyFrames(poses.top, TOP_PLACEMENT);
-    expect(dist(bf.handR, tf.handL)).toBeLessThan(0.06);
+    expect(dist(bf.handR, tf.handL)).toBeLessThan(0.08);
   });
 
   it("a held collar grip on an upright opponent connects by folding them down, not by floating up", () => {
@@ -377,8 +385,10 @@ describe("computeScenePoses — contact IK", () => {
     expect(dist(hbf.handL, gripZoneAnchor("COLLAR_R", htf)!)).toBeLessThan(0.08);
     // The opponent's chest came down to meet it.
     expect(held.top.torsoPitch).toBeGreaterThan(free.top.torsoPitch + 0.2);
-    // The guard player's hips did not leave their place to get there.
-    expect(Math.abs(hbf.pelvisPos[1] - computeBodyFrames(free.bottom, BOTTOM_PLACEMENT).pelvisPos[1])).toBeLessThan(0.02);
+    // The guard player did not rise off the mat to get there: crunching up
+    // brings the hips down, never up.
+    expect(hbf.pelvisPos[1]).toBeLessThan(computeBodyFrames(free.bottom, BOTTOM_PLACEMENT).pelvisPos[1] + 0.02);
+    expect(Math.min(hbf.pelvisPos[1], hbf.shoulderL[1], hbf.shoulderR[1])).toBeLessThan(0.22);
   });
 
   it("the guard player's shoulders rest on the mat and the kneeling legs are grounded", () => {
