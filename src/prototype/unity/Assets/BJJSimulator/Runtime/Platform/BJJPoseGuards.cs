@@ -109,7 +109,9 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             w.PelvisX = Keyed(a, K, -0.04f, -0.04f, -0.06f, 0.22f);
-            w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.42f);
+            // Sitting → combat base goes through a lift off the posted hand.
+            float riseX = Mathf.Sin(Mathf.PI * Clamp01((a - 0.7f) / 0.3f));
+            w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.42f) + riseX * 0.06f;
             w.PelvisZ = Keyed(a, K, -0.12f, -0.14f, -0.08f, -0.28f);
             w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.20f, -Mathf.PI / 2f - 0.30f, -0.55f, 0.10f);
             w.PelvisRoll = Keyed(a, K, -0.25f, -0.25f, -0.10f, 0f);
@@ -129,7 +131,10 @@ namespace BJJSimulator.Platform
 
             w.ArmR = ArmReach(w, B, 'R', heldAnkle + V(0.05f, 0.08f, -0.04f), 0.2f, 0.95f);
             w.ArmL = ArmReach(w, B, 'L',
-                Keyed3(a, K, uf.KneeR + V(-0.06f, 0.04f, 0.06f), uf.KneeR + V(-0.06f, 0.04f, 0.06f), V(0.40f, 0.04f, 0.22f), uf.KneeR + V(-0.04f, 0.06f, 0.04f)),
+                // The hand stays on the mat until the knee is under the hips.
+                a <= 0.7f
+                    ? Keyed3(a, K, uf.KneeR + V(-0.06f, 0.04f, 0.06f), uf.KneeR + V(-0.06f, 0.04f, 0.06f), V(0.40f, 0.04f, 0.22f), V(0.40f, 0.04f, 0.22f))
+                    : V3Lerp(V(0.40f, 0.04f, 0.22f), uf.KneeR + V(-0.04f, 0.06f, 0.04f), Smooth((a - 0.88f) / 0.12f)),
                 0.2f, Keyed(a, K, 0.9f, 0.9f, 0.1f, 0.8f));
             BodyFrames wf = ComputeBodyFrames(w, B);
             u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, wf.KneeR + V(0f, 0.05f, 0f), wf.KneeR + V(0f, 0.08f, 0f), V(0.10f, 0.04f, uz - 0.40f), V(0.22f, 0.04f, uz - 0.45f)), 0.1f, 0.3f);
@@ -163,7 +168,8 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             w.PelvisX = Keyed(a, K, 0.04f, 0.04f, 0.06f, 0.10f) + k * 0.04f;
-            w.PelvisY = Lerp(Keyed(a, K, 0.18f, 0.30f, 0.20f, 0.42f), 0.30f, k);
+            float riseS = Mathf.Sin(Mathf.PI * Clamp01((a - 0.75f) / 0.25f));
+            w.PelvisY = Lerp(Keyed(a, K, 0.18f, 0.30f, 0.20f, 0.42f) + riseS * 0.06f, 0.30f, k);
             w.PelvisZ = Lerp(Keyed(a, K, -0.12f, -0.20f, -0.30f, -0.52f), -0.14f, k);
             w.PelvisPitch = Lerp(Keyed(a, K, -Mathf.PI / 2f - 0.15f, -Mathf.PI / 2f - 0.40f, -0.50f, 0.12f), -Mathf.PI / 2f - 0.45f, k);
             w.PelvisYaw = k * 0.35f;
@@ -184,7 +190,9 @@ namespace BJJSimulator.Platform
             BodyFrames wf = ComputeBodyFrames(w, B);
             w.ArmL = ArmReach(w, B, 'L', trapped + V(0.04f, 0.05f, 0.02f), 0.25f, 0.95f);
             w.ArmR = ArmReach(w, B, 'R',
-                V3Lerp(Keyed3(a, K, uf.KneeR + V(-0.05f, 0.06f, 0.08f), uf.KneeR + V(-0.05f, 0.06f, 0.08f), V(-0.36f, 0.04f, 0.10f), uf.KneeR + V(-0.05f, 0.08f, 0.05f)),
+                V3Lerp(a <= 0.75f
+                        ? Keyed3(a, K, uf.KneeR + V(-0.05f, 0.06f, 0.08f), uf.KneeR + V(-0.05f, 0.06f, 0.08f), V(-0.36f, 0.04f, 0.10f), V(-0.36f, 0.04f, 0.10f))
+                        : V3Lerp(V(-0.36f, 0.04f, 0.10f), uf.KneeR + V(-0.05f, 0.08f, 0.05f), Smooth((a - 0.9f) / 0.1f)),
                     trapped + V(-0.02f, 0.08f, 0.04f), k),
                 0.2f, 0.85f);
             u.ArmL = ArmReach(u, T, 'L', V3Lerp(Keyed3(a, K, wf.KneeR + V(0f, 0.06f, 0f), V(-0.30f, 0.50f, uz + 0.35f), V(-0.32f, 0.04f, uz - 0.32f), V(-0.34f, 0.04f, uz - 0.30f)), V(-0.32f, 0.04f, uz - 0.30f), k), 0.1f, 0.3f);
@@ -207,7 +215,7 @@ namespace BJJSimulator.Platform
             float uz = Keyed(a, K, -0.35f, -0.50f, -0.42f, -0.22f, -0.05f);
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = Keyed(a, K, 0.10f, -0.50f, -0.40f, -0.32f, -0.28f);
-            u.PelvisRoll = Keyed(a, K, 0f, 0f, 0.12f, 0.06f, 0f);
+            u.PelvisRoll = Keyed(a, K, 0f, 0.10f, 0.40f, 0.20f, 0f); // tipped onto the far hip
             u.TorsoPitch = Keyed(a, K, 0.35f, 0.40f, 0.40f, 0.32f, 0.30f);
             u.HeadPitch = 0.4f;
             for (int i = 0; i < 2; i++)
@@ -221,25 +229,40 @@ namespace BJJSimulator.Platform
             LiftClear(ref u, T);
             BodyFrames uf = ComputeBodyFrames(u, T);
 
-            w.PelvisX = Keyed(a, K, 0.10f, 0.24f, 0.36f, 0.20f, 0.0f);
-            w.PelvisY = Keyed(a, K, 0.18f, 0.20f, 0.56f, 0.32f, 0.16f);
+            w.PelvisX = Keyed(a, K, 0.10f, 0.40f, 0.44f, 0.22f, 0.0f); // outside the trapped leg
+            w.PelvisY = Keyed(a, K, 0.18f, 0.20f, 0.56f, 0.17f, 0.16f);
             w.PelvisZ = Keyed(a, K, 0.02f, -0.22f, -0.44f, -0.62f, -0.43f);
             w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.10f, -0.95f, -2.75f, -2.85f, -Mathf.PI + 0.28f);
             w.PelvisRoll = Keyed(a, K, 0f, 0.10f, 0.45f, 2.60f, Mathf.PI);
             w.TorsoPitch = Keyed(a, K, 0.30f, 0.40f, 0.55f, 0.35f, 0.20f);
             w.HeadPitch = Keyed(a, K, 0.35f, 0.3f, 0.5f, 0.35f, 0.25f);
+            // Through the spin some part of the body is always on the mat: let
+            // it down until one touches, so it never hangs in the air.
+            {
+                BodyFrames fr = ComputeBodyFrames(w, B);
+                float air = Mathf.Min(Mathf.Min(fr.PelvisPos.y - 0.16f, fr.HeadPos.y - 0.10f), Mathf.Min(fr.ShoulderL.y - 0.09f, fr.ShoulderR.y - 0.09f));
+                float during = Smooth((a - 0.3f) / 0.15f) * (1f - Smooth((a - 0.85f) / 0.15f));
+                if (air > 0f) w.PelvisY -= air * during;
+            }
             // Read the side from the finished pose, so the hook targets never swap mid-spin.
             BodyPose wEnd = w; wEnd.PelvisPitch = -Mathf.PI + 0.28f; wEnd.PelvisRoll = Mathf.PI;
             float sL = PlusXSide(wEnd, B) == 'L' ? 1f : -1f;
             Vector3 dlrHook = uf.KneeR + V(-0.10f, 0.08f, 0.0f);
             Vector3 farHip = uf.KneeL + V(0.02f, 0.06f, 0.08f);
+            // The opponent's near (+x) thigh stays trapped between the legs
+            // through the whole spin: the De La Riva leg stays hooked under it
+            // from the outside, the other leg comes over the top onto the hip
+            // and then across the waist. Only behind them do the two legs let
+            // go and become the hooks.
+            Vector3 nearHip = uf.PelvisPos + uf.PelvisRot.MulV(V(HipX, HipY, 0f));
+            Vector3 thigh = V3Lerp(nearHip, uf.KneeR, 0.55f);
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, dlrHook, uf.PelvisPos + V(0.16f, 0.10f, 0.20f), uf.PelvisPos + V(0.14f, 0.16f, 0.06f), V(sL * 0.11f, 0.21f, uz + 0.26f), V(sL * 0.11f, 0.21f, 0.24f)),
-                Keyed3(a, K, V(0.60f, 0.40f, -0.10f), V(0.60f, 0.50f, -0.20f), V(0.40f, 1.20f, -0.50f), V(sL * 0.42f, 0.45f, uz - 0.05f), V(sL * 0.42f, 0.40f, -0.05f)),
-                Keyed(a, K, 0.9f, 0.5f, 0.3f, -0.3f, -0.3f));
+                Keyed3(a, K, dlrHook, thigh + V(-0.10f, -0.07f, 0.0f), thigh + V(-0.09f, -0.05f, -0.05f), V(sL * 0.11f, 0.21f, uz + 0.26f), V(sL * 0.11f, 0.21f, 0.24f)),
+                Keyed3(a, K, V(0.60f, 0.40f, -0.10f), thigh + V(0.22f, -0.05f, 0.05f), thigh + V(0.25f, 0.15f, 0.0f), V(sL * 0.42f, 0.45f, uz - 0.05f), V(sL * 0.42f, 0.40f, -0.05f)),
+                Keyed(a, K, 0.9f, 0.9f, 0.9f, -0.3f, -0.3f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, farHip, uf.PelvisPos + V(-0.10f, 0.14f, 0.22f), uf.PelvisPos + V(0.30f, 0.62f, -0.20f), V(-sL * 0.11f, 0.21f, uz + 0.26f), V(-sL * 0.11f, 0.21f, 0.24f)),
-                Keyed3(a, K, V(-0.40f, 0.60f, 0.0f), V(-0.30f, 0.70f, -0.10f), V(0.50f, 1.30f, -0.60f), V(-sL * 0.42f, 0.45f, uz - 0.05f), V(-sL * 0.42f, 0.40f, -0.05f)),
+                Keyed3(a, K, farHip, nearHip + V(-0.05f, 0.13f, 0.06f), uf.PelvisPos + V(-0.16f, 0.20f, 0.04f), V(-sL * 0.11f, 0.21f, uz + 0.26f), V(-sL * 0.11f, 0.21f, 0.24f)),
+                Keyed3(a, K, V(-0.20f, 1.20f, 0.0f), nearHip + V(0.15f, 1.00f, 0.10f), V(0.10f, 0.90f, -0.20f), V(-sL * 0.42f, 0.45f, uz - 0.05f), V(-sL * 0.42f, 0.40f, -0.05f)),
                 Keyed(a, K, 0.2f, 0.2f, 0.2f, -0.3f, -0.3f));
             LiftClear(ref w, B);
 
