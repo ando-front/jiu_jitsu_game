@@ -188,10 +188,27 @@ namespace PoseCheck
         {
             switch (id)
             {
+                case "standing": poses = BJJPose.ComputeGuardPullPoses(tMs, 0f); return true;
+                case "back_control": poses = BJJPose.ComputeBackControlPoses(tMs, 0f); return true;
                 case "mount_top": poses = BJJPose.ComputeMountPoses(tMs); return true;
+                case "mount_bottom": poses = BJJPose.ComputeOpponentMountPoses(tMs, 1f); return true;
+                case "half_guard": poses = BJJPose.ComputeHalfGuardPoses(tMs, 0f); return true;
+                case "turtle": poses = BJJPose.ComputeTurtlePoses(tMs, 0f); return true;
+                case "knee_on_belly": poses = BJJPose.ComputeKneeOnBellyPoses(tMs, 1f); return true;
                 default: poses = default; return false;
             }
         }
-        public static bool TrySequence(string id, float tMs, out ScenePoses poses) { poses = default; return false; }
+
+        public static bool TrySequence(string id, float tMs, out ScenePoses poses)
+        {
+            poses = default;
+            foreach (var q in BJJSequences.All)
+            {
+                if (q.Id != id) continue;
+                poses = BJJSequences.Sample(q, tMs, tMs).Poses;
+                return true;
+            }
+            return false;
+        }
     }
 }

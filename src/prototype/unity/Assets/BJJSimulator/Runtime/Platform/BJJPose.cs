@@ -212,7 +212,7 @@ namespace BJJSimulator.Platform
             Mul(RotY(y), Mul(RotX(x), RotZ(z)));
     }
 
-    public static class BJJPose
+    public static partial class BJJPose
     {
         const float TWO_PI = Mathf.PI * 2f;
 

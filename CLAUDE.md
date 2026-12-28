@@ -13,8 +13,9 @@ The HTML prototype is **deliberately disposable**: its code exists to shake out 
 
 ## Current work (2026-12-28)
 
-The pose / technique work has moved far ahead on the web side and the Unity C# port is behind
-and uncompiled. **Before touching `src/prototype/unity/`, read
+The pose / technique logic is authored on the web side and ported to C#; the port matches the
+web reference data but has never been compiled by Unity, and the rendering side (`BJJPoseRig`)
+has not caught up. **Before touching `src/prototype/unity/`, read
 [docs/design/unity_port_handoff_v1.md](docs/design/unity_port_handoff_v1.md)** — it has the port
 order, the golden data to check against, and the traps. The review workflow and grounding rules
 are in [docs/design/pose_review_workflow_v1.md](docs/design/pose_review_workflow_v1.md).

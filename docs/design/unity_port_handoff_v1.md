@@ -4,84 +4,77 @@
 **読む人**: Mac 上でこのリポジトリを開いた Claude Code（Unity MCP が使える環境）
 **前提**: [pose_review_workflow_v1.md](./pose_review_workflow_v1.md) §6
 
-## 1. 状況
+## 1. 状況（2026-12-28 更新）
 
-2026-12-27〜28 に、姿勢と技の作りを Web 版（`src/prototype/web/`）で大きく進めた。
-この作業はクラウド環境で行ったため **C# は一度もコンパイルしていない**。Unity 側
-（`src/prototype/unity/`）は 6 月の状態に数値を 3 か所写しただけで、Web 版と大きく離れている。
+姿勢と技の作りは Web 版（`src/prototype/web/`）で進め、**その計算ロジックの C# への移植は
+完了している**。Unity の無いクラウド環境で、純粋ロジックを .NET SDK でコンパイルし、Web 版の
+基準データと突き合わせた（`tools/csharp_check`）。
 
-| | Web（TypeScript） | Unity（C#） |
-|---|---|---|
-| 姿勢の基準 | 下の選手は肩がマットに着く（接地済み） | 肩が 30〜50cm 浮いた旧基準 |
-| 決まり形 | 10 種、手足をワールド座標で解く | 旧来の角度直書き。三角だけ 12/27 の数値 |
-| 技の流れ | 16 本（`sequences.ts`） | 無い |
-| ポジション | 立ち組み / バック / マウント 2 種 / ニーオンベリー / ハーフ / タートル 等 | 無い |
-| キャラ | 道着・帯・髪・顔つきの人形 | `BJJPoseRig` の旧人形 |
-| テスト | 348 件通過 | 6 月時点のまま（未実行） |
+| | 状態 |
+|---|---|
+| `BJJPose.cs`（接地、決まり形、手足のワールド座標解法、マウント） | 移植済み。基準データと一致 |
+| `BJJPosePositions.cs`（立ち組み / バック / 相手のマウント / アメリカーナ / ニーオンベリー / ハーフ / タートル / タックル / ウパ） | 新規。基準データと一致 |
+| `BJJSequences.cs` + `BJJSequenceData.cs`（技 16 本、再生） | 新規。基準データと一致 |
+| 基準データとの一致 | 場面 58 / 58、技の流れ 192 / 192 サンプル |
+| EditMode テスト（NUnit、Unity 無し） | 306 件通過（`BJJPoseRig` 依存の 6 件は除外） |
+| **Unity でのコンパイル** | **未確認**。.NET 8 / C# 9 では通るが、Unity 6 では一度も通していない |
+| `BJJPoseRig`（描画側） | 未着手。手足の角度の追従、見た目、技の再生の入口が無い |
 
-**目標**: C# を Web 版と同じ結果にする。正は Web 版。C# 側で独自に形を変えない。
+**正は Web 版。** C# 側で独自に形を変えない。形を直すときは Web 側を直し、基準データを作り直して
+C# を合わせる。
 
 ## 2. 最初にやること
 
-1. `git lfs install && git lfs pull`（FBX は LFS。取得時はポインタのままの可能性がある）。
+1. `git lfs install && git lfs pull`（FBX は LFS。取得時はポインタのまま）。
 2. Unity 6 (6000.0 LTS) で `src/prototype/unity/` を開く。Unity MCP（`.mcp.json`）が
    つながることを確認する。
-3. **何も変える前に** コンパイルとテストを一度通す: `refresh_unity` → `read_console`、
-   `run_tests`（EditMode）→ `get_test_job`。12/27 に写した数値（サイドコントロール、
-   三角絞め、オープンガード、`NudgeLeg`、`BottomLegPose` の引数追加）でコンパイルエラーや
-   テスト失敗が出たら、まずそれを直す。ここが出発点。
-4. Web 側の確認: `cd src/prototype/web && npm ci && npm run test:run`（348 件）。
+3. **何も変える前に** コンパイルとテストを通す: `refresh_unity` → `read_console`、
+   `run_tests`（EditMode）→ `get_test_job`。ここで初めて Unity のコンパイラを通る。
+   想定される差:
+   - 新規ファイル 4 つ（`BJJPosePositions.cs` / `BJJSequences.cs` / `BJJSequenceData.cs` /
+     `Tests/EditMode/BJJSequencesTest.cs`）の `.meta` は手で作った。Unity が作り直しても構わない。
+   - `BJJPose` を `partial` にした。`LimbSnapshot` に `BaseTarget` を足した。
+   - ローカル関数、`float?`、タプル（`(float a, float b)[]`）、`out _` を使っている。
+   - `BJJPoseTest.cs` の末尾 6 件は `#if !BJJ_NO_RIG` で囲んだ（Unity では有効）。
+     接地で `BJJPoseRig` 側の期待値がずれて失敗する可能性がある。
+4. Unity 無しの確認（任意。.NET 8 SDK があれば）:
+   `cd tools/csharp_check && dotnet run`（基準データとの突き合わせ）、
+   `cd tools/csharp_check/tests && dotnet test`（EditMode テスト）。
 
-## 3. 移植の順序
+## 3. 残っている作業
 
-小さく分け、**1 単位ごとにコンパイルとテストを通してからコミット**する。
+### 単位 E-1: `BJJPoseRig` を新しい姿勢に追従させる
+- 手足の角度チャンネル（肩 3 軸、股関節 3 軸）のばねを「近い側へ回す」形に
+  （`blockman.ts` の `driveAngle` と同じ。IK の結果は ±π をまたぐ）。
+- `BJJPoseRig` が持つ FK（`RigPose`）と、接地後の姿勢で絵が合うかを確認する。
+  下の選手の肩がマットに着き、上の選手の膝とすねが着いていること。
+- `BJJGameManager` → `BJJPoseRig` の入力で、守り手の手は `LimbSnapshot.BaseTarget` を使う
+  ようになった（以前は `Target` に GripZone しか入らず、守り手の手は固定姿勢だった）。
+  バインダ側で base zone を渡す。
 
-### 単位 A: 接地（`pose.ts` の "Grounding" 以降の基準変更）
-- `SUPINE_LOCKED_PITCH` / `SUPINE_UNLOCKED_PITCH`、`LEG_DIR_LOCKED` / `LEG_DIR_UNLOCKED` の新値、
-  `rebaseDir` / `lockedDir`、`ATTACK_REST_FLAT`、`ATTACK_ZONE_REACH`（ピッチが 0.60 深い）、
-  `DEFENSE_REST`、`WindowEntry.pelvisPitch`、三角とヒップバンプの入り。
-- `computeBottomPose`: `pelvisY` / `pelvisPitch` / `torsoPitch` の式、`openShield`、休めの腕。
-- `computeTopPose`: `kneelLeg` / `steppedLeg` / `topLegs`、`pelvisY` 0.44、`torsoPitch` 0.26、
-  `pelvisZ` の `pbY * 0.12`。
-- `computeScenePoses`: `solveScenePoses`（crunch / fold）、`reachShortfall`、
-  `CLOSED_GUARD_CLOSENESS`、オープンガード時の `sink`。最大 3 回解く。
+### 単位 E-2: 見た目
+- `blockman.ts` の見た目（上下同色の道着、帯と結び目、襟、髪、顔、素手素足）を `BJJPoseRig` に。
 
-### 単位 B: ワールド座標の手足解法と決まり形
-- `hipWorld` / `legFromWorld` / `legAim` / `legReach` / `armReach` / `kneelUnder` / `topZ`、
-  `lowestJointY`。
-- `computeFinishPoses(kind, tMs, stage)` と `FinishStage`（`phase` / `lock` / `tight` / `turn`）。
-- `computeSideControlTopPose(nowMs, arrive)`（手足をワールド座標で解く）。
-- `computeMountPoses`。
+### 単位 E-3: 技の流れを Unity で再生する
+- `BJJSequences.Sample(seq, tMs, clockMs)` を毎フレーム呼び、`BJJPoseRig` に流す再生コンポーネント
+  と、Editor メニュー（`BJJ → Technique Sequences` など）。解説文は `SequenceStep.Caption`。
+- ゲーム本体（`BJJGameManager`）へのつなぎ込みは Web 側（`main.ts`）もまだなので、後回しでよい。
 
-### 単位 C: 補間と技の流れ
-- `lerpBodyPose`（手足の角度は近い側へ）。
-- `sequences.ts` 全体 → 新規 `BJJSequences.cs`（`SequenceStep` / `via` / `sampleSequence` /
-  `clearOfMat` / `walk`）。
-- `BJJPoseRig`: 手足の角度チャンネルを `driveAngle` 相当に（±π またぎで一回転しない）。
+### Web 側を変えたとき
+- `cd src/prototype/web && npx vite-node tools/pose_golden.ts`（基準データ）と
+  `npx vite-node tools/gen_sequence_data.ts`（技の文言と時間 → `BJJSequenceData.cs`）を実行し、
+  C# を合わせて `tools/csharp_check` で一致を確認する。
 
-### 単位 D: ポジション
-- `computeGuardPullPoses` / `computeBackControlPoses` / `computeOpponentMountPoses` /
-  `computeAmericanaPoses` / `computeKneeOnBellyPoses` / `computeHalfGuardPoses` /
-  `computeTurtlePoses` / `computeTakedownPoses` / `computeUpaPoses`、補助の `plusXSide` 等。
-
-### 単位 E: 見た目と再生
-- `blockman.ts` の見た目（上下同色の道着、帯、襟、髪、顔、素手素足）を `BJJPoseRig` に。
-- 技の流れを Unity で再生する入口（Editor メニュー `BJJ → Technique Sequences` など）。
-  ゲーム本体（`BJJGameManager`）へのつなぎ込みは Web 側（`main.ts`）もまだなので、後回しでよい。
-
-## 4. 突き合わせの方法（重要）
+## 4. 突き合わせの方法
 
 `Assets/BJJSimulator/Tests/EditMode/Golden/pose_golden.json` に、Web 版の計算結果が入っている
-（29 場面 × 2 時刻、16 技 × 12 時刻、両者の全関節 34 値）。作り直すときは
-`cd src/prototype/web && npx vite-node tools/pose_golden.ts`。
+（29 場面 × 2 時刻、16 技 × 12 時刻、両者の全関節 34 値。場面ごとに入力・決まり形・生成関数の
+どれで作ったかも持つ）。`tools/csharp_check/Program.cs` がこれを読み、C# の結果と比べる:
 
-EditMode テストを書き、C# の結果をこのデータと比べる:
-- 許容差は 2e-3 程度（`float` と `double` の差）。
-- 手足の角度（`shoulderPitch/Roll/Yaw`、`hipPitch/Yaw/Roll`）は **2π の剰余で**比べる。
-- 場面の入力は `src/prototype/web/src/lab/scenes.ts` の `LAB_SCENES`、技は
-  `sequences.ts` の `SEQUENCES`。C# 側に同じ入力表が要る。
-- 単位 A が終わると `closed_guard_idle` など基本姿勢が一致し、B で `finish_*`、C・D で
-  `sequences` が一致していく。**一致した数を進捗として記録する。**
+- 許容差 2e-3。手足の角度（`shoulderPitch/Roll/Yaw`、`hipPitch/Yaw/Roll`）は 2π の剰余で比べる。
+- `dotnet run -- -v` で食い違った値を表示、`dotnet run -- <場面 id>` で 1 件だけ詳しく見る。
+- Unity の中で同じ確認をしたい場合は、この JSON を読む EditMode テストを足す
+  （Unity には `System.Text.Json` が無いので、読み込み方は要検討）。
 
 絵の確認は `manage_camera` の screenshot。Web 側は `npm run lab` で同じ場面を表示できる。
 
