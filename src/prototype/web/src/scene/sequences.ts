@@ -121,6 +121,9 @@ const step = (caption: string, poses: (tMs: number) => ScenePoses, t: Timing = {
 
 const UNLOCKED = { leftFootState: "UNLOCKED", rightFootState: "UNLOCKED" } as const;
 const LAST = { holdMs: 2200 } as const;
+// The guard player holding both of the opponent's sleeves — what the hands
+// do in a closed guard that is being opened.
+const SLEEVES = { leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") } as const;
 
 // Paths through the staged positions (pose.ts "More positions").
 const pullAt = (p: number) => (t: number): ScenePoses => computeGuardPullPoses(t, p);
@@ -364,11 +367,11 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
     id: "guard_pass", label: "ガードを開けてパスガード", role: "上", kind: "パスガード", from: "クローズドガード",
     steps: [
       step("両手を相手の腰に置き、背筋を伸ばして姿勢を作る。",
-        scene({}, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), { moveMs: 500 }),
+        scene(SLEEVES, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), { moveMs: 500 }),
       step("腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。",
-        scene({ ...UNLOCKED }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })),
+        scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })),
       step("片膝を立てて前に圧をかけ、相手の脚を片側へ流す。",
-        scene({ ...UNLOCKED }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })),
+        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: reach("COLLAR_L") }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })),
       step("流した脚を越え、相手の横へ回り込む。",
         finish("PASS", { phase: 0.5 }), { moveMs: 900, via: through("PASS", "phase", 0, 0.5), holdMs: 300 }),
       step("胸を合わせ、枕と脇を取ってサイドコントロールで抑える。",

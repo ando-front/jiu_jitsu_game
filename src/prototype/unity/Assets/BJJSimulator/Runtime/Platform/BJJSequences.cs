@@ -254,9 +254,12 @@ namespace BJJSimulator.Platform
             ["upa"] = Walk((t, s) => BJJPose.ComputeUpaPoses(t, s), 0f, 0.3f, 0.52f, 0.75f, 1f),
             ["guard_pass"] = new[]
             {
-                new P(Scene(null, t => { t.V.CounterWindowOpen = true; t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); })),
-                new P(Scene(Unlock, t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; })),
-                new P(Scene(Unlock, t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; })),
+                new P(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
+                            t => { t.V.CounterWindowOpen = true; t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); })),
+                new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
+                            t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; })),
+                new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Reach(GripZone.CollarL); },
+                            t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; })),
                 new P(Finish(FinishKind.Pass, Phase(0.5f)), Through(FinishKind.Pass, Phase, 0f, 0.5f)),
                 new P(Finish(FinishKind.Pass, Phase(1f)), Through(FinishKind.Pass, Phase, 0.5f, 1f)),
             },
