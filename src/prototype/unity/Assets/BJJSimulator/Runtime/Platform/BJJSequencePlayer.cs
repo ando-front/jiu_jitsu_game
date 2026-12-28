@@ -43,6 +43,15 @@ namespace BJJSimulator.Platform
             Apply(true);
         }
 
+        // Start part-way in; snap=false lets the rig's springs ease from the live pose.
+        public void PlayFrom(int index, float startMs, bool snap)
+        {
+            SequenceIndex = Mathf.Clamp(index, 0, BJJSequences.All.Length - 1);
+            TimeMs = Mathf.Clamp(startMs, 0f, Current.DurationMs);
+            Playing = true;
+            Apply(snap);
+        }
+
         public void Seek(float tMs)
         {
             TimeMs = Mathf.Clamp(tMs, 0f, Current.DurationMs);

@@ -47,6 +47,10 @@ namespace BJJSimulator.Platform
             Lifecycle.OnPromptDismissed        += HandlePromptDismissed;
 
             ResetSim(GameStateOps.InitialGameState(NowMs()));
+
+            // Finish playback needs the pose rig; scenes without one keep the old behaviour.
+            if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJFinishDirector>() == null)
+                gameObject.AddComponent<BJJFinishDirector>();
         }
 
         void OnDestroy()

@@ -274,14 +274,16 @@ function bottomDecide(g: GameState): Intent {
     });
   }
 
-  // Priority 6: idle — hold current grips.
+  // Priority 6: idle — hold current grips. A hand that is still on its way
+  // (REACHING / CONTACT) keeps squeezing too; dropping to 0 mid-reach cancels
+  // the reach and the hand never arrives.
   return Object.freeze({
     hip: { hip_angle_target: 0, hip_push: 0, hip_lateral: 0 },
     grip: {
       l_hand_target: g.bottom.leftHand.target,
-      l_grip_strength: g.bottom.leftHand.state === "GRIPPED" ? 0.8 : 0,
+      l_grip_strength: g.bottom.leftHand.target !== null ? 0.8 : 0,
       r_hand_target: g.bottom.rightHand.target,
-      r_grip_strength: g.bottom.rightHand.state === "GRIPPED" ? 0.8 : 0,
+      r_grip_strength: g.bottom.rightHand.target !== null ? 0.8 : 0,
     },
     discrete: [],
   });

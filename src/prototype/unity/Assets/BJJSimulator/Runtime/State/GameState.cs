@@ -250,8 +250,10 @@ namespace BJJSimulator
 
             // §5.3 — clamp trigger values by stamina ceiling.
             float bottomCeiling   = StaminaOps.GripStrengthCeiling(prev.Bottom.Stamina);
-            float effectiveTriggerL = System.Math.Min(frame.LTrigger, bottomCeiling);
-            float effectiveTriggerR = System.Math.Min(frame.RTrigger, bottomCeiling);
+            // From the Intent, not the raw frame: Layer B copies the human's trigger
+            // into it, and when the bottom is the AI the frame is the other player's.
+            float effectiveTriggerL = System.Math.Min(intent.Grip.LGripStrength, bottomCeiling);
+            float effectiveTriggerR = System.Math.Min(intent.Grip.RGripStrength, bottomCeiling);
 
             // ----------------------------------------------------------------
             // 0. Cut-attempt tick (before bottom actor HandFSM).

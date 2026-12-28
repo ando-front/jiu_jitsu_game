@@ -49,6 +49,8 @@ namespace BJJSimulator.Platform
         // Spectate auto-restart (main.ts §304).
         public float SessionEndElapsedMs { get; private set; } = 0f;
         public const float SpectateAutoRestartMs = 2000f;
+        // BJJFinishDirector stretches this while a finish sequence plays.
+        public float AutoRestartDelayMs { get; set; } = SpectateAutoRestartMs;
 
         // ---------------------------------------------------------------------
         // Events
@@ -153,7 +155,7 @@ namespace BJJSimulator.Platform
             if (CurrentPhase != LifecyclePhase.SessionEnded) return;
             SessionEndElapsedMs += realDtMs;
             if (SelectedRole == PlayerRole.Spectate &&
-                SessionEndElapsedMs >= SpectateAutoRestartMs)
+                SessionEndElapsedMs >= AutoRestartDelayMs)
             {
                 RestartSession();
             }

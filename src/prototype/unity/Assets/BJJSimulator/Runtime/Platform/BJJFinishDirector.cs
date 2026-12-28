@@ -1,0 +1,125 @@
+// PLATFORM — plays the technique's sequence on the rig when the exchange ends.
+//
+// The sim ends the session on the tick a technique confirms (or the pass
+// succeeds), so without this the bodies freeze in the pre-technique pose. This
+// watches the lifecycle; on SessionEnded it hands the matching BJJSequences
+// entry to BJJSequencePlayer (springs ease from the live pose), and releases
+// the rig again when the session restarts.
+
+using UnityEngine;
+
+namespace BJJSimulator.Platform
+{
+    [RequireComponent(typeof(BJJGameManager))]
+    [RequireComponent(typeof(BJJSequencePlayer))]
+    public class BJJFinishDirector : MonoBehaviour
+    {
+        BJJGameManager _mgr;
+        BJJSequencePlayer _player;
+        LifecyclePhase _prevPhase = LifecyclePhase.Prompt;
+        bool _owning;
+
+        // Japanese result line for the HUD overlay; empty while no session has ended.
+        public string ResultLabel { get; private set; } = "";
+
+        void Awake()
+        {
+            _mgr = GetComponent<BJJGameManager>();
+            _player = GetComponent<BJJSequencePlayer>();
+        }
+
+        // After BJJGameManager.Update has routed this frame's events.
+        void LateUpdate()
+        {
+            var life = _mgr.Lifecycle;
+            if (life == null) return;
+            var phase = life.CurrentPhase;
+
+            if (phase == LifecyclePhase.SessionEnded && _prevPhase != LifecyclePhase.SessionEnded)
+                OnSessionEnded(life);
+            else if (phase != LifecyclePhase.SessionEnded && _prevPhase == LifecyclePhase.SessionEnded)
+                Release(life);
+
+            _prevPhase = phase;
+        }
+
+        void OnSessionEnded(BJJSessionLifecycle life)
+        {
+            string id = null;
+            int fromStep = 0;
+            switch (life.EndReason)
+            {
+                case LifecycleEndReason.TechniqueFinished:
+                {
+                    Technique? tech = null;
+                    var evs = _mgr.LastStepEvents;
+                    for (int i = 0; i < evs.Length; i++)
+                        if (evs[i].Kind == SimEventKind.TechniqueConfirmed) tech = evs[i].ConfirmedTechnique;
+                    id = tech.HasValue ? SequenceIdFor(tech.Value) : null;
+                    ResultLabel = tech.HasValue ? TechniqueLabel(tech.Value) + "　成功" : "技が決まった";
+                    break;
+                }
+                case LifecycleEndReason.PassSuccess:
+                    // Steps 0-1 (posture, opening the guard) already happened in play.
+                    id = "guard_pass"; fromStep = 2;
+                    ResultLabel = "パスガード　成功";
+                    break;
+                case LifecycleEndReason.GuardOpened:
+                    ResultLabel = "ガードを開けられた";
+                    break;
+                case LifecycleEndReason.RoundTimeUp:
+                    ResultLabel = "時間切れ";
+                    break;
+            }
+
+            if (id == null) return;
+            var seq = BJJSequences.ById(id);
+            int index = System.Array.IndexOf(BJJSequences.All, seq);
+            if (index < 0) return;
+
+            float startMs = BJJSequences.StepStartMs(seq, Mathf.Min(fromStep, seq.Steps.Length - 1));
+            _player.Loop = false;
+            _player.Speed = 1f;
+            _player.PlayFrom(index, startMs, false);
+            _owning = true;
+            // Let spectate mode watch the whole finish before it restarts.
+            life.AutoRestartDelayMs = (seq.DurationMs - startMs) + 2000f;
+        }
+
+        void Release(BJJSessionLifecycle life)
+        {
+            ResultLabel = "";
+            life.AutoRestartDelayMs = BJJSessionLifecycle.SpectateAutoRestartMs;
+            if (!_owning) return;
+            _owning = false;
+            _player.Stop();
+        }
+
+        static string SequenceIdFor(Technique t)
+        {
+            switch (t)
+            {
+                case Technique.ScissorSweep: return "scissor_sweep";
+                case Technique.Triangle:     return "triangle";
+                case Technique.Omoplata:     return "omoplata";
+                case Technique.HipBump:      return "hip_bump";
+                case Technique.CrossCollar:  return "cross_collar";
+                default:                     return null; // FlowerSweep: no sequence authored yet
+            }
+        }
+
+        public static string TechniqueLabel(Technique t)
+        {
+            switch (t)
+            {
+                case Technique.ScissorSweep: return "シザースイープ";
+                case Technique.FlowerSweep:  return "フラワースイープ";
+                case Technique.Triangle:     return "三角絞め";
+                case Technique.Omoplata:     return "オモプラッタ";
+                case Technique.HipBump:      return "ヒップバンプスイープ";
+                case Technique.CrossCollar:  return "十字絞め";
+                default:                     return t.ToString();
+            }
+        }
+    }
+}

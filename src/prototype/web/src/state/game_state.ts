@@ -244,8 +244,11 @@ export function stepSimulation(
   // them. This enforces "cross-collar at strength ≥ 0.7 becomes impossible
   // below stamina 0.2" naturally.
   const bottomCeiling = gripStrengthCeiling(prev.bottom.stamina);
-  const effectiveTriggerL = Math.min(frame.l_trigger, bottomCeiling);
-  const effectiveTriggerR = Math.min(frame.r_trigger, bottomCeiling);
+  // Read the attacker's grip strength from the Intent, not the raw frame: for
+  // a human Layer B copies the trigger into it, and when the bottom is the AI
+  // the frame belongs to the other player (opponent_ai_v1 §1.2).
+  const effectiveTriggerL = Math.min(intent.grip.l_grip_strength, bottomCeiling);
+  const effectiveTriggerR = Math.min(intent.grip.r_grip_strength, bottomCeiling);
 
   // 0. Cut-attempt tick. Runs BEFORE the attacker HandFSM tick so its
   // CUT_SUCCEEDED events can force-RETRACT the targeted attacker hand in

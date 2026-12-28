@@ -312,9 +312,10 @@ namespace BJJSimulator
                 Grip = new GripIntent
                 {
                     LHandTarget   = g.Bottom.LeftHand.Target,
-                    LGripStrength = lState == HandState.Gripped ? 0.8f : 0f,
+                    // A hand still on its way keeps squeezing: 0 mid-reach cancels the reach.
+                    LGripStrength = g.Bottom.LeftHand.Target  != GripZone.None ? 0.8f : 0f,
                     RHandTarget   = g.Bottom.RightHand.Target,
-                    RGripStrength = rState == HandState.Gripped ? 0.8f : 0f,
+                    RGripStrength = g.Bottom.RightHand.Target != GripZone.None ? 0.8f : 0f,
                 },
                 Discrete = System.Array.Empty<DiscreteIntent>(),
             };

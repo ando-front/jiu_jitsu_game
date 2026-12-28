@@ -75,3 +75,15 @@
 .hidden {
     display: none;
 }
+
+/* Session-end result: a banner at the top, not a box over the fighters. */
+.overlay-result {
+    justify-content: flex-start;
+    padding-top: 24px;
+}
+
+.overlay-result .overlay-text {
+    min-height: 0;
+    font-size: 22px;
+    padding: 12px 28px;
+}

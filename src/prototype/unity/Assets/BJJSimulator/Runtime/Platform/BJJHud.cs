@@ -39,6 +39,7 @@ namespace BJJSimulator.Platform
         private Label         _lblFeetLocked, _lblHandsGripped, _lblBreakMag, _lblHipPush;
         private VisualElement _overlay;
         private Label         _lblOverlay;
+        private BJJFinishDirector _finish;
 
         private const int EventLogLimit = 12;
         private readonly List<(long ms, SimEvent ev)> _eventLog = new(EventLogLimit + 1);
@@ -188,6 +189,9 @@ namespace BJJSimulator.Platform
                 phase == LifecyclePhase.SessionEnded;
 
             _overlay.EnableInClassList("hidden", !overlayVisible);
+            // The result banner sits at the top so the finish stays visible.
+            _overlay.EnableInClassList("overlay-result", phase == LifecyclePhase.SessionEnded);
+            if (_finish == null) _finish = _mgr.GetComponent<BJJFinishDirector>();
             if (overlayVisible)
             {
                 _lblOverlay.text = phase switch
@@ -195,7 +199,7 @@ namespace BJJSimulator.Platform
                     LifecyclePhase.Prompt       => $"ROLE: {_mgr.Lifecycle.SelectedRole}\n\nLS左右で切替 / Spaceで決定",
                     LifecyclePhase.Paused       => "PAUSED\n\nEscで再開",
                     LifecyclePhase.Tutorial     => "TUTORIAL\n\n(see docs)\n\nHで戻る",
-                    LifecyclePhase.SessionEnded => $"SESSION END: {_mgr.Lifecycle.EndReason}\n\nSpaceでリスタート",
+                    LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel : $"終了: {_mgr.Lifecycle.EndReason}") + "\nSpace でもう一度",
                     _                           => "",
                 };
             }
