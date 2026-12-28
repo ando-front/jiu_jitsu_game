@@ -11,6 +11,14 @@ This repo is a realistic BJJ simulator (see [README.md](README.md)) following a 
 
 The HTML prototype is **deliberately disposable**: its code exists to shake out logic, not to ship. Do not invest in Three.js visual fidelity beyond what is needed to drive the input-system tests. The M1 grip-fight-feel gate (15/20 testers) can only be judged in Stage 2, not Stage 1.
 
+## Current work (2026-12-28)
+
+The pose / technique work has moved far ahead on the web side and the Unity C# port is behind
+and uncompiled. **Before touching `src/prototype/unity/`, read
+[docs/design/unity_port_handoff_v1.md](docs/design/unity_port_handoff_v1.md)** — it has the port
+order, the golden data to check against, and the traps. The review workflow and grounding rules
+are in [docs/design/pose_review_workflow_v1.md](docs/design/pose_review_workflow_v1.md).
+
 ## Milestones
 
 - **M0 paper prototype** (青帯3/3 + 白帯2/3) — coding blockers cleared; physical session materials in [docs/m0_paper_prototype/](docs/m0_paper_prototype/) (technique cards, GM quickref, session log, interview sheet, README). Actual session execution is a human task.
