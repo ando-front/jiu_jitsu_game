@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the Unity project's pure simulation code with the plain .NET
+       SDK and checks BJJPose against the TypeScript golden data.
+         (run with: dotnet run, from tools/csharp_check)
+       Unity itself is the authority; this exists so the port can be checked
+       where Unity is not installed. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0649;CS0169;CS0414;CS8981</NoWarn>
+    <RootNamespace>PoseCheck</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="UnityShim.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Core/*.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/State/*.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Input/*.cs" Exclude="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Input/LayerA.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Sim/*.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/AI/*.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJPose.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJPosePositions.cs" />
+    <Compile Include="../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJSequence*.cs" />
+  </ItemGroup>
+</Project>
