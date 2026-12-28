@@ -4,7 +4,8 @@
 //   npx vite-node tools/pose_golden.ts
 //
 // Writes ../unity/Assets/BJJSimulator/Tests/EditMode/Golden/pose_golden.json:
-//   { fields: [...34 names], scenes: [{id, tMs, bottom:[...], top:[...]}],
+//   { fields: [...34 names],
+//     scenes: [{id, tMs, input|finish|generator, bottom:[...], top:[...]}],
 //     sequences: [{id, tMs, bottom:[...], top:[...]}] }
 // Values are rounded to 1e-5. Limb angles may differ from a correct port by
 // a multiple of 2π (atan2 branch) — compare those modulo 2π.
@@ -36,7 +37,15 @@ function flat(p: BodyPose): number[] {
 const scenes = LAB_SCENES.flatMap((s) =>
   [0, 700].map((tMs) => {
     const p = computeLabPoses(s, tMs);
-    return { id: s.id, tMs, bottom: flat(p.bottom), top: flat(p.top) };
+    // How the scene is produced, so the C# side can rebuild the same inputs:
+    // pose inputs (partial; defaults in lab/scenes.ts), a finish kind, or a
+    // named generator.
+    const source = s.poses !== undefined
+      ? { generator: s.id }
+      : s.finish !== undefined
+        ? { finish: s.finish }
+        : { input: { bottom: s.bottom ?? {}, top: s.top ?? {} } };
+    return { id: s.id, tMs, ...source, bottom: flat(p.bottom), top: flat(p.top) };
   }));
 const SAMPLES = 12;
 const sequences = SEQUENCES.flatMap((q) => {

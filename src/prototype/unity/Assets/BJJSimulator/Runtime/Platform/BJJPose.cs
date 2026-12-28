@@ -61,6 +61,8 @@ namespace BJJSimulator.Platform
     {
         public HandState State;
         public GripZone Target;
+        // Defender hands post on base zones instead of grip zones.
+        public BaseZone BaseTarget;
         public float SinceMs; // <0 / large means "long settled"
 
         public static LimbSnapshot Of(HandFSM fsm, long nowMs) => new LimbSnapshot
@@ -225,18 +227,20 @@ namespace BJJSimulator.Platform
         static ReachTarget RT(float p, float r, float y, float e) =>
             new ReachTarget { Pitch = p, Roll = r, Yaw = y, Elbow = e };
 
+        // Pitches are 0.60 steeper than first authored: the guard player now lies
+        // flat (see "Grounding"), so the same world direction is a steeper angle.
         static ReachTarget AttackZone(GripZone z)
         {
             switch (z)
             {
-                case GripZone.CollarL: return RT(-0.85f, 0.10f, -0.20f, 0.50f);
-                case GripZone.CollarR: return RT(-0.85f, 0.10f, -0.20f, 0.50f);
-                case GripZone.SleeveL: return RT(-0.65f, 0.12f, 0.10f, 0.55f);
-                case GripZone.SleeveR: return RT(-0.65f, 0.12f, 0.10f, 0.55f);
-                case GripZone.WristL: return RT(-0.60f, 0.35f, 0.15f, 0.40f);
-                case GripZone.WristR: return RT(-0.60f, 0.35f, 0.15f, 0.40f);
-                case GripZone.Belt: return RT(-0.40f, 0.05f, -0.25f, 0.60f);
-                case GripZone.PostureBreak: return RT(-0.95f, 0.05f, -0.10f, 0.85f);
+                case GripZone.CollarL: return RT(-1.45f, 0.10f, -0.20f, 0.50f);
+                case GripZone.CollarR: return RT(-1.45f, 0.10f, -0.20f, 0.50f);
+                case GripZone.SleeveL: return RT(-1.25f, 0.12f, 0.10f, 0.55f);
+                case GripZone.SleeveR: return RT(-1.25f, 0.12f, 0.10f, 0.55f);
+                case GripZone.WristL: return RT(-1.20f, 0.35f, 0.15f, 0.40f);
+                case GripZone.WristR: return RT(-1.20f, 0.35f, 0.15f, 0.40f);
+                case GripZone.Belt: return RT(-1.00f, 0.05f, -0.25f, 0.60f);
+                case GripZone.PostureBreak: return RT(-1.55f, 0.05f, -0.10f, 0.85f);
                 default: return AttackRest;
             }
         }
@@ -245,7 +249,24 @@ namespace BJJSimulator.Platform
         // a GripZone-like enum only for attacker grips. Defender posts use the
         // canned rest unless an explicit base anchor applies (see IK section).
         static readonly ReachTarget AttackRest = RT(-0.70f, 0.14f, 0.05f, 0.80f);
-        static readonly ReachTarget DefenseRest = RT(-0.70f, 0.14f, 0f, 0.35f);
+        // Flat on the back (closed guard): elbows by the ribs, forearms up and in.
+        static readonly ReachTarget AttackRestFlat = RT(-0.72f, 0.16f, 0.05f, 0.85f);
+        // Defender rest: straight arms posted on the guard player's hips.
+        static readonly ReachTarget DefenseRest = RT(-0.52f, 0.10f, -0.12f, 0.12f);
+
+        static ReachTarget DefenseZone(BaseZone z)
+        {
+            switch (z)
+            {
+                case BaseZone.Chest: return RT(-0.75f, 0.10f, -0.10f, 0.30f);
+                case BaseZone.Hip: return RT(-0.45f, 0.12f, 0.00f, 0.35f);
+                case BaseZone.KneeL:
+                case BaseZone.KneeR: return RT(-0.50f, 0.25f, 0.30f, 0.35f);
+                case BaseZone.BicepL:
+                case BaseZone.BicepR: return RT(-1.00f, 0.15f, -0.05f, 0.35f);
+                default: return DefenseRest;
+            }
+        }
         static readonly ReachTarget ParriedArm = RT(-0.75f, 0.90f, 0.30f, 0.30f);
         static readonly ReachTarget ExtractedArm = RT(-1.30f, 0.05f, -0.60f, 0.50f);
 
@@ -318,12 +339,13 @@ namespace BJJSimulator.Platform
                     Mathf.Sin(t * TWO_PI * 0.13f + baseP * 0.6f) * 0.3f) * amp;
         }
 
-        static ArmPose ArmPoseFrom(LimbSnapshot hand, bool attacker, float gripStrength, float nowMs)
+        static ArmPose ArmPoseFrom(LimbSnapshot hand, bool attacker, float gripStrength, float nowMs,
+                                   ReachTarget? restOverride = null)
         {
+            ReachTarget rest = restOverride ?? (attacker ? AttackRest : DefenseRest);
             ReachTarget reach = attacker
-                ? (hand.Target != GripZone.None ? AttackZone(hand.Target) : AttackRest)
-                : DefenseRest;
-            ReachTarget rest = attacker ? AttackRest : DefenseRest;
+                ? (hand.Target != GripZone.None ? AttackZone(hand.Target) : rest)
+                : (hand.BaseTarget != BaseZone.None ? DefenseZone(hand.BaseTarget) : rest);
             float sinceMs = hand.SinceMs >= 0f ? hand.SinceMs : 1000f;
             float startMs = nowMs - sinceMs;
             float styleA = Hash01(startMs) * 2f - 1f;
@@ -419,10 +441,28 @@ namespace BJJSimulator.Platform
             shin = rot.MulV(new Vector3(0, -ck, -sk));
         }
 
-        static readonly Vector3 LegDirLockedThigh = new Vector3(0.31f, -0.76f, 0.56f);
-        static readonly Vector3 LegDirLockedShin = new Vector3(-0.78f, -0.62f, -0.10f);
-        static readonly Vector3 LegDirUnlockedThigh = new Vector3(0.52f, -0.69f, 0.49f);
-        static readonly Vector3 LegDirUnlockedShin = new Vector3(-0.75f, -0.66f, 0.0f);
+        // Grounding (pose.ts, 2026-12-27): the guard player's shoulders stay on
+        // the mat. Legs locked → the hips hang from the opponent's waist and the
+        // spine slopes down to the shoulders; unlocked → hips on the mat, spine
+        // level. Direction pairs first authored against the old chest-up base
+        // (+0.15) are rotated about body x by the pitch difference (RebaseDir).
+        public const float SupineAuthoredPitch = 0.15f;
+        public const float SupineLockedPitch = -0.36f;
+        public const float SupineUnlockedPitch = -0.05f;
+        static Vector3 RebaseDir(Vector3 v, float newPitch)
+        {
+            float a = SupineAuthoredPitch - newPitch;
+            float c = Mathf.Cos(a), sn = Mathf.Sin(a);
+            return new Vector3(v.x, v.y * c - v.z * sn, v.y * sn + v.z * c);
+        }
+        static Vector3 LockedDir(float x, float y, float z) => RebaseDir(new Vector3(x, y, z), SupineLockedPitch);
+
+        // Solved for the grounded base: locked — knees high on the flanks, ankles
+        // crossing behind the back; unlocked — knees flared, soles on the hips.
+        static readonly Vector3 LegDirLockedThigh = new Vector3(0.49f, -0.68f, 0.55f);
+        static readonly Vector3 LegDirLockedShin = new Vector3(-0.88f, -0.30f, -0.37f);
+        static readonly Vector3 LegDirUnlockedThigh = new Vector3(0.58f, 0.15f, 0.80f);
+        static readonly Vector3 LegDirUnlockedShin = new Vector3(-0.70f, -0.67f, -0.26f);
         static readonly Vector3 LegDirOpenThigh = new Vector3(0.62f, -0.65f, 0.35f);
         static readonly Vector3 LegDirOpenShin = new Vector3(-0.45f, -0.85f, -0.2f);
 
@@ -445,7 +485,10 @@ namespace BJJSimulator.Platform
         // Open guard, reviewed 2026-12-27: the left knee folds and the shin
         // shields the opponent's chest; the right foot stays on the hip. The
         // guard player curls up onto the left side, free left hand reaching long.
-        const float OpenGuardTorsoPitch = 0.747f;
+        // (0.747 from the review + 0.15, the chest-up base it was tuned on.)
+        const float OpenGuardTorsoPitch = 0.897f;
+        // The shield guard keeps the chest-up pelvis tilt it was tuned on.
+        const float OpenGuardPelvisPitch = SupineAuthoredPitch - SupineUnlockedPitch;
         const float OpenGuardTorsoRoll = -0.389f;
 
         static LegPose BottomLegPose(FootState foot, GuardState guard, float nowMs, bool left)
@@ -484,6 +527,7 @@ namespace BJJSimulator.Platform
             public bool HasPelvisY; public float PelvisY;
             public bool HasPelvisRoll; public float PelvisRoll;
             public bool HasPelvisYaw; public float PelvisYaw;
+            public bool HasPelvisPitch; public float PelvisPitch;
             public bool HasTorsoPitch; public float TorsoPitch;
             public bool HasTorsoRoll; public float TorsoRoll;
             public bool HasLegL; public LegPose LegL;
@@ -498,21 +542,26 @@ namespace BJJSimulator.Platform
             switch (tech)
             {
                 case Technique.Triangle:
+                    // Shoulders stay on the mat while the hips climb.
                     e.HasPelvisY = true; e.PelvisY = 0.06f;
-                    e.HasTorsoPitch = true; e.TorsoPitch = 0.18f;
-                    e.HasLegL = true; e.LegL = WithAnkle(SolveLeg(new Vector3(0.22f, -0.45f, 0.86f), new Vector3(-0.78f, -0.30f, 0.08f)), 0.4f);
+                    e.HasPelvisPitch = true; e.PelvisPitch = -0.15f;
+                    e.HasTorsoPitch = true; e.TorsoPitch = 0.0f;
+                    e.HasLegL = true; e.LegL = WithAnkle(SolveLeg(LockedDir(0.22f, -0.45f, 0.86f), LockedDir(-0.78f, -0.30f, 0.08f)), 0.4f);
                     e.HasArmL = true; e.ArmL = MkArm(-0.65f, 0.12f, -0.14f, 0.85f, 0.3f, 0.6f);
                     e.HasArmR = true; e.ArmR = MkArm(-0.65f, 0.12f, -0.14f, 0.85f, 0.3f, 0.6f);
                     break;
                 case Technique.Omoplata:
                     e.HasPelvisYaw = true; e.PelvisYaw = 0.45f;
                     e.HasTorsoPitch = true; e.TorsoPitch = 0.10f;
-                    e.HasLegL = true; e.LegL = WithAnkle(SolveLeg(new Vector3(-0.20f, -0.55f, 0.78f), new Vector3(-0.55f, -0.62f, -0.30f)), 0.3f);
+                    e.HasLegL = true; e.LegL = WithAnkle(SolveLeg(LockedDir(-0.20f, -0.55f, 0.78f), LockedDir(-0.55f, -0.62f, -0.30f)), 0.3f);
                     break;
                 case Technique.HipBump:
-                    e.HasPelvisY = true; e.PelvisY = 0.08f;
-                    e.HasTorsoPitch = true; e.TorsoPitch = 0.55f;
-                    e.HasArmR = true; e.ArmR = MkArm(0.45f, 0.30f, 0f, 0.20f, 0f, 0.2f);
+                    // Sitting up off a flat back: the pelvis rocks upright too.
+                    e.HasPelvisY = true; e.PelvisY = 0.0f;
+                    e.HasPelvisPitch = true; e.PelvisPitch = 0.50f;
+                    e.HasTorsoPitch = true; e.TorsoPitch = 0.50f;
+                    e.HasTorsoRoll = true; e.TorsoRoll = -0.20f;
+                    e.HasArmR = true; e.ArmR = MkArm(0.90f, 0.22f, 0f, 0.05f, 0f, 0.0f);
                     e.HasArmL = true; e.ArmL = MkArm(-0.90f, 0.25f, -0.10f, 0.45f, 0.2f, 0.7f);
                     break;
                 case Technique.CrossCollar:
@@ -523,7 +572,7 @@ namespace BJJSimulator.Platform
                 case Technique.ScissorSweep:
                     e.HasPelvisRoll = true; e.PelvisRoll = 0.18f;
                     e.HasTorsoRoll = true; e.TorsoRoll = 0.14f;
-                    e.HasLegR = true; e.LegR = WithAnkle(SolveLeg(new Vector3(0.55f, -0.60f, 0.45f), new Vector3(-0.30f, -0.80f, -0.20f)), -0.1f);
+                    e.HasLegR = true; e.LegR = WithAnkle(SolveLeg(LockedDir(0.55f, -0.60f, 0.45f), LockedDir(-0.30f, -0.80f, -0.20f)), -0.1f);
                     break;
                 case Technique.FlowerSweep:
                     e.HasPelvisRoll = true; e.PelvisRoll = -0.18f;
@@ -569,13 +618,14 @@ namespace BJJSimulator.Platform
             var pose = new BodyPose
             {
                 PelvisX = input.HipLateral * 0.20f + sway * 0.012f,
-                PelvisY = 0.26f + (legsLocked ? 0.10f : 0f) + Mathf.Abs(input.HipPush) * 0.03f + coil * 0.04f +
+                PelvisY = 0.16f + (legsLocked ? 0.16f : 0f) + Mathf.Abs(input.HipPush) * 0.03f + coil * 0.04f +
                           (entry.HasPelvisY ? entry.PelvisY : 0f),
                 PelvisZ = input.HipPush * 0.42f + sway2 * 0.008f,
-                PelvisPitch = -Mathf.PI / 2f + 0.15f,
+                PelvisPitch = -Mathf.PI / 2f + (legsLocked ? SupineLockedPitch : SupineUnlockedPitch) +
+                              openShield * OpenGuardPelvisPitch + (entry.HasPelvisPitch ? entry.PelvisPitch : 0f),
                 PelvisYaw = input.HipAngle + (entry.HasPelvisYaw ? entry.PelvisYaw : 0f) + shuffleYaw,
                 PelvisRoll = input.HipLateral * 0.45f + (entry.HasPelvisRoll ? entry.PelvisRoll : 0f) + shuffleRoll,
-                TorsoPitch = 0.20f + sitUp * 0.7f + coil * 0.10f + breath * 0.04f - fatigue * 0.15f +
+                TorsoPitch = 0.05f + sitUp * 0.7f + coil * 0.10f + breath * 0.04f - fatigue * 0.05f +
                              (entry.HasTorsoPitch ? entry.TorsoPitch : 0f) + openShield * OpenGuardTorsoPitch,
                 TorsoYaw = input.HipAngle * 0.35f + sway2 * 0.02f + reachTwist,
                 TorsoRoll = input.HipLateral * 0.28f + sway * 0.015f + (entry.HasTorsoRoll ? entry.TorsoRoll : 0f) +
@@ -586,9 +636,10 @@ namespace BJJSimulator.Platform
                 Breath = breath,
             };
 
+            ReachTarget rest = input.Guard == GuardState.Open ? AttackRest : AttackRestFlat;
             pose.ArmL = Busy(input.LeftHand.State)
-                ? ArmPoseFrom(input.LeftHand, true, input.GripStrengthL, input.NowMs)
-                : (entry.HasArmL ? entry.ArmL : ArmPoseFrom(input.LeftHand, true, input.GripStrengthL, input.NowMs));
+                ? ArmPoseFrom(input.LeftHand, true, input.GripStrengthL, input.NowMs, rest)
+                : (entry.HasArmL ? entry.ArmL : ArmPoseFrom(input.LeftHand, true, input.GripStrengthL, input.NowMs, rest));
             if (openShield > 0f && !entry.HasArmL && input.LeftHand.State == HandState.Idle)
             {
                 ArmPose a = pose.ArmL;
@@ -600,8 +651,8 @@ namespace BJJSimulator.Platform
                 pose.ArmL = a;
             }
             pose.ArmR = Busy(input.RightHand.State)
-                ? ArmPoseFrom(input.RightHand, true, input.GripStrengthR, input.NowMs)
-                : (entry.HasArmR ? entry.ArmR : ArmPoseFrom(input.RightHand, true, input.GripStrengthR, input.NowMs));
+                ? ArmPoseFrom(input.RightHand, true, input.GripStrengthR, input.NowMs, rest)
+                : (entry.HasArmR ? entry.ArmR : ArmPoseFrom(input.RightHand, true, input.GripStrengthR, input.NowMs, rest));
             pose.LegL = ShuffleLeg(entry.HasLegL ? entry.LegL : BottomLegPose(input.LeftFoot, input.Guard, input.NowMs, true), shuffleSqueeze);
             pose.LegR = ShuffleLeg(entry.HasLegR ? entry.LegR : BottomLegPose(input.RightFoot, input.Guard, input.NowMs, false), shuffleSqueeze);
             return pose;
@@ -644,6 +695,34 @@ namespace BJJSimulator.Platform
 
         static readonly ArmPose PostArm = MkArm(0.15f, 0.65f, 0.1f, 0.18f, 0.2f, 0.0f);
 
+        // Grounded kneeling legs, solved from the pelvis height so the knees and
+        // the tops of the feet stay on the mat however far the hips sink.
+        public const float KneeOnMat = 0.06f;
+        const float KneelRoll = 0.30f;
+        public static LegPose KneelLeg(float pelvisY)
+        {
+            float hipH = pelvisY + HipY;
+            float drop = (hipH - KneeOnMat) / (Thigh * Mathf.Cos(KneelRoll));
+            float theta = Mathf.Acos(ClampUnit(drop));
+            return new LegPose { HipPitch = -theta, HipYaw = 0f, HipRoll = KneelRoll, KneeBend = theta + Mathf.PI / 2f - 0.05f, Ankle = 0.6f };
+        }
+        // Pass drive: the lead leg steps up — foot flat, shin vertical.
+        public static LegPose SteppedLeg(float pelvisY)
+        {
+            float hipH = pelvisY + HipY;
+            float theta = Mathf.Acos(ClampUnit((hipH - 0.05f - Shin) / Thigh));
+            return new LegPose { HipPitch = -theta, HipYaw = 0f, HipRoll = 0.25f, KneeBend = theta, Ankle = 0f };
+        }
+        static void TopLegs(TopPoseInputs input, float pelvisY, out LegPose legL, out LegPose legR)
+        {
+            LegPose kneel = KneelLeg(pelvisY);
+            float passT = !input.HasPass ? 0f : Clamp01(input.PassElapsedMs / 400f);
+            legL = kneel; legR = kneel;
+            if (passT == 0f) return;
+            LegPose lead = LerpLeg(kneel, SteppedLeg(pelvisY), passT);
+            if (input.WeightLateral >= 0f) legR = lead; else legL = lead;
+        }
+
         public static BodyPose ComputeTopPose(TopPoseInputs input)
         {
             float fatigue = Clamp01(1f - input.Stamina);
@@ -679,12 +758,9 @@ namespace BJJSimulator.Platform
                 else armR = LerpArm(armR, PostArm, postT);
             }
 
-            LegPose kneel = new LegPose { HipPitch = -0.55f + input.WeightForward * 0.15f, HipYaw = 0f, HipRoll = 0.30f, KneeBend = 1.65f, Ankle = 0f };
             float passT = !input.HasPass ? 0f : Clamp01(input.PassElapsedMs / 400f);
             float passSurge = !input.HasPass ? 0f : Mathf.Sin((input.PassElapsedMs / 1000f) * TWO_PI * 1.5f) * 0.04f;
             bool driveRight = input.WeightLateral >= 0f;
-            LegPose leadLeg = LerpLeg(kneel, new LegPose { HipPitch = -1.15f, HipYaw = 0f, HipRoll = 0.25f, KneeBend = 1.45f }, passT);
-            LegPose trailLeg = LerpLeg(kneel, new LegPose { HipPitch = -0.20f, HipYaw = 0f, HipRoll = 0.30f, KneeBend = 0.70f }, passT);
 
             float brace = input.CounterWindowOpen ? 1f : 0f;
 
@@ -694,15 +770,20 @@ namespace BJJSimulator.Platform
                                  (input.ArmExtractedL ? -0.045f : 0f) + (input.ArmExtractedR ? 0.045f : 0f);
             float extractDip = (input.ArmExtractedL ? -0.07f : 0f) + (input.ArmExtractedR ? 0.07f : 0f);
 
+            // Kneeling height: low enough that the thighs angle forward under the
+            // guard player's hips with the knees still on the mat.
+            float pelvisY = 0.44f - fatigue * 0.04f - pbMag * 0.06f - passT * 0.04f + brace * 0.02f;
+            TopLegs(input, pelvisY, out LegPose legL, out LegPose legR);
+
             return new BodyPose
             {
                 PelvisX = pbX * 0.25f + input.WeightLateral * 0.22f + (driveRight ? 1f : -1f) * passT * 0.10f + sway * 0.014f + weightShiftX + weaveX,
-                PelvisY = 0.50f - fatigue * 0.04f - pbMag * 0.06f - passT * 0.06f + brace * 0.02f,
-                PelvisZ = pbY * 0.30f + input.WeightForward * 0.22f + passT * (0.18f + passSurge) + sway2 * 0.010f + weaveProbe,
+                PelvisY = pelvisY,
+                PelvisZ = pbY * 0.12f + input.WeightForward * 0.22f + passT * (0.18f + passSurge) + sway2 * 0.010f + weaveProbe,
                 PelvisPitch = 0f,
                 PelvisYaw = 0f,
                 PelvisRoll = input.WeightLateral * 0.10f + sway * 0.018f + extractDip + weaveRoll,
-                TorsoPitch = 0.10f + pbY * 0.55f + input.WeightForward * 0.10f + fatigue * 0.12f + breath * 0.03f + passT * 0.30f - brace * 0.08f,
+                TorsoPitch = 0.26f + pbY * 0.55f + input.WeightForward * 0.10f + fatigue * 0.12f + breath * 0.03f + passT * 0.30f - brace * 0.08f,
                 TorsoYaw = pbX * 0.20f + sway2 * 0.025f,
                 TorsoRoll = pbX * 0.45f + sway * 0.02f,
                 TorsoTremor = strain + passT * 0.15f,
@@ -711,8 +792,8 @@ namespace BJJSimulator.Platform
                 Breath = breath,
                 ArmL = armL,
                 ArmR = armR,
-                LegL = driveRight ? trailLeg : leadLeg,
-                LegR = driveRight ? leadLeg : trailLeg,
+                LegL = legL,
+                LegR = legR,
             };
         }
 
@@ -1112,7 +1193,66 @@ namespace BJJSimulator.Platform
             };
         }
 
+        static ArmPose IkDefenderArm(LimbSnapshot hand, ArmPose canned, BodyFrames opp, BodyFrames own, char side)
+        {
+            if (!IkEngaged(hand.State) || hand.BaseTarget == BaseZone.None) return canned;
+            if (!BaseZoneAnchor(hand.BaseTarget, opp, out Vector3 anchor)) return canned;
+            float sideSign = side == 'L' ? -1f : 1f;
+            Vector3 shoulder = side == 'L' ? own.ShoulderL : own.ShoulderR;
+            Vector3 target = anchor;
+            if (hand.State == HandState.Gripped)
+            {
+                Vector3 chest = own.TorsoPos + own.TorsoRot.MulV(new Vector3(0, 0.3f, 0.1f));
+                Vector3 toChest = chest - anchor;
+                float len = toChest.magnitude;
+                if (len > 1e-6f) target = anchor + toChest * (Mathf.Min(0.06f, len) / len);
+            }
+            return SolveArmIK(target, shoulder, own.TorsoRot, sideSign, canned.Tremor, canned.Grip);
+        }
+
+        // Reach assist (pose.ts computeScenePoses). A supine guard player cannot
+        // reach an upright opponent's collar: a held grip folds the opponent down
+        // first, and whatever is still out of reach is closed by crunching up.
+        public const float ClosedGuardCloseness = 0.15f;
+        const float ArmReach = (UpperArm + ForeArm) * 0.97f;
+
+        static void ReachShortfall(BottomPoseInputs bottomIn, ScenePoses poses, out float reach, out float pull)
+        {
+            BodyFrames bF = ComputeBodyFrames(poses.Bottom, BottomPlacement);
+            BodyFrames tF = ComputeBodyFrames(poses.Top, TopPlacement);
+            reach = 0f; pull = 0f;
+            for (int i = 0; i < 2; i++)
+            {
+                LimbSnapshot hand = i == 0 ? bottomIn.LeftHand : bottomIn.RightHand;
+                Vector3 shoulder = i == 0 ? bF.ShoulderL : bF.ShoulderR;
+                if (!IkEngaged(hand.State) || hand.Target == GripZone.None) continue;
+                if (!GripZoneAnchor(hand.Target, tF, out Vector3 anchor)) continue;
+                float shortBy = Mathf.Max(0f, (anchor - shoulder).magnitude - ArmReach);
+                reach = Mathf.Max(reach, shortBy);
+                if (hand.State == HandState.Gripped) pull = Mathf.Max(pull, shortBy);
+            }
+        }
+
         public static ScenePoses ComputeScenePoses(BottomPoseInputs bottomIn, TopPoseInputs topIn)
+        {
+            ScenePoses first = SolveScenePoses(bottomIn, topIn, 0f, 0f);
+            if (bottomIn.Guard == GuardState.SideControl) return first;
+            ReachShortfall(bottomIn, first, out float reachA, out float pullA);
+            if (reachA < 0.01f) return first;
+            float fold = Mathf.Min(0.55f, pullA * 1.6f);
+            ScenePoses folded = fold > 0f ? SolveScenePoses(bottomIn, topIn, 0f, fold) : first;
+            float reachB = reachA;
+            if (fold > 0f) ReachShortfall(bottomIn, folded, out reachB, out _);
+            if (reachB < 0.01f) return folded;
+            // The crunch itself drops the hips, so one estimate undershoots.
+            float c1 = Mathf.Min(0.90f, reachB * 1.8f);
+            ScenePoses crunched = SolveScenePoses(bottomIn, topIn, c1, fold);
+            ReachShortfall(bottomIn, crunched, out float reachC, out _);
+            if (reachC < 0.01f || c1 >= 0.90f) return crunched;
+            return SolveScenePoses(bottomIn, topIn, Mathf.Min(0.90f, c1 + reachC * 2.5f), fold);
+        }
+
+        static ScenePoses SolveScenePoses(BottomPoseInputs bottomIn, TopPoseInputs topIn, float crunch, float fold)
         {
             // Side control is a settled hold — bypass the grip/IK coupling and
             // place both bodies in the canned tableau.
@@ -1127,6 +1267,26 @@ namespace BJJSimulator.Platform
 
             BodyPose b0 = ComputeBottomPose(bottomIn);
             BodyPose t0 = ComputeTopPose(topIn);
+            if (crunch != 0f)
+            {
+                // Crunching up takes the weight off the shoulders, so the hips
+                // come down to the mat to carry it.
+                b0.TorsoPitch += crunch;
+                b0.PelvisY = Mathf.Max(0.17f, b0.PelvisY - crunch * 0.28f);
+            }
+            {
+                // A held grip folds the chest forward and sinks the hips; against
+                // an open guard the passer sits back; inside a closed guard the
+                // two pelvises are tight.
+                float sink = fold * 0.10f + (bottomIn.Guard == GuardState.Open ? 0.10f : 0f);
+                float close = bottomIn.Guard == GuardState.Closed ? ClosedGuardCloseness : 0f;
+                float tY = t0.PelvisY - sink;
+                t0.TorsoPitch += fold;
+                t0.PelvisY = tY;
+                t0.PelvisZ += close + fold * 0.12f;
+                TopLegs(topIn, tY, out LegPose tl, out LegPose tr);
+                t0.LegL = tl; t0.LegR = tr;
+            }
 
             BodyFrames bF0 = ComputeBodyFrames(b0, BottomPlacement);
             BodyFrames tF0 = ComputeBodyFrames(t0, TopPlacement);
@@ -1135,9 +1295,9 @@ namespace BJJSimulator.Platform
             //    the C# state, so only the grip-style anchors that map cleanly
             //    are used; otherwise the canned pose stays).
             ArmPose topArmL = (topIn.HasCutL || topIn.ArmExtractedL) ? t0.ArmL
-                : IkAttackerArm(topIn.LeftHand, t0.ArmL, bF0, tF0, 'L');
+                : IkDefenderArm(topIn.LeftHand, t0.ArmL, bF0, tF0, 'L');
             ArmPose topArmR = (topIn.HasCutR || topIn.ArmExtractedR) ? t0.ArmR
-                : IkAttackerArm(topIn.RightHand, t0.ArmR, bF0, tF0, 'R');
+                : IkDefenderArm(topIn.RightHand, t0.ArmR, bF0, tF0, 'R');
 
             // Balance post → plant the free hand on the mat.
             bool posted = BalancePost(topIn, out char postSide, out float postT);
