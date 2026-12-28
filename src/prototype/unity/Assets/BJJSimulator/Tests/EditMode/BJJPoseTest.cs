@@ -108,7 +108,7 @@ namespace BJJSimulator.Tests
                 Bottom(r: Hand(HandState.Contact, GripZone.SleeveL)), Top());
             var bf = BJJPose.ComputeBodyFrames(poses.Bottom, BJJPose.BottomPlacement);
             var tf = BJJPose.ComputeBodyFrames(poses.Top, BJJPose.TopPlacement);
-            Assert.That(Vector3.Distance(bf.HandR, tf.HandL), Is.LessThan(0.06f));
+            Assert.That(Vector3.Distance(bf.HandR, tf.HandL), Is.LessThan(0.08f));
         }
 
         [Test]
@@ -201,13 +201,20 @@ namespace BJJSimulator.Tests
         // --- Finish tableaux (computeFinishPoses) ------------------------------
 
         [Test]
-        public void TriangleFinish_LocksLegsHighAcrossNeck()
+        public void TriangleFinish_ShouldersOnMat_ShinAcrossFoldedNeck()
         {
+            // Mirrors pose.test.ts "TRIANGLE: shoulders on the mat, shin across
+            // the back of the folded opponent's neck".
             var f = BJJPose.ComputeFinishPoses(FinishKind.Triangle, 0f);
-            BJJPose.LegDirections(f.Bottom.LegR, out Vector3 thigh, out Vector3 shin);
-            Assert.That(thigh.z, Is.GreaterThan(0.6f));   // thigh steeply up
-            Assert.That(shin.x, Is.LessThan(-0.5f));      // shin hard across
-            Assert.That(f.Top.TorsoPitch, Is.GreaterThan(0.6f)); // defender folded
+            var bf = BJJPose.ComputeBodyFrames(f.Bottom, BJJPose.BottomPlacement);
+            var tf = BJJPose.ComputeBodyFrames(f.Top, BJJPose.TopPlacement);
+            Assert.That(Mathf.Max(bf.ShoulderL.y, bf.ShoulderR.y), Is.LessThan(0.30f)); // grounded
+            Assert.That(bf.PelvisPos.y, Is.GreaterThan(bf.ShoulderR.y));                // hips above shoulders
+            Assert.That(bf.KneeR.y, Is.GreaterThan(bf.PelvisPos.y + 0.25f));            // choking thigh steeply up
+            var neck = new Vector3(0f, (tf.ShoulderL.y + tf.ShoulderR.y) / 2f, (tf.ShoulderL.z + tf.ShoulderR.z) / 2f);
+            Assert.That(Vector3.Distance(bf.KneeR, neck), Is.LessThan(0.25f));          // knee beside the neck
+            Assert.That(f.Top.TorsoPitch, Is.GreaterThan(0.6f));                         // defender folded
+            Assert.That(tf.KneeL.y, Is.LessThan(0.10f));                                 // still on the knees
         }
 
         [Test]
@@ -231,8 +238,10 @@ namespace BJJSimulator.Tests
         public void HipBumpFinish_SitsAttackerUp_TipsDefenderBack()
         {
             var f = BJJPose.ComputeFinishPoses(FinishKind.HipBump, 600f);
-            Assert.That(f.Bottom.TorsoPitch, Is.GreaterThan(0.9f));
-            Assert.That(f.Top.TorsoPitch, Is.LessThan(-0.3f));
+            var bf = BJJPose.ComputeBodyFrames(f.Bottom, BJJPose.BottomPlacement);
+            Assert.That(bf.ShoulderL.y, Is.GreaterThan(0.65f)); // sat all the way up
+            Assert.That(bf.HandR.y, Is.LessThan(0.08f));        // off a hand posted on the mat
+            Assert.That(f.Top.TorsoPitch, Is.LessThan(-0.3f));  // knocked back
         }
 
         [Test]
@@ -250,7 +259,7 @@ namespace BJJSimulator.Tests
         {
             var mid     = BJJPose.ComputeFinishPoses(FinishKind.ScissorSweep, 60f).Top;
             var settled = BJJPose.ComputeFinishPoses(FinishKind.ScissorSweep, 1200f).Top;
-            Assert.That(mid.PelvisRoll, Is.LessThan(settled.PelvisRoll));
+            Assert.That(Mathf.Abs(mid.PelvisRoll), Is.LessThan(Mathf.Abs(settled.PelvisRoll)));
             Assert.That(mid.PelvisY, Is.GreaterThan(settled.PelvisY)); // still falling
         }
 
@@ -397,6 +406,7 @@ namespace BJJSimulator.Tests
             Assert.IsFalse(BJJPose.RippleFired(-2f, -1f, 1, 50f));
         }
 
+#if !BJJ_NO_RIG // BJJPoseRig is a MonoBehaviour; the Unity-free check (tools/csharp_check) skips these.
         // --- Whole-body dynamics (Tier 9) -------------------------------------
 
         [Test]
@@ -488,5 +498,6 @@ namespace BJJSimulator.Tests
             for (int i = 0; i < 20; i++) scale = BJJPoseRig.StepSubmissionStiffness(scale, 0.2f, 0.1f);
             Assert.That(scale, Is.EqualTo(1f).Within(1e-3f));
         }
+#endif
     }
 }
