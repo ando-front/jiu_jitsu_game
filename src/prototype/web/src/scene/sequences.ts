@@ -9,7 +9,9 @@
 
 import {
   computeAmericanaPoses,
+  computeArmbarPoses,
   computeBackControlPoses,
+  computeBerimboloPoses,
   computeFinishPoses,
   computeGuardPullPoses,
   computeHalfGuardPoses,
@@ -17,9 +19,11 @@ import {
   computeMountPoses,
   computeOpponentMountPoses,
   computeScenePoses,
+  computeSingleXPoses,
   computeTakedownPoses,
   computeTurtlePoses,
   computeUpaPoses,
+  computeXGuardPoses,
   lerpBodyPose,
   lowestJointY,
   BOTTOM_PLACEMENT,
@@ -214,6 +218,23 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
     ],
   },
   {
+    id: "armbar", label: "腕十字", role: "下", kind: "絞め・関節", from: "クローズドガード",
+    steps: walk(computeArmbarPoses, [
+      [0, "クローズドガード。相手の片腕を両手で抱え、手首を自分の胸に押さえつける。"],
+      [0.3, "足をほどき、取った腕と同じ側の足を相手の腰に当てる。腰を浮かせて体を回し始める。"],
+      [0.65, "体を相手に対して真横まで回す。反対の脚を相手の背中に高く掛けて上体を下げさせ、腰に当てていた脚を頭の上へ振り上げる。"],
+      [1, "脚を相手の首に掛け、両膝を締める。手首を胸に引きつけたまま腰を突き上げ、肘を伸ばして極める。"],
+    ]),
+  },
+  {
+    id: "single_x_ankle_lock", label: "シングルエックスからアキレス腱固め", role: "下", kind: "絞め・関節", from: "シングルエックスガード",
+    steps: walk((t, s) => computeSingleXPoses(t, 0, s), [
+      [0, "シングルエックスガード。相手の片脚を外側の脚で巻いて足を腰に当て、内側の足を膝裏に掛ける。足首は脇に抱える。"],
+      [0.5, "足首を脇の奥まで差し込み、手首の骨をアキレス腱に当てて両手を組む。相手を後ろへ座らせる。"],
+      [1, "抱えた脚の側へ少し体を倒し、腰を突き上げて背中を反らす。アキレス腱を絞り上げて極める。"],
+    ]),
+  },
+  {
     id: "rear_naked_choke", label: "バックからの裸絞め", role: "下", kind: "絞め・関節", from: "バックコントロール",
     steps: [
       step("相手の背中につき、両足を内ももに掛ける。片腕は肩の上から、もう片腕は脇の下から回して胸の前で握る。", backAt(0), { moveMs: 500 }),
@@ -267,6 +288,34 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       step("倒れた相手を追って起き上がり、上を取りにいく。",
         finish("SCISSOR_SWEEP", { phase: 1 }), { moveMs: 600, via: through("SCISSOR_SWEEP", "phase", 0.7, 1), ...LAST }),
     ],
+  },
+  {
+    id: "x_guard_sweep", label: "エックスガードスイープ", role: "下", kind: "スイープ", from: "エックスガード",
+    steps: walk(computeXGuardPoses, [
+      [0, "エックスガード。立っている相手の真下に入り、片脚を肩に担いで腕で抱える。両足は反対の脚の太ももに交差させて掛ける。"],
+      [0.35, "両脚を伸ばして相手の遠い脚を押し出す。相手は股を開かされ、片脚で立てなくなる。"],
+      [0.7, "相手が横へ倒れる。担いだ脚を離さずに、手をマットについて上体を起こす。", { moveMs: 800, holdMs: 500 }],
+      [1, "脚を抱えたまま膝立ちになり、相手の上を取る。ここからパスガードに移る。"],
+    ]),
+  },
+  {
+    id: "single_x_sweep", label: "シングルエックススイープ", role: "下", kind: "スイープ", from: "シングルエックスガード",
+    steps: walk((t, s) => computeSingleXPoses(t, s, 0), [
+      [0, "シングルエックスガード。相手の片脚の下に腰を入れ、外側の脚で太ももを巻いて足を腰に当てる。内側の足は膝裏に掛け、足首を脇に抱える。"],
+      [0.4, "腰を浮かせて両脚を伸ばし、相手を後ろへ押す。足首を押さえているので、相手は足を引いて踏ん張れない。"],
+      [0.75, "相手が尻もちをつく。足首を抱えたまま、空いた手をマットについて上体を起こす。", { moveMs: 800, holdMs: 500 }],
+      [1, "膝立ちになって前へ出る。相手の脚を制したまま上を取る。"],
+    ]),
+  },
+  {
+    id: "berimbolo", label: "ベリンボロ", role: "下", kind: "ポジション移行", from: "デラヒーバガード",
+    steps: walk(computeBerimboloPoses, [
+      [0, "デラヒーバガード。外側の脚を相手の前脚に外から巻き付け、反対の足を相手の腰に当てる。手は足首と袖を取る。"],
+      [0.3, "巻いた脚で相手の膝を崩して尻もちをつかせる。上体を起こして相手の腰の横へ寄り、帯を握る。"],
+      [0.6, "帯を引きつけながら肩で逆さに回り、相手の腰の横をくぐる。脚は相手の脚の上を越える。", { moveMs: 1000, holdMs: 400 }],
+      [0.85, "回り切って相手の背後に出る。帯から胸へ手を移し、片腕を肩の上、片腕を脇の下から回す。", { moveMs: 900, holdMs: 400 }],
+      [1, "後ろに座り、両足のかかとを相手の内ももに掛ける。バックコントロールの完成。"],
+    ]),
   },
   {
     id: "side_to_mount", label: "サイドコントロールからマウント", role: "上", kind: "ポジション移行", from: "サイドコントロール",

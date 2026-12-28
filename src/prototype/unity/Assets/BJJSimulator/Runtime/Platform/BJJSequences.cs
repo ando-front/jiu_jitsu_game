@@ -246,6 +246,11 @@ namespace BJJSimulator.Platform
             ["side_to_knee_on_belly"] = Walk((t, s) => BJJPose.ComputeKneeOnBellyPoses(t, s), 0f, 0.5f, 1f),
             ["turtle_back_take"] = Walk((t, s) => BJJPose.ComputeTurtlePoses(t, s), 0f, 0.5f, 1f),
             ["half_guard_recovery"] = Walk((t, s) => BJJPose.ComputeHalfGuardPoses(t, s), 0f, 0.35f, 0.65f, 1f),
+            ["armbar"] = Walk((t, s) => BJJPose.ComputeArmbarPoses(t, s), 0f, 0.3f, 0.65f, 1f),
+            ["single_x_ankle_lock"] = Walk((t, s) => BJJPose.ComputeSingleXPoses(t, 0f, s), 0f, 0.5f, 1f),
+            ["x_guard_sweep"] = Walk((t, s) => BJJPose.ComputeXGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
+            ["single_x_sweep"] = Walk((t, s) => BJJPose.ComputeSingleXPoses(t, s, 0f), 0f, 0.4f, 0.75f, 1f),
+            ["berimbolo"] = Walk((t, s) => BJJPose.ComputeBerimboloPoses(t, s), 0f, 0.3f, 0.6f, 0.85f, 1f),
             ["upa"] = Walk((t, s) => BJJPose.ComputeUpaPoses(t, s), 0f, 0.3f, 0.52f, 0.75f, 1f),
             ["guard_pass"] = new[]
             {

@@ -248,9 +248,9 @@ namespace BJJSimulator.Platform
         // Defender base zones are GripZone-free in C# state; the binder passes
         // a GripZone-like enum only for attacker grips. Defender posts use the
         // canned rest unless an explicit base anchor applies (see IK section).
-        static readonly ReachTarget AttackRest = RT(-0.70f, 0.14f, 0.05f, 0.80f);
+        static readonly ReachTarget AttackRest = RT(-0.15f, 0.30f, -0.60f, 1.35f);
         // Flat on the back (closed guard): elbows by the ribs, forearms up and in.
-        static readonly ReachTarget AttackRestFlat = RT(-0.72f, 0.16f, 0.05f, 0.85f);
+        static readonly ReachTarget AttackRestFlat = RT(-0.12f, 0.30f, -0.60f, 1.40f);
         // Defender rest: straight arms posted on the guard player's hips.
         static readonly ReachTarget DefenseRest = RT(-0.52f, 0.10f, -0.12f, 0.12f);
 
@@ -643,10 +643,10 @@ namespace BJJSimulator.Platform
             if (openShield > 0f && !entry.HasArmL && input.LeftHand.State == HandState.Idle)
             {
                 ArmPose a = pose.ArmL;
-                a.ShoulderPitch += -0.482f;
-                a.ShoulderRoll += -0.396f;
-                a.ShoulderYaw += 0.198f;
-                a.ElbowBend = Mathf.Max(0f, a.ElbowBend - 0.42f);
+                a.ShoulderPitch += -1.032f;
+                a.ShoulderRoll += -0.556f;
+                a.ShoulderYaw += 0.848f;
+                a.ElbowBend = Mathf.Max(0f, a.ElbowBend - 0.97f);
                 a.Grip = Mathf.Min(1f, a.Grip + 0.5f);
                 pose.ArmL = a;
             }

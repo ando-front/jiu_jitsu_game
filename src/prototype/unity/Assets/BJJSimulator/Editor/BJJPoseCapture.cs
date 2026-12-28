@@ -76,8 +76,7 @@ namespace BJJSimulator.EditorTools
             cam.fieldOfView = 50f;
             cam.nearClipPlane = 0.05f;
 
-            // Rig (BJJGameManager etc are auto-added by RequireComponent but stay
-            // dormant — their Awake never runs in edit mode).
+            // Rig on its own: it needs no BJJGameManager to show a given state.
             var rigGo = new GameObject("Capture Rig");
             SceneManager.MoveGameObjectToScene(rigGo, scene);
             var rig = rigGo.AddComponent<BJJPoseRig>();

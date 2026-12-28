@@ -93,6 +93,11 @@ namespace BJJSimulator.EditorTools
             // BJJPoseRig builds its own full BlockMan skeleton procedurally and
             // drives it from BJJPose.ComputeScenePoses — no Inspector wiring.
             go.AddComponent<BJJPoseRig>();
+            // Shows the rig on the scene's Humanoid avatars (Avatar_Bottom /
+            // Avatar_Top) when they exist; without them the BlockMan stays.
+            go.AddComponent<BJJHumanoidPoseBinder>();
+            // Stand-in gi (jacket, belt, trousers) on those avatars.
+            go.AddComponent<BJJGiDresser>();
 
             // NOTE: actionsAsset assignment is deferred to after all AssetDatabase
             // operations to avoid the reference being invalidated by SaveAssets().
@@ -138,8 +143,8 @@ namespace BJJSimulator.EditorTools
             // looking across at the grappling pair. Bottom player (supine, head
             // toward +Z, body toward −Z) appears horizontal; Top player (kneeling
             // at z≈−0.5) appears vertical above — classic BJJ guard side angle.
-            camGo.transform.position = new Vector3(1.8f, 0.9f, -0.2f);
-            camGo.transform.LookAt(new Vector3(0f, 0.35f, -0.25f));
+            camGo.transform.position = new Vector3(2.4f, 1.0f, -0.15f);
+            camGo.transform.LookAt(new Vector3(0f, 0.5f, -0.2f));
             var cam = camGo.AddComponent<Camera>();
             camGo.AddComponent<AudioListener>();
 

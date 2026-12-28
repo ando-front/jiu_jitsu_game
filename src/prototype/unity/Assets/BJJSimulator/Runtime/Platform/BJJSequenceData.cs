@@ -81,6 +81,27 @@ namespace BJJSimulator.Platform
             },
             new SequenceData
             {
+                Id = "armbar", Label = "腕十字", Role = "下", Kind = "絞め・関節", From = "クローズドガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "クローズドガード。相手の片腕を両手で抱え、手首を自分の胸に押さえつける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足をほどき、取った腕と同じ側の足を相手の腰に当てる。腰を浮かせて体を回し始める。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "体を相手に対して真横まで回す。反対の脚を相手の背中に高く掛けて上体を下げさせ、腰に当てていた脚を頭の上へ振り上げる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "脚を相手の首に掛け、両膝を締める。手首を胸に引きつけたまま腰を突き上げ、肘を伸ばして極める。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "single_x_ankle_lock", Label = "シングルエックスからアキレス腱固め", Role = "下", Kind = "絞め・関節", From = "シングルエックスガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "シングルエックスガード。相手の片脚を外側の脚で巻いて足を腰に当て、内側の足を膝裏に掛ける。足首は脇に抱える。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足首を脇の奥まで差し込み、手首の骨をアキレス腱に当てて両手を組む。相手を後ろへ座らせる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "抱えた脚の側へ少し体を倒し、腰を突き上げて背中を反らす。アキレス腱を絞り上げて極める。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
                 Id = "rear_naked_choke", Label = "バックからの裸絞め", Role = "下", Kind = "絞め・関節", From = "バックコントロール",
                 Steps = new[]
                 {
@@ -134,6 +155,40 @@ namespace BJJSimulator.Platform
                     new StepData { Caption = "襟と袖を引いて相手の体重を自分の上に乗せる。", MoveMs = 600f, HoldMs = 400f, HasVia = false },
                     new StepData { Caption = "両脚をはさみのように交差させ、相手を横に倒す。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
                     new StepData { Caption = "倒れた相手を追って起き上がり、上を取りにいく。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "x_guard_sweep", Label = "エックスガードスイープ", Role = "下", Kind = "スイープ", From = "エックスガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "エックスガード。立っている相手の真下に入り、片脚を肩に担いで腕で抱える。両足は反対の脚の太ももに交差させて掛ける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "両脚を伸ばして相手の遠い脚を押し出す。相手は股を開かされ、片脚で立てなくなる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手が横へ倒れる。担いだ脚を離さずに、手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "脚を抱えたまま膝立ちになり、相手の上を取る。ここからパスガードに移る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "single_x_sweep", Label = "シングルエックススイープ", Role = "下", Kind = "スイープ", From = "シングルエックスガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "シングルエックスガード。相手の片脚の下に腰を入れ、外側の脚で太ももを巻いて足を腰に当てる。内側の足は膝裏に掛け、足首を脇に抱える。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "腰を浮かせて両脚を伸ばし、相手を後ろへ押す。足首を押さえているので、相手は足を引いて踏ん張れない。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手が尻もちをつく。足首を抱えたまま、空いた手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "膝立ちになって前へ出る。相手の脚を制したまま上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "berimbolo", Label = "ベリンボロ", Role = "下", Kind = "ポジション移行", From = "デラヒーバガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "デラヒーバガード。外側の脚を相手の前脚に外から巻き付け、反対の足を相手の腰に当てる。手は足首と袖を取る。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "巻いた脚で相手の膝を崩して尻もちをつかせる。上体を起こして相手の腰の横へ寄り、帯を握る。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "帯を引きつけながら肩で逆さに回り、相手の腰の横をくぐる。脚は相手の脚の上を越える。", MoveMs = 1000f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "回り切って相手の背後に出る。帯から胸へ手を移し、片腕を肩の上、片腕を脇の下から回す。", MoveMs = 900f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "後ろに座り、両足のかかとを相手の内ももに掛ける。バックコントロールの完成。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
                 },
             },
             new SequenceData

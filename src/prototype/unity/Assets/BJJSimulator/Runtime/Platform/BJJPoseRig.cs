@@ -17,9 +17,8 @@
 //     with the breath oscillator (matches blockman.ts constants).
 //   - Muscle tension: grip strength swells the forearm/upper-arm radius;
 //     fatigue raises the tremor frequency and lowers its amplitude.
-//   - Ground contact: the stance (top) body is lifted so its lowest foot/knee
-//     rests on the mat (BJJPose.GroundRestOffsetY), and nudged back over its
-//     support base when the COM drifts out (BJJPose.ComInsideSupport).
+//   - Ground contact: BJJPose grounds the poses; the rig only lifts the stance
+//     (top) body if a joint ends up below the mat (BJJPose.GroundRestOffsetY).
 //   - Head look-at: a face indicator aims at the opponent — top → opponent
 //     head, bottom → opponent hip — via BJJPose.GazeTo (blend 0.6, ±60°).
 //
@@ -61,7 +60,8 @@ using UnityEngine;
 
 namespace BJJSimulator.Platform
 {
-    [RequireComponent(typeof(BJJGameManager))]
+    // BJJGameManager is optional: without one the rig only shows poses handed
+    // to it (ApplyPosesImmediate / SetPoseOverride), e.g. the sequence preview.
     public class BJJPoseRig : MonoBehaviour
     {
         [Header("Colours")]
@@ -170,10 +170,16 @@ namespace BJJSimulator.Platform
 
         void LateUpdate()
         {
-            if (_manager == null || _bottom == null) return;
+            if (_bottom == null) return;
+            float dt = Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
+            if (_override.HasValue)
+            {
+                RenderScene(_override.Value, Time.time * 1000f, dt, 0f, 0f, 0f, 0f, false);
+                return;
+            }
+            if (_manager == null) return;
             var g = _manager.CurrentGameState;
             float nowMs = g.NowMs;
-            float dt = Mathf.Clamp(Time.deltaTime, 0f, 0.1f);
             Intent? intent = _manager.Provider != null ? _manager.Provider.LastIntent : null;
             DefenseIntent? defense = _manager.Provider != null ? _manager.Provider.LastDefense : null;
             RenderFrame(g, intent, defense, nowMs, dt);
@@ -209,7 +215,48 @@ namespace BJJSimulator.Platform
         // GameState in one shot (springs jump straight to target, no easing).
         public void ApplyImmediate(GameState g, Intent? intent, DefenseIntent? defense, float nowMs)
         {
-            if (_bottom == null) BuildRig();
+            if (_bottom == null || _bottom.Pelvis == null) BuildRig();
+            ResetDynamics();
+            RenderFrame(g, intent, defense, nowMs, 0f);
+        }
+
+        // Settle the rig onto already-computed poses (finish tableaux, position
+        // generators, BJJSequences.Sample). The poses are authored as world
+        // contacts, so nothing is layered on top: no sway, no balance nudge, a
+        // straight spine — the joints land exactly where BJJPose's FK puts them.
+        public void ApplyPosesImmediate(ScenePoses scene, float nowMs)
+        {
+            if (_bottom == null || _bottom.Pelvis == null) BuildRig();
+            ResetDynamics();
+            RenderScene(scene, nowMs, 0f, 0f, 0f, 0f, 0f, false);
+        }
+
+        // Technique playback (BJJSequencePlayer): while set, these poses replace
+        // the game-state pose and are eased in by the springs each LateUpdate.
+        // `snap` jumps straight to them (a seek, or a different technique).
+        private ScenePoses? _override;
+
+        // The last rendered world-space skeleton of each body — joint positions
+        // and bone frames. BJJHumanoidPoseBinder reads these to pose a Humanoid
+        // model in place of the BlockMan primitives.
+        public RenderPose BottomRender { get; private set; }
+        public RenderPose TopRender { get; private set; }
+        [field: System.NonSerialized] public bool HasRender { get; private set; }
+
+        // Hide the BlockMan primitives (the skeleton is still computed).
+        public void SetBlockmanVisible(bool visible)
+        {
+            var chars = transform.Find("BJJPoseRig_Characters");
+            if (chars != null) chars.gameObject.SetActive(visible);
+        }
+        public void SetPoseOverride(ScenePoses? scene, bool snap = false)
+        {
+            _override = scene;
+            if (snap || !scene.HasValue) ResetDynamics();
+        }
+
+        private void ResetDynamics()
+        {
             _bottomSprings.Reset();
             _topSprings.Reset();
             _bottomSecondary.Reset();
@@ -223,7 +270,7 @@ namespace BJJSimulator.Platform
             _tremorPhase = 0f;
             _hipEscapeAmt = _hipEscapePhase = 0f; _hipEscapeSig = int.MinValue;
             _submissionStiffScale = 1f;
-            RenderFrame(g, intent, defense, nowMs, 0f);
+            transform.localRotation = Quaternion.identity;
         }
 
         private static void ResetAnim(Anim a)
@@ -238,22 +285,7 @@ namespace BJJSimulator.Platform
             var topIn    = BuildTopInputs(g, defense, nowMs);
             var scene    = BJJPose.ComputeScenePoses(bottomIn, topIn);
 
-            // Advance the breath oscillator used for the shoulder rise/fall, and
-            // wrap it so the phase never grows unbounded across a long match.
-            _breathPhase = Mathf.Repeat(_breathPhase + dt * 2f * Mathf.PI * BreathPhaseHz, 2f * Mathf.PI);
-
-            // Tier-10 effort dynamics. The tremor phase runs continuously; the
-            // submission stiffening tracks the firmest grip in the scene; the
-            // hip-escape re-triggers when the guard-bottom's technique changes.
-            _tremorPhase = Mathf.Repeat(_tremorPhase + dt * 2f * Mathf.PI * TremorHz, 2f * Mathf.PI);
-            float frameGrip = Mathf.Clamp01(Mathf.Max(
-                Mathf.Max(scene.Bottom.ArmL.Grip, scene.Bottom.ArmR.Grip),
-                Mathf.Max(scene.Top.ArmL.Grip,    scene.Top.ArmR.Grip)));
-            _submissionStiffScale = StepSubmissionStiffness(_submissionStiffScale, frameGrip, dt);
             UpdateHipEscape(g, dt);
-
-            float fatigueB = Mathf.Clamp01(1f - g.Bottom.Stamina);
-            float fatigueT = Mathf.Clamp01(1f - g.Top.Stamina);
 
             // --- Anticipation: a big-move selection loads weight back briefly ---
             UpdateAnticipation(_bottomAnim, BottomActionSig(g), nowMs);
@@ -268,6 +300,30 @@ namespace BJJSimulator.Platform
             float roundB = 0.55f;
             float roundT = -0.45f + Mathf.Clamp01(g.Top.PostureBreak.Y) * 1.1f;
 
+            RenderScene(scene, nowMs, dt,
+                Mathf.Clamp01(1f - g.Bottom.Stamina), Mathf.Clamp01(1f - g.Top.Stamina),
+                roundB, roundT, true);
+        }
+
+        // Springs → FK → primitives for one frame. `dynamics` adds the layers
+        // that only make sense for the live guard exchange (sway, late turn);
+        // authored poses are rendered as given.
+        private void RenderScene(ScenePoses scene, float nowMs, float dt,
+                                 float fatigueB, float fatigueT, float roundB, float roundT, bool dynamics)
+        {
+            // Advance the breath oscillator used for the shoulder rise/fall, and
+            // wrap it so the phase never grows unbounded across a long match.
+            _breathPhase = Mathf.Repeat(_breathPhase + dt * 2f * Mathf.PI * BreathPhaseHz, 2f * Mathf.PI);
+
+            // Tier-10 effort dynamics. The tremor phase runs continuously; the
+            // submission stiffening tracks the firmest grip in the scene; the
+            // hip-escape re-triggers when the guard-bottom's technique changes.
+            _tremorPhase = Mathf.Repeat(_tremorPhase + dt * 2f * Mathf.PI * TremorHz, 2f * Mathf.PI);
+            float frameGrip = Mathf.Clamp01(Mathf.Max(
+                Mathf.Max(scene.Bottom.ArmL.Grip, scene.Bottom.ArmR.Grip),
+                Mathf.Max(scene.Top.ArmL.Grip,    scene.Top.ArmR.Grip)));
+            _submissionStiffScale = StepSubmissionStiffness(_submissionStiffScale, frameGrip, dt);
+
             RenderPose bp = ComputeRender(_bottomSprings, _bottomSecondary, _bottomAnim,
                 scene.Bottom, BJJPose.BottomPlacement, nowMs, dt, fatigueB, roundB);
             RenderPose tp = ComputeRender(_topSprings, _topSecondary, _topAnim,
@@ -275,19 +331,20 @@ namespace BJJSimulator.Platform
 
             // Weight shift: translate the guard-bottom body by the swaying COM
             // offset (its pelvis-rooted FK chain moves with it).
-            if (_weightShiftPos != Vector3.zero) Shift(ref bp, _weightShiftPos);
+            if (dynamics && _weightShiftPos != Vector3.zero) Shift(ref bp, _weightShiftPos);
 
             // Tier-10 hip escape: after a position/technique change the guard-
             // bottom shrimps its hips side to side (decaying lateral sway).
-            if (_hipEscapeAmt > 0.001f)
+            if (dynamics && _hipEscapeAmt > 0.001f)
                 Shift(ref bp, new Vector3(HipEscapeSway(_hipEscapePhase, _hipEscapeAmt), 0f, 0f));
 
             // Inertial yaw: the whole rig root turns late, lagging the command.
-            transform.localRotation = Quaternion.Euler(0f, Mathf.Rad2Deg * _inertialYaw * InertialYawBlend, 0f);
+            transform.localRotation = dynamics
+                ? Quaternion.Euler(0f, Mathf.Rad2Deg * _inertialYaw * InertialYawBlend, 0f)
+                : Quaternion.identity;
 
-            // Ground contact + balance recovery — stance (top) body only; the
-            // supine bottom player rests on its back, not its feet.
-            GroundAndBalance(ref tp);
+            // Keep the stance (top) body's joints out of the mat.
+            if (dynamics) GroundRest(ref tp);
 
             // Mutual head look-at: top eyes the opponent's head, bottom eyes the
             // opponent's hip (it is looking up past the passer's base).
@@ -296,6 +353,7 @@ namespace BJJSimulator.Platform
 
             Place(_bottom, bp);
             Place(_top, tp);
+            BottomRender = bp; TopRender = tp; HasRender = true;
         }
 
         // ─────────────────────────────────────────────────────────────────────
@@ -573,7 +631,14 @@ namespace BJJSimulator.Platform
             Matrix3 rotMid = Matrix3.Mul(rotLo, Matrix3.RotX(spMid));
             Vector3 midSpine   = lowerSpine + rotMid.MulV(new Vector3(0, seg, 0));
             Matrix3 rotUp  = Matrix3.Mul(rotMid, Matrix3.RotX(spUp));
-            Vector3 torsoPos   = midSpine + rotUp.MulV(new Vector3(0, seg, 0));
+            // BJJPose's FK (ComputeBodyFrames) has one rigid bone here, and every
+            // contact — shoulders on the mat, hands on a collar — is solved from
+            // it. The bent chain ends a few cm off, so close the gap along the
+            // chain: the curve stays, the chest lands where the solver put it.
+            Vector3 torsoPos = pelvisPos + pelvisRot.MulV(new Vector3(0, BJJPose.PelvisToTorso, 0));
+            Vector3 spineGap = torsoPos - (midSpine + rotUp.MulV(new Vector3(0, seg, 0)));
+            lowerSpine += spineGap * (1f / 3f);
+            midSpine   += spineGap * (2f / 3f);
             // Chest frame = the upper-spine tip + the torso yaw/roll (its pitch is
             // already baked into rotUp). Identical to the old single-bone torso.
             Matrix3 torsoRot = Matrix3.Mul(rotUp, Matrix3.Mul(Matrix3.RotY(p.TorsoYaw), Matrix3.RotZ(p.TorsoRoll)));
@@ -596,16 +661,18 @@ namespace BJJSimulator.Platform
             {
                 Pelvis = pelvisPos, LowerSpine = lowerSpine, MidSpine = midSpine,
                 Chest = torsoPos, Head = headPos, NeckPivot = neckPos,
-                TorsoRot = torsoRot, Breath01 = breath01,
+                TorsoRot = torsoRot, PelvisRot = pelvisRot, HeadRot = headRot, Breath01 = breath01,
                 GripL = p.ArmL.Grip, GripR = p.ArmR.Grip,
                 HeadPitch = p.HeadPitch, HeadYaw = p.HeadYaw,
             };
             ArmFK(p.ArmL, -1f, torsoPos, torsoRot, shoulderY, shoulderXMul,
-                  out rp.ShoulderL, out rp.ElbowL, out rp.HandL, out rp.HandRotL);
+                  out rp.ShoulderL, out rp.ElbowL, out rp.HandL, out rp.ArmRotL, out rp.HandRotL);
             ArmFK(p.ArmR,  1f, torsoPos, torsoRot, shoulderY, shoulderXMul,
-                  out rp.ShoulderR, out rp.ElbowR, out rp.HandR, out rp.HandRotR);
-            LegFK(p.LegL, -1f, pelvisPos, pelvisRot, out rp.HipL, out rp.KneeL, out rp.AnkleL, out rp.ToeL);
-            LegFK(p.LegR,  1f, pelvisPos, pelvisRot, out rp.HipR, out rp.KneeR, out rp.AnkleR, out rp.ToeR);
+                  out rp.ShoulderR, out rp.ElbowR, out rp.HandR, out rp.ArmRotR, out rp.HandRotR);
+            LegFK(p.LegL, -1f, pelvisPos, pelvisRot, out rp.HipL, out rp.KneeL, out rp.AnkleL, out rp.ToeL,
+                  out rp.LegRotL, out rp.ShinRotL, out rp.FootRotL);
+            LegFK(p.LegR,  1f, pelvisPos, pelvisRot, out rp.HipR, out rp.KneeR, out rp.AnkleR, out rp.ToeR,
+                  out rp.LegRotR, out rp.ShinRotR, out rp.FootRotR);
 
             // Tier-10 effort micro-tremors: once this body's grip is firm, a fine
             // ~13.5 Hz shudder rides the extremities (wrists + ankles), applied
@@ -637,49 +704,17 @@ namespace BJJSimulator.Platform
             if (elapsed > 4 * RippleStepMs + 200f) { anim.RippleStartMs = -1f; anim.RipplePrevMs = -1f; }
         }
 
-        // Lift the body so its lowest foot/knee/hand rests on the mat, then nudge
-        // it back over the support base if the COM has drifted outside.
-        private void GroundAndBalance(ref RenderPose rp)
+        // Safety net only: BJJPose grounds every pose itself (knees, shins and
+        // shoulders are authored onto the mat), so this lifts nothing unless a
+        // spring overshoot pushes a joint through the floor. Toe tips are not
+        // counted — a kneeling foot is drawn pointing into the mat, and lifting
+        // for it floats the knees. The body is never moved sideways here: the
+        // hands are solved onto the opponent and would come off.
+        private void GroundRest(ref RenderPose rp)
         {
             float lift = BJJPose.GroundRestOffsetY(0f,
-                rp.AnkleL.y, rp.AnkleR.y, rp.ToeL.y, rp.ToeR.y,
-                rp.KneeL.y, rp.KneeR.y, rp.HandL.y, rp.HandR.y);
+                rp.AnkleL.y, rp.AnkleR.y, rp.KneeL.y, rp.KneeR.y, rp.HandL.y, rp.HandR.y);
             if (lift > 0f) Shift(ref rp, new Vector3(0f, lift, 0f));
-
-            // Support base = whatever is (now) near the mat; COM ≈ chest+pelvis.
-            var contacts = NearGround(rp);
-            if (contacts.Length >= 3)
-            {
-                Vector3 com = (rp.Chest + rp.Pelvis) * 0.5f;
-                Vector2 comXZ = new Vector2(com.x, com.z);
-                if (!BJJPose.ComInsideSupport(comXZ, contacts))
-                {
-                    Vector2 centroid = Centroid(contacts);
-                    Vector3 nudge = new Vector3(centroid.x - comXZ.x, 0f, centroid.y - comXZ.y) * 0.18f;
-                    nudge = Vector3.ClampMagnitude(nudge, 0.08f);
-                    Shift(ref rp, nudge);
-                }
-            }
-        }
-
-        private Vector2[] NearGround(RenderPose rp)
-        {
-            // Joints within 6 cm of the mat count as support contacts.
-            var cands = new[] { rp.AnkleL, rp.AnkleR, rp.ToeL, rp.ToeR, rp.KneeL, rp.KneeR, rp.HandL, rp.HandR };
-            int n = 0;
-            for (int i = 0; i < cands.Length; i++) if (cands[i].y < 0.06f) n++;
-            var outArr = new Vector2[n];
-            int j = 0;
-            for (int i = 0; i < cands.Length; i++)
-                if (cands[i].y < 0.06f) outArr[j++] = new Vector2(cands[i].x, cands[i].z);
-            return outArr;
-        }
-
-        private static Vector2 Centroid(Vector2[] pts)
-        {
-            Vector2 s = Vector2.zero;
-            for (int i = 0; i < pts.Length; i++) s += pts[i];
-            return s / pts.Length;
         }
 
         private static void Shift(ref RenderPose rp, Vector3 d)
@@ -705,10 +740,10 @@ namespace BJJSimulator.Platform
         private static void ArmFK(ArmPose arm, float side, Vector3 torsoPos, Matrix3 torsoRot,
                                   float shoulderY, float shoulderXMul,
                                   out Vector3 shoulder, out Vector3 elbow, out Vector3 hand,
-                                  out Matrix3 handRot)
+                                  out Matrix3 armRot, out Matrix3 handRot)
         {
             shoulder = torsoPos + torsoRot.MulV(new Vector3(BJJPose.ShoulderX * shoulderXMul * side, shoulderY, 0));
-            Matrix3 armRot = Matrix3.Mul(torsoRot,
+            armRot = Matrix3.Mul(torsoRot,
                 Matrix3.EulerYXZ(arm.ShoulderPitch, arm.ShoulderYaw * side, arm.ShoulderRoll * side));
             elbow = shoulder + armRot.MulV(new Vector3(0, -BJJPose.UpperArm, 0));
             Matrix3 foreRot = Matrix3.Mul(armRot, Matrix3.RotX(-arm.ElbowBend));
@@ -717,15 +752,16 @@ namespace BJJSimulator.Platform
         }
 
         private static void LegFK(LegPose leg, float side, Vector3 pelvisPos, Matrix3 pelvisRot,
-                                  out Vector3 hip, out Vector3 knee, out Vector3 ankle, out Vector3 toe)
+                                  out Vector3 hip, out Vector3 knee, out Vector3 ankle, out Vector3 toe,
+                                  out Matrix3 legRot, out Matrix3 shinRot, out Matrix3 footRot)
         {
             hip = pelvisPos + pelvisRot.MulV(new Vector3(BJJPose.HipX * side, BJJPose.HipY, 0));
-            Matrix3 legRot = Matrix3.Mul(pelvisRot,
+            legRot = Matrix3.Mul(pelvisRot,
                 Matrix3.EulerYXZ(leg.HipPitch, leg.HipYaw * side, leg.HipRoll * side));
             knee = hip + legRot.MulV(new Vector3(0, -BJJPose.Thigh, 0));
-            Matrix3 shinRot = Matrix3.Mul(legRot, Matrix3.RotX(leg.KneeBend));
+            shinRot = Matrix3.Mul(legRot, Matrix3.RotX(leg.KneeBend));
             ankle = knee + shinRot.MulV(new Vector3(0, -BJJPose.Shin, 0));
-            Matrix3 footRot = Matrix3.Mul(shinRot, Matrix3.RotX(leg.Ankle));
+            footRot = Matrix3.Mul(shinRot, Matrix3.RotX(leg.Ankle));
             toe = ankle + footRot.MulV(new Vector3(0, 0, 0.12f));
         }
 
@@ -840,6 +876,8 @@ namespace BJJSimulator.Platform
 
             var chars = new GameObject("BJJPoseRig_Characters").transform;
             chars.SetParent(transform, false);
+            // An edit-mode preview must not be written into the scene file.
+            if (!Application.isPlaying) chars.gameObject.hideFlags = HideFlags.DontSave;
 
             // Bottom = guard player (white jacket / blue pants), Top = passer
             // (blue jacket / white pants). isTop selects the gi split.
@@ -964,13 +1002,17 @@ namespace BJJSimulator.Platform
         // Data
         // ─────────────────────────────────────────────────────────────────────
 
-        private struct RenderPose
+        public struct RenderPose
         {
             public Vector3 Pelvis, LowerSpine, MidSpine, Chest, Head, NeckPivot;
             public Vector3 ShoulderL, ShoulderR, ElbowL, ElbowR, HandL, HandR;
             public Vector3 HipL, HipR, KneeL, KneeR, AnkleL, AnkleR, ToeL, ToeR;
             public Vector3 GazeNose;
-            public Matrix3 TorsoRot, HandRotL, HandRotR;
+            // Bone frames (world). At the zero pose every frame is the body's
+            // own: +y up the spine, +z forward; limbs hang along −y.
+            public Matrix3 PelvisRot, TorsoRot, HeadRot;
+            public Matrix3 ArmRotL, ArmRotR, HandRotL, HandRotR; // HandRot = forearm frame
+            public Matrix3 LegRotL, LegRotR, ShinRotL, ShinRotR, FootRotL, FootRotR;
             public float Breath01, GripL, GripR, HeadPitch, HeadYaw;
         }
 
@@ -1048,11 +1090,27 @@ namespace BJJSimulator.Platform
                     // drop to 0.6× zeta for a visible overshoot; the spine and
                     // pelvis keep their stable tuning.
                     float zeta = (_excite && i >= LSp) ? Zeta[i] * 0.6f : Zeta[i];
-                    StepSpring(i, tgt[i], dt, Freq[i] * freqScale, zeta);
+                    float target = IsLimbAngle(i) ? NearestEquivalent(tgt[i], _x[i]) : tgt[i];
+                    StepSpring(i, target, dt, Freq[i] * freqScale, zeta);
                 }
             }
             _excite = false;
             return Rebuild(t);
+        }
+
+        // Shoulder and hip angles come out of IK as atan2 values, which flip
+        // between ±π for near-identical limbs. Chase the equivalent nearest to
+        // where the spring already is, so a flip in the numbers never becomes a
+        // full swing of the limb (blockman.ts driveAngle). Pelvis and torso
+        // angles are authored past ±π on purpose and are left alone.
+        internal static bool IsLimbAngle(int i) =>
+            (i >= LSp && i <= LSy) || (i >= RSp && i <= RSy) ||
+            (i >= LHp && i <= LHr) || (i >= RHp && i <= RHr);
+
+        internal static float NearestEquivalent(float target, float current)
+        {
+            const float TwoPi = 2f * Mathf.PI;
+            return target + Mathf.Round((current - target) / TwoPi) * TwoPi;
         }
 
         void StepSpring(int i, float target, float dtS, float freqHz, float zeta)

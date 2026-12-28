@@ -4,24 +4,48 @@
 **読む人**: Mac 上でこのリポジトリを開いた Claude Code（Unity MCP が使える環境）
 **前提**: [pose_review_workflow_v1.md](./pose_review_workflow_v1.md) §6
 
-## 1. 状況（2026-12-28 更新）
+## 1. 状況（2026-12-28 夜 更新）
 
-姿勢と技の作りは Web 版（`src/prototype/web/`）で進め、**その計算ロジックの C# への移植は
-完了している**。Unity の無いクラウド環境で、純粋ロジックを .NET SDK でコンパイルし、Web 版の
-基準データと突き合わせた（`tools/csharp_check`）。
+姿勢と技の作りは Web 版（`src/prototype/web/`）で進め、C# に写す。**Unity 6000.4.4f1 でコンパイルが
+通り、人型モデル（Mixamo Y Bot）2 体が姿勢の計算どおりに動く**ところまで来ている。
 
 | | 状態 |
 |---|---|
-| `BJJPose.cs`（接地、決まり形、手足のワールド座標解法、マウント） | 移植済み。基準データと一致 |
-| `BJJPosePositions.cs`（立ち組み / バック / 相手のマウント / アメリカーナ / ニーオンベリー / ハーフ / タートル / タックル / ウパ） | 新規。基準データと一致 |
-| `BJJSequences.cs` + `BJJSequenceData.cs`（技 16 本、再生） | 新規。基準データと一致 |
-| 基準データとの一致 | 場面 58 / 58、技の流れ 192 / 192 サンプル |
-| EditMode テスト（NUnit、Unity 無し） | 306 件通過（`BJJPoseRig` 依存の 6 件は除外） |
-| **Unity でのコンパイル** | **未確認**。.NET 8 / C# 9 では通るが、Unity 6 では一度も通していない |
-| `BJJPoseRig`（描画側） | 未着手。手足の角度の追従、見た目、技の再生の入口が無い |
+| 姿勢計算（`BJJPose.cs` / `BJJPosePositions.cs` / `BJJPoseGuards.cs`） | 移植済み。基準データと一致 |
+| 技の流れ（`BJJSequences.cs` + `BJJSequenceData.cs`） | 21 本。腕十字、エックスガード、シングルエックス（スイープ / アキレス腱固め）、ベリンボロを追加 |
+| 基準データとの一致 | 場面 58、技の流れ 252 サンプル |
+| テスト | Web 348 件、Unity EditMode 314 件が通過（12/28） |
+| `BJJPoseRig` | 単位 E-1 済み（角度のばね、接地、`ApplyPosesImmediate`） |
+| `BJJHumanoidPoseBinder` | リグの関節を Humanoid の骨に写す。手の握り、マットに置く手まで対応 |
+| `BJJ → Technique Sequences` | 再生ウィンドウ。Edit モードでも人型で確認できる |
+| シーン `BJJ.unity` | `BJJ_GameManager` に `BJJPoseRig` + `BJJHumanoidPoseBinder` + `BJJGiDresser`。カメラは横から |
+| 道着（`BJJGiDresser`） | **未完**。体のメッシュを膨らませた布 + 帯。筋肉の凹凸が出て、襟と裾が読み取れない |
 
 **正は Web 版。** C# 側で独自に形を変えない。形を直すときは Web 側を直し、基準データを作り直して
 C# を合わせる。
+
+**PoC なのでスピード優先。** テストの作り込みと全件実行は区切りのときだけ。確認はコンパイルと、
+Unity MCP で描画した画像・関節の数値で行う。
+
+### 次にやること（決まっていないものを含む）
+- **道着**: 道着を着た Humanoid モデルに入れ替えるか、今の素体のまま襟と裾を作るか。ユーザーの判断待ち。
+- エックスガード、シングルエックスの後半（相手が倒れて自分が起きる場面）は位置関係が粗い。
+- 裸絞めで、絞める腕が首に巻き付いて見えない（Web 側の姿勢データ）。
+- 親指は動かしていない。体格はリグに合わせて伸縮している（胴 +25%、すね −15%）。
+- 背景が真っ黒でマットが無い。カメラは設計書の「肩越し」ではなく横から。
+- 保留: 守り手の手の base zone（Web の `main.ts` が先）、重心移動の揺れ、古い
+  `BJJAvatarBinder` / `BJJAnimatorBinder` を外すか。
+
+### Unity を触るときの注意（今回はまったもの）
+- Unity MCP はポート **8081**（8080 は別のアプリが使っている）。
+- **技のプレビュー中にシーンを保存しない。** 人型の全部の骨が書き込まれる。保存直前に戻す処理は
+  入れてあるが、`git diff --stat Assets/Scenes/BJJ.unity` が数十行を超えたら戻す。
+- 再コンパイルの直後に Unity が Play モードに入っていることがある（原因不明）。Edit モードの
+  作業の前に止まっていることを確かめる。
+- 仰向けの体を水平に回すのは `pelvisRoll`（`pelvisYaw` は寝返り）。
+- 道着や人型のシェーダーは Standard。`Universal Render Pipeline/Lit` を `Shader.Find` すると描けない。
+- Web 側は `npm install` が要る。棒人形の一覧は
+  `npx vite-node tools/seq_sheet.ts <出力.png> <生成関数名> <段階...>`。
 
 ## 2. 最初にやること
 
@@ -43,22 +67,8 @@ C# を合わせる。
 
 ## 3. 残っている作業
 
-### 単位 E-1: `BJJPoseRig` を新しい姿勢に追従させる
-- 手足の角度チャンネル（肩 3 軸、股関節 3 軸）のばねを「近い側へ回す」形に
-  （`blockman.ts` の `driveAngle` と同じ。IK の結果は ±π をまたぐ）。
-- `BJJPoseRig` が持つ FK（`RigPose`）と、接地後の姿勢で絵が合うかを確認する。
-  下の選手の肩がマットに着き、上の選手の膝とすねが着いていること。
-- `BJJGameManager` → `BJJPoseRig` の入力で、守り手の手は `LimbSnapshot.BaseTarget` を使う
-  ようになった（以前は `Target` に GripZone しか入らず、守り手の手は固定姿勢だった）。
-  バインダ側で base zone を渡す。
-
-### 単位 E-2: 見た目
-- `blockman.ts` の見た目（上下同色の道着、帯と結び目、襟、髪、顔、素手素足）を `BJJPoseRig` に。
-
-### 単位 E-3: 技の流れを Unity で再生する
-- `BJJSequences.Sample(seq, tMs, clockMs)` を毎フレーム呼び、`BJJPoseRig` に流す再生コンポーネント
-  と、Editor メニュー（`BJJ → Technique Sequences` など）。解説文は `SequenceStep.Caption`。
-- ゲーム本体（`BJJGameManager`）へのつなぎ込みは Web 側（`main.ts`）もまだなので、後回しでよい。
+単位 E-1（リグの追従）と E-3（技の再生）は済み。E-2（棒人形の見た目）は、人型モデルに
+切り替えたのでやらない。残りは §1 の「次にやること」。
 
 ### Web 側を変えたとき
 - `cd src/prototype/web && npx vite-node tools/pose_golden.ts`（基準データ）と

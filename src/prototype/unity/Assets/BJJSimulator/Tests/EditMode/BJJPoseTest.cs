@@ -498,6 +498,87 @@ namespace BJJSimulator.Tests
             for (int i = 0; i < 20; i++) scale = BJJPoseRig.StepSubmissionStiffness(scale, 0.2f, 0.1f);
             Assert.That(scale, Is.EqualTo(1f).Within(1e-3f));
         }
+
+        // --- Rig follows the pose (unit E-1) ----------------------------------
+
+        [Test]
+        public void SpringSet_LimbAngle_ChasesNearestEquivalent()
+        {
+            // IK returns atan2 values: the same limb can arrive as +3.1 then
+            // −3.1. The spring must cross ±π (0.08 rad), not swing back through 0.
+            var sp = new SpringSet();
+            var pose = new BodyPose();
+            pose.LegL.HipYaw = 3.1f; pose.ArmR.ShoulderPitch = 3.1f; pose.PelvisRoll = 3.1f;
+            sp.Step(pose, 1f / 60f);
+            pose.LegL.HipYaw = -3.1f; pose.ArmR.ShoulderPitch = -3.1f; pose.PelvisRoll = -3.1f;
+            float minHip = float.MaxValue, minArm = float.MaxValue, minPelvis = float.MaxValue;
+            BodyPose o = default;
+            for (int i = 0; i < 180; i++)
+            {
+                o = sp.Step(pose, 1f / 60f);
+                minHip = Mathf.Min(minHip, o.LegL.HipYaw);
+                minArm = Mathf.Min(minArm, o.ArmR.ShoulderPitch);
+                minPelvis = Mathf.Min(minPelvis, o.PelvisRoll);
+            }
+            Assert.That(minHip, Is.GreaterThan(3.0f));
+            Assert.That(minArm, Is.GreaterThan(3.0f));
+            Assert.That(o.LegL.HipYaw, Is.EqualTo(2f * Mathf.PI - 3.1f).Within(1e-2f));
+            // Pelvis angles are authored past ±π on purpose: no wrapping there.
+            Assert.That(minPelvis, Is.LessThan(-3.0f));
+        }
+
+        [Test]
+        public void Rig_AuthoredPoses_LandOnPoseFK()
+        {
+            var go = new GameObject("RigUnderTest");
+            try
+            {
+                var rig = go.AddComponent<BJJPoseRig>();
+                var scenes = new System.Collections.Generic.List<ScenePoses> { BJJPose.ComputeMountPoses(0f) };
+                foreach (FinishKind k in System.Enum.GetValues(typeof(FinishKind)))
+                {
+                    var f = BJJPose.ComputeFinishPoses(k, 0f);
+                    scenes.Add(new ScenePoses { Bottom = f.Bottom, Top = f.Top });
+                }
+                foreach (var authored in scenes)
+                {
+                    // Breath and tremor are drawn on top of the pose (as in
+                    // blockman.ts); still them to compare the skeleton itself.
+                    var scene = new ScenePoses { Bottom = Stilled(authored.Bottom), Top = Stilled(authored.Top) };
+                    rig.ApplyPosesImmediate(scene, 0f);
+                    AssertRigMatches(go.transform, "Bottom", scene.Bottom, BJJPose.BottomPlacement);
+                    AssertRigMatches(go.transform, "Top", scene.Top, BJJPose.TopPlacement);
+                }
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        static BodyPose Stilled(BodyPose p)
+        {
+            p.Breath = -1f; p.TorsoTremor = 0f;
+            p.ArmL.Tremor = 0f; p.ArmR.Tremor = 0f;
+            return p;
+        }
+
+        static void AssertRigMatches(Transform rig, string body, BodyPose pose, RigPlacement place)
+        {
+            BodyFrames fr = BJJPose.ComputeBodyFrames(pose, place);
+            Transform t = rig.Find("BJJPoseRig_Characters/" + body);
+            AssertNear(t, "Pelvis", fr.PelvisPos, 1e-4f);
+            AssertNear(t, "Chest", fr.TorsoPos, 1e-4f);
+            AssertNear(t, "KneeL", fr.KneeL, 1e-4f);
+            AssertNear(t, "KneeR", fr.KneeR, 1e-4f);
+            AssertNear(t, "ShoulderL", fr.ShoulderL, 1e-4f);
+            AssertNear(t, "ShoulderR", fr.ShoulderR, 1e-4f);
+            AssertNear(t, "HandL", fr.HandL, 1e-4f);
+            AssertNear(t, "HandR", fr.HandR, 1e-4f);
+        }
+
+        static void AssertNear(Transform body, string joint, Vector3 expected, float tol)
+        {
+            float d = (body.Find(joint).position - expected).magnitude;
+            Assert.That(d, Is.LessThan(tol), body.name + "/" + joint + " is " + d + " m off the pose FK");
+        }
 #endif
     }
 }

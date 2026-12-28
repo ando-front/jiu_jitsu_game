@@ -1,0 +1,264 @@
+// Ported from src/prototype/web/src/scene/pose.ts ("Keyed stages"): armbar,
+// X-guard sweep, single-leg X (sweep / straight ankle lock) and berimbolo.
+// The web file is the reference; change values there first.
+
+using UnityEngine;
+
+namespace BJJSimulator.Platform
+{
+    public static partial class BJJPose
+    {
+        // A value at stage `a` from one value per stop, eased between neighbours.
+        static float Keyed(float a, float[] stops, params float[] vals)
+        {
+            if (a <= stops[0]) return vals[0];
+            for (int i = 1; i < stops.Length; i++)
+                if (a <= stops[i]) return Lerp(vals[i - 1], vals[i], Smooth((a - stops[i - 1]) / (stops[i] - stops[i - 1])));
+            return vals[vals.Length - 1];
+        }
+
+        static Vector3 Keyed3(float a, float[] stops, params Vector3[] vals)
+        {
+            if (a <= stops[0]) return vals[0];
+            for (int i = 1; i < stops.Length; i++)
+                if (a <= stops[i]) return V3Lerp(vals[i - 1], vals[i], Smooth((a - stops[i - 1]) / (stops[i] - stops[i - 1])));
+            return vals[vals.Length - 1];
+        }
+
+        static readonly float[] ArmbarStops = { 0f, 0.3f, 0.65f, 1f };
+        static readonly float[] XGuardStops = { 0f, 0.35f, 0.7f, 1f };
+        static readonly float[] SingleXStops = { 0f, 0.4f, 0.75f, 1f };
+        static readonly float[] BerimboloStops = { 0f, 0.3f, 0.6f, 0.85f, 1f };
+
+        // Armbar from closed guard, on the opponent's +x arm.
+        public static ScenePoses ComputeArmbarPoses(float tMs, float bar = 0f)
+        {
+            float a = Clamp01(bar);
+            float[] K = ArmbarStops;
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
+            BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+
+            float uz = -0.35f;
+            u.PelvisY = 0.43f;
+            u.PelvisZ = TopZ(uz);
+            u.PelvisPitch = Keyed(a, K, 0.05f, 0.15f, 0.30f, 0.38f);
+            u.TorsoPitch = Keyed(a, K, 0.50f, 0.70f, 0.90f, 1.00f);
+            u.TorsoYaw = Keyed(a, K, 0f, -0.10f, -0.25f, -0.30f);
+            u.HeadPitch = 0.35f;
+            KneelUnder(ref u, 0.02f);
+            LiftClear(ref u, T);
+
+            w.PelvisX = Keyed(a, K, 0f, 0.04f, 0.12f, 0.15f);
+            w.PelvisY = Keyed(a, K, 0.32f, 0.30f, 0.30f, 0.36f);
+            w.PelvisZ = Keyed(a, K, 0f, 0.0f, -0.03f, -0.05f);
+            w.PelvisPitch = -Mathf.PI / 2f + Keyed(a, K, SupineLockedPitch, -0.25f, -0.20f, -0.32f);
+            w.PelvisRoll = Keyed(a, K, 0f, 0.45f, 1.25f, Mathf.PI / 2f);
+            w.TorsoPitch = Keyed(a, K, 0.25f, 0.20f, 0.12f, 0.05f);
+            w.HeadPitch = 0.4f;
+
+            BodyFrames uf = ComputeBodyFrames(u, T);
+            Vector3 behindP = V(0.05f, uf.PelvisPos.y + 0.05f, uf.PelvisPos.z - 0.12f);
+            Vector3 behindN = V(-0.05f, uf.PelvisPos.y + 0.05f, uf.PelvisPos.z - 0.12f);
+            Vector3 neckU = uf.HeadPos + uf.TorsoRot.MulV(V(0f, -0.12f, 0f));
+            Vector3 backU = uf.TorsoPos + uf.TorsoRot.MulV(V(0f, 0.20f, -0.14f));
+            w.LegL = LegReach(w, B, 'L',
+                Keyed3(a, K, behindP, uf.PelvisPos + V(0.17f, 0.02f, 0.10f), neckU + V(-0.05f, 0.22f, 0.10f), neckU + V(-0.34f, -0.02f, 0.06f)),
+                Keyed3(a, K, V(0.42f, 0.57f, uz / 2f), V(0.50f, 0.60f, -0.05f), V(0.10f, 1.2f, 0.20f), neckU + V(0.02f, 0.50f, 0.06f)),
+                Keyed(a, K, 0.55f, 0.2f, 0.3f, 0.5f));
+            w.LegR = LegReach(w, B, 'R',
+                Keyed3(a, K, behindN, backU + V(-0.22f, 0.14f, -0.02f), backU + V(-0.30f, 0.04f, -0.04f), backU + V(-0.34f, 0.0f, -0.04f)),
+                Keyed3(a, K, V(-0.42f, 0.57f, uz / 2f), V(-0.30f, 0.90f, -0.20f), backU + V(0.0f, 0.50f, -0.04f), backU + V(0.02f, 0.50f, -0.04f)),
+                Keyed(a, K, 0.55f, 0.4f, 0.5f, 0.5f));
+            LiftClear(ref w, B);
+
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            Vector3 chestW = wf.TorsoPos + wf.TorsoRot.MulV(V(0f, 0.26f, 0.13f));
+            Vector3 wrist = V3Lerp(wf.TorsoPos + wf.TorsoRot.MulV(V(-0.06f, 0.30f, 0.16f)), chestW, Smooth(a / 0.65f));
+            u.ArmR = ArmReach(u, T, 'R', wrist, 0.1f, 0.5f);
+            u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), V(-0.30f, 0.04f, 0.10f), V(-0.32f, 0.04f, 0.12f), V(-0.32f, 0.04f, 0.12f)), 0.1f, 0.3f);
+            BodyFrames uf2 = ComputeBodyFrames(u, T);
+            w.ArmL = ArmReach(w, B, 'L', uf2.HandR + V(0.0f, 0.0f, -0.03f), 0.25f, 0.95f);
+            w.ArmR = ArmReach(w, B, 'R', uf2.HandR + V(0.0f, 0.02f, 0.04f), 0.25f, 0.95f);
+            return new ScenePoses { Bottom = w, Top = u };
+        }
+
+        // X-guard sweep: the opponent's −x leg on the shoulder, both feet
+        // crossed on the far (+x) thigh.
+        public static ScenePoses ComputeXGuardPoses(float tMs, float sweep = 0f)
+        {
+            float a = Clamp01(sweep);
+            float[] K = XGuardStops;
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
+            BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+
+            u.PelvisX = Keyed(a, K, 0.02f, 0.12f, 0.45f, 0.58f);
+            u.PelvisY = Keyed(a, K, 0.80f, 0.76f, 0.26f, 0.16f);
+            float uz = Keyed(a, K, -0.20f, -0.30f, -0.50f, -0.55f);
+            u.PelvisZ = TopZ(uz);
+            u.PelvisPitch = Keyed(a, K, 0.10f, 0.0f, -0.85f, -1.30f);
+            u.PelvisRoll = Keyed(a, K, 0f, -0.15f, -0.30f, -0.20f);
+            u.TorsoPitch = Keyed(a, K, 0.40f, 0.45f, 0.35f, 0.20f);
+            u.HeadPitch = 0.3f;
+            Vector3 heldAnkle = Keyed3(a, K, V(-0.24f, 0.10f, 0.26f), V(-0.24f, 0.12f, 0.24f), V(-0.14f, 0.34f, 0.02f), V(-0.02f, 0.50f, -0.22f));
+            u.LegL = LegReach(u, T, 'L', heldAnkle, V(-0.5f, 0.6f, uz + 0.5f), 0f);
+            Vector3 farFoot = Keyed3(a, K, V(0.34f, 0.07f, -0.24f), V(0.62f, 0.28f, -0.50f), V(1.02f, 0.10f, -0.88f), V(1.16f, 0.08f, -0.98f));
+            u.LegR = LegReach(u, T, 'R', farFoot, V(farFoot.x * 1.1f, 0.75f, uz + 0.4f), 0f);
+            LiftClear(ref u, T);
+            BodyFrames uf = ComputeBodyFrames(u, T);
+
+            w.PelvisX = Keyed(a, K, -0.04f, -0.04f, -0.06f, 0.10f);
+            w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.44f);
+            w.PelvisZ = Keyed(a, K, -0.12f, -0.14f, -0.08f, -0.28f);
+            w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.20f, -Mathf.PI / 2f - 0.30f, -0.55f, 0.10f);
+            w.PelvisRoll = Keyed(a, K, -0.25f, -0.25f, -0.10f, 0f);
+            w.TorsoPitch = Keyed(a, K, 0.30f, 0.22f, 0.45f, 0.35f);
+            w.HeadPitch = 0.35f;
+            Vector3 behindKnee = uf.KneeR + V(-0.02f, 0.02f, -0.07f);
+            Vector3 hipCrease = uf.PelvisPos + uf.PelvisRot.MulV(V(0.12f, -0.10f, 0.10f));
+            w.LegL = LegReach(w, B, 'L',
+                Keyed3(a, K, behindKnee, behindKnee, V(0.30f, 0.05f, -0.30f), V(0.26f, 0.04f, -0.62f)),
+                Keyed3(a, K, V(0.6f, 0.5f, 0.1f), V(0.6f, 0.5f, 0.0f), V(0.45f, 0.6f, 0.0f), V(0.30f, 0.0f, 0.2f)),
+                Keyed(a, K, 0.9f, 0.9f, 0f, 0.6f));
+            w.LegR = LegReach(w, B, 'R',
+                Keyed3(a, K, hipCrease, hipCrease, V(-0.34f, 0.05f, 0.20f), V(-0.14f, 0.04f, -0.62f)),
+                Keyed3(a, K, V(-0.2f, 0.9f, 0.2f), V(-0.2f, 0.9f, 0.0f), V(-0.6f, 0.3f, 0.3f), V(-0.14f, 0.0f, 0.2f)),
+                Keyed(a, K, 0.2f, -0.2f, 0.3f, 0.6f));
+            LiftClear(ref w, B);
+
+            w.ArmR = ArmReach(w, B, 'R', heldAnkle + V(0.05f, 0.08f, -0.04f), 0.2f, 0.95f);
+            w.ArmL = ArmReach(w, B, 'L',
+                Keyed3(a, K, uf.KneeR + V(-0.06f, 0.04f, 0.06f), uf.KneeR + V(-0.06f, 0.04f, 0.06f), V(0.40f, 0.04f, 0.22f), uf.KneeR + V(-0.04f, 0.06f, 0.04f)),
+                0.2f, Keyed(a, K, 0.9f, 0.9f, 0.1f, 0.8f));
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, wf.KneeR + V(0f, 0.05f, 0f), wf.KneeR + V(0f, 0.08f, 0f), V(0.10f, 0.04f, uz - 0.40f), V(0.22f, 0.04f, uz - 0.45f)), 0.1f, 0.3f);
+            u.ArmR = ArmReach(u, T, 'R', Keyed3(a, K, wf.KneeL + V(0f, 0.05f, 0f), V(0.55f, 0.60f, uz + 0.30f), V(0.80f, 0.04f, uz - 0.35f), V(0.95f, 0.04f, uz - 0.30f)), 0.1f, 0.3f);
+            return new ScenePoses { Bottom = w, Top = u };
+        }
+
+        // Single-leg X on the opponent's +x leg. `outStage` walks the sweep;
+        // `lockStage` instead falls back for the straight ankle lock.
+        public static ScenePoses ComputeSingleXPoses(float tMs, float outStage = 0f, float lockStage = 0f)
+        {
+            float a = Clamp01(outStage);
+            float k = Smooth(Clamp01(lockStage));
+            float[] K = SingleXStops;
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
+            BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+
+            u.PelvisX = Keyed(a, K, 0.12f, 0.12f, 0.14f, 0.14f) + k * 0.02f;
+            u.PelvisY = Lerp(Keyed(a, K, 0.76f, 0.56f, 0.17f, 0.16f), 0.17f, k);
+            float uz = Lerp(Keyed(a, K, -0.20f, -0.52f, -0.84f, -0.90f), -0.80f, k);
+            u.PelvisZ = TopZ(uz);
+            u.PelvisPitch = Lerp(Keyed(a, K, 0.12f, -0.25f, -0.80f, -1.05f), -1.20f, k);
+            u.TorsoPitch = Lerp(Keyed(a, K, 0.40f, 0.45f, 0.40f, 0.30f), 0.25f, k);
+            u.HeadPitch = 0.3f;
+            Vector3 trapped = V3Lerp(Keyed3(a, K, V(0.22f, 0.07f, 0.10f), V(0.22f, 0.14f, 0.02f), V(0.22f, 0.20f, -0.22f), V(0.26f, 0.30f, -0.42f)), V(0.24f, 0.30f, -0.10f), k);
+            u.LegR = LegReach(u, T, 'R', trapped, V(0.45f, 0.8f, uz + 0.5f), 0f);
+            Vector3 freeFoot = V3Lerp(Keyed3(a, K, V(-0.26f, 0.07f, -0.30f), V(-0.30f, 0.07f, -0.66f), V(-0.34f, 0.08f, -0.26f), V(-0.36f, 0.08f, -0.24f)), V(-0.34f, 0.08f, -0.16f), k);
+            u.LegL = LegReach(u, T, 'L', freeFoot, V(-0.40f, 0.7f, uz + 0.5f), 0f);
+            LiftClear(ref u, T);
+            BodyFrames uf = ComputeBodyFrames(u, T);
+
+            w.PelvisX = Keyed(a, K, 0.04f, 0.04f, 0.06f, 0.10f) + k * 0.04f;
+            w.PelvisY = Lerp(Keyed(a, K, 0.18f, 0.30f, 0.20f, 0.44f), 0.30f, k);
+            w.PelvisZ = Lerp(Keyed(a, K, -0.12f, -0.20f, -0.30f, -0.52f), -0.14f, k);
+            w.PelvisPitch = Lerp(Keyed(a, K, -Mathf.PI / 2f - 0.15f, -Mathf.PI / 2f - 0.40f, -0.50f, 0.12f), -Mathf.PI / 2f - 0.45f, k);
+            w.PelvisYaw = k * 0.35f;
+            w.TorsoPitch = Lerp(Keyed(a, K, 0.30f, 0.15f, 0.40f, 0.35f), -0.15f, k);
+            w.HeadPitch = Lerp(0.35f, -0.1f, k);
+            Vector3 hipFront = uf.PelvisPos + uf.PelvisRot.MulV(V(0.15f, -0.08f, 0.10f));
+            Vector3 insideKnee = uf.KneeR + V(-0.07f, 0.0f, -0.06f);
+            w.LegL = LegReach(w, B, 'L',
+                Keyed3(a, K, hipFront, hipFront, hipFront + V(0.10f, -0.05f, 0.10f), V(0.34f, 0.04f, -0.86f)),
+                Keyed3(a, K, V(0.70f, 0.45f, 0.0f), V(0.70f, 0.50f, -0.2f), V(0.70f, 0.40f, -0.2f), V(0.34f, 0.0f, 0.0f)),
+                Keyed(a, K, 0.2f, -0.2f, 0.2f, 0.6f));
+            w.LegR = LegReach(w, B, 'R',
+                Keyed3(a, K, insideKnee, insideKnee, V(-0.22f, 0.05f, -0.02f), V(-0.06f, 0.04f, -0.86f)),
+                Keyed3(a, K, V(-0.35f, 0.5f, 0.1f), V(-0.35f, 0.5f, -0.1f), V(-0.50f, 0.4f, 0.2f), V(-0.06f, 0.0f, 0.0f)),
+                Keyed(a, K, 0.9f, 0.9f, 0.2f, 0.6f));
+            LiftClear(ref w, B);
+
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            w.ArmL = ArmReach(w, B, 'L', trapped + V(0.04f, 0.05f, 0.02f), 0.25f, 0.95f);
+            w.ArmR = ArmReach(w, B, 'R',
+                V3Lerp(Keyed3(a, K, uf.KneeR + V(-0.05f, 0.06f, 0.08f), uf.KneeR + V(-0.05f, 0.06f, 0.08f), V(-0.36f, 0.04f, 0.10f), uf.KneeR + V(-0.05f, 0.08f, 0.05f)),
+                    trapped + V(-0.02f, 0.08f, 0.04f), k),
+                0.2f, 0.85f);
+            u.ArmL = ArmReach(u, T, 'L', V3Lerp(Keyed3(a, K, wf.KneeR + V(0f, 0.06f, 0f), V(-0.30f, 0.50f, uz + 0.35f), V(-0.32f, 0.04f, uz - 0.32f), V(-0.34f, 0.04f, uz - 0.30f)), V(-0.32f, 0.04f, uz - 0.30f), k), 0.1f, 0.3f);
+            u.ArmR = ArmReach(u, T, 'R', V3Lerp(Keyed3(a, K, wf.KneeL + V(0f, 0.06f, 0f), V(0.40f, 0.50f, uz + 0.35f), V(0.42f, 0.04f, uz - 0.32f), V(0.44f, 0.04f, uz - 0.30f)), wf.KneeL + V(0f, 0.10f, 0f), k), 0.1f, 0.3f);
+            return new ScenePoses { Bottom = w, Top = u };
+        }
+
+        // Berimbolo: De La Riva → opponent sat down → inverted beside the hip →
+        // behind them → back control.
+        public static ScenePoses ComputeBerimboloPoses(float tMs, float spin = 0f)
+        {
+            float a = Clamp01(spin);
+            float[] K = BerimboloStops;
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
+            BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+
+            u.PelvisX = Keyed(a, K, 0.0f, 0.0f, -0.04f, -0.04f, 0.0f);
+            u.PelvisY = Keyed(a, K, 0.80f, 0.18f, 0.17f, 0.16f, 0.15f);
+            float uz = Keyed(a, K, -0.35f, -0.50f, -0.42f, -0.22f, -0.05f);
+            u.PelvisZ = TopZ(uz);
+            u.PelvisPitch = Keyed(a, K, 0.10f, -0.50f, -0.40f, -0.32f, -0.28f);
+            u.PelvisRoll = Keyed(a, K, 0f, 0f, 0.12f, 0.06f, 0f);
+            u.TorsoPitch = Keyed(a, K, 0.35f, 0.40f, 0.40f, 0.32f, 0.30f);
+            u.HeadPitch = 0.4f;
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1f : 1f;
+                char side = i == 0 ? 'L' : 'R';
+                SetLeg(ref u, side, LegReach(u, T, side,
+                    Keyed3(a, K, V(sx * 0.24f, 0.07f, -0.36f), V(sx * 0.26f, 0.07f, uz + 0.62f), V(sx * 0.26f, 0.07f, uz + 0.64f), V(sx * 0.25f, 0.06f, uz + 0.65f), V(sx * 0.24f, 0.06f, 0.60f)),
+                    Keyed3(a, K, V(sx * 0.28f, 0.5f, 0.3f), V(sx * 0.30f, 0.6f, uz + 0.35f), V(sx * 0.30f, 0.6f, uz + 0.35f), V(sx * 0.29f, 0.6f, uz + 0.32f), V(sx * 0.28f, 0.60f, 0.25f)), 0f));
+            }
+            LiftClear(ref u, T);
+            BodyFrames uf = ComputeBodyFrames(u, T);
+
+            w.PelvisX = Keyed(a, K, 0.10f, 0.24f, 0.36f, 0.20f, 0.0f);
+            w.PelvisY = Keyed(a, K, 0.18f, 0.20f, 0.56f, 0.32f, 0.16f);
+            w.PelvisZ = Keyed(a, K, 0.02f, -0.22f, -0.44f, -0.62f, -0.43f);
+            w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.10f, -0.95f, -2.75f, -2.85f, -Mathf.PI + 0.28f);
+            w.PelvisRoll = Keyed(a, K, 0f, 0.10f, 0.45f, 2.60f, Mathf.PI);
+            w.TorsoPitch = Keyed(a, K, 0.30f, 0.40f, 0.55f, 0.35f, 0.20f);
+            w.HeadPitch = Keyed(a, K, 0.35f, 0.3f, 0.5f, 0.35f, 0.25f);
+            // Read the side from the finished pose, so the hook targets never swap mid-spin.
+            BodyPose wEnd = w; wEnd.PelvisPitch = -Mathf.PI + 0.28f; wEnd.PelvisRoll = Mathf.PI;
+            float sL = PlusXSide(wEnd, B) == 'L' ? 1f : -1f;
+            Vector3 dlrHook = uf.KneeR + V(-0.10f, 0.08f, 0.0f);
+            Vector3 farHip = uf.KneeL + V(0.02f, 0.06f, 0.08f);
+            w.LegL = LegReach(w, B, 'L',
+                Keyed3(a, K, dlrHook, uf.PelvisPos + V(0.16f, 0.10f, 0.20f), uf.PelvisPos + V(0.14f, 0.16f, 0.06f), V(sL * 0.11f, 0.21f, uz + 0.26f), V(sL * 0.11f, 0.21f, 0.24f)),
+                Keyed3(a, K, V(0.60f, 0.40f, -0.10f), V(0.60f, 0.50f, -0.20f), V(0.40f, 1.20f, -0.50f), V(sL * 0.42f, 0.45f, uz - 0.05f), V(sL * 0.42f, 0.40f, -0.05f)),
+                Keyed(a, K, 0.9f, 0.5f, 0.3f, -0.3f, -0.3f));
+            w.LegR = LegReach(w, B, 'R',
+                Keyed3(a, K, farHip, uf.PelvisPos + V(-0.10f, 0.14f, 0.22f), uf.PelvisPos + V(0.30f, 0.62f, -0.20f), V(-sL * 0.11f, 0.21f, uz + 0.26f), V(-sL * 0.11f, 0.21f, 0.24f)),
+                Keyed3(a, K, V(-0.40f, 0.60f, 0.0f), V(-0.30f, 0.70f, -0.10f), V(0.50f, 1.30f, -0.60f), V(-sL * 0.42f, 0.45f, uz - 0.05f), V(-sL * 0.42f, 0.40f, -0.05f)),
+                Keyed(a, K, 0.2f, 0.2f, 0.2f, -0.3f, -0.3f));
+            LiftClear(ref w, B);
+
+            Vector3 belt = uf.PelvisPos + uf.PelvisRot.MulV(V(0f, 0.10f, -0.12f));
+            Vector3 chest = uf.TorsoPos + uf.TorsoRot.MulV(V(0f, 0.30f, 0.15f));
+            w.ArmL = ArmReach(w, B, 'L',
+                Keyed3(a, K, V(0.26f, 0.12f, -0.34f), belt + V(0.06f, 0f, 0f), belt + V(0.06f, 0f, 0f), chest + V(-0.04f, 0f, 0f), chest + V(-0.04f, 0f, 0f)), 0.2f, 0.95f);
+            w.ArmR = ArmReach(w, B, 'R',
+                Keyed3(a, K, uf.HandR, uf.KneeR + V(0f, 0.06f, 0.04f), belt + V(-0.06f, 0f, 0f), chest + V(-0.01f, -0.03f, 0.01f), chest + V(-0.01f, -0.03f, 0.01f)), 0.2f, 0.95f);
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1f : 1f;
+                char side = i == 0 ? 'L' : 'R';
+                SetArm(ref u, side, ArmReach(u, T, side,
+                    Keyed3(a, K, sx < 0f ? wf.KneeR + V(0f, 0.06f, 0f) : V(0.30f, 0.55f, -0.05f), V(sx * 0.34f, 0.04f, uz - 0.30f), V(sx * 0.34f, 0.04f, uz - 0.28f),
+                        chest + V(sx * 0.05f, 0.02f, 0.03f), chest + V(sx * 0.05f, 0.02f, 0.03f)), 0.2f, 0.6f));
+            }
+            return new ScenePoses { Bottom = w, Top = u };
+        }
+    }
+}

@@ -204,7 +204,7 @@ trigger Play mode without manual menu clicks.
 ### Architecture (why two pieces)
 
 ```
-┌──────────────────┐  HTTP :8080   ┌────────────────────┐
+┌──────────────────┐  HTTP :8081   ┌────────────────────┐
 │  Claude Code     │  ──────────►  │  MCP for Unity     │
 │  (your terminal) │  ◄──────────  │  bridge (in Editor)│
 └──────────────────┘               └────────────────────┘
@@ -215,7 +215,7 @@ trigger Play mode without manual menu clicks.
 ```
 
 - `.mcp.json` at the repo root tells Claude Code to expect an MCP server at
-  `http://localhost:8080/mcp`.
+  `http://localhost:8081/mcp`.
 - `Packages/manifest.json` contains the `com.coplaydev.unity-mcp` git
   dependency, so the bridge installs automatically on first project import.
 - The bridge runs **inside Unity** — it only listens while the Editor is open
@@ -228,7 +228,7 @@ trigger Play mode without manual menu clicks.
 2. **Open the bridge window**: **Window → MCP for Unity**. The first time you
    open it Unity will compile the bridge's editor scripts (~10s).
 3. **Click `Start Server`**. The status indicator turns green and the
-   bridge begins listening on `127.0.0.1:8080` (loopback only by default —
+   bridge begins listening on `127.0.0.1:8081` (loopback only by default —
    LAN binding is opt-in under Advanced).
 4. **(Optional) Tick `Auto-start with Editor`** so the server resumes the next
    time you open the project.
@@ -258,7 +258,7 @@ trigger Play mode without manual menu clicks.
 |---|---|---|
 | `/mcp` shows `unityMCP: failed` | Unity not running, or `Start Server` not clicked | Open Unity → Window → MCP for Unity → Start Server |
 | `/mcp` shows `unityMCP: connected` but no tools | Bridge crashed or wrong Unity version | Console window → check for `MCPForUnity` errors. The bridge supports Unity 2021.3 LTS+ |
-| Claude says it can't reach `localhost:8080` from within a remote/cloud sandbox | The bridge is loopback-only by design | Run Claude Code on the same machine as Unity. Cloud sandboxes (e.g. claude.ai/code) cannot see your local Unity Editor |
+| Claude says it can't reach `localhost:8081` from within a remote/cloud sandbox | The bridge is loopback-only by design | Run Claude Code on the same machine as Unity. Cloud sandboxes (e.g. claude.ai/code) cannot see your local Unity Editor |
 | `manifest.json` git fetch fails on first import | Offline / corp proxy blocking github.com | Either remove the `com.coplaydev.unity-mcp` line and install via Package Manager → "Add package from git URL", or configure git to use your proxy |
 | Want a different fork (e.g. `justinpbarnett/unity-mcp`) | — | Replace the git URL in `Packages/manifest.json` and the URL/transport block in `.mcp.json` according to that fork's README |
 
