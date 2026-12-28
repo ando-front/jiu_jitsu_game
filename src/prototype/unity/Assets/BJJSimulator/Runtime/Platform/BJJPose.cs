@@ -1049,7 +1049,7 @@ namespace BJJSimulator.Platform
         // ---- Two-bone arm IK --------------------------------------------------
 
         public static ArmPose SolveArmIK(Vector3 targetWorld, Vector3 shoulderWorld, Matrix3 torsoRot,
-                                         float sideSign, float baseTremor, float grip = 0.25f)
+                                         float sideSign, float baseTremor, float grip = 0.25f, Vector3? poleOverride = null)
         {
             float a = UpperArm, b = ForeArm;
             Vector3 tRaw = torsoRot.Transpose().MulV(targetWorld - shoulderWorld);
@@ -1060,7 +1060,7 @@ namespace BJJSimulator.Platform
             float elbowBend = Mathf.PI - Mathf.Acos(ClampUnit((a * a + b * b - d * d) / (2f * a * b)));
             float alpha = Mathf.Acos(ClampUnit((a * a + d * d - b * b) / (2f * a * d)));
 
-            Vector3 pole = new Vector3(0.45f * sideSign, -0.8f, -0.35f);
+            Vector3 pole = poleOverride ?? new Vector3(0.45f * sideSign, -0.8f, -0.35f);
             Vector3 axis = Vector3.Cross(dir, pole);
             if (axis.magnitude < 1e-5f) axis = Vector3.Cross(dir, new Vector3(1, 0, 0));
             axis = V3Norm(axis);
@@ -1139,7 +1139,7 @@ namespace BJJSimulator.Platform
         public static BodyPose ComputeSideControlBottomPose(float nowMs)
         {
             float breath = BreathOscillator(nowMs, 0.32f);
-            return new BodyPose
+            var pose = new BodyPose
             {
                 PelvisX = 0f,
                 PelvisY = 0.12f, // near the mat
@@ -1161,6 +1161,13 @@ namespace BJJSimulator.Platform
                 LegL = SolveLeg(new Vector3(0.18f, -0.74f, 0.65f), new Vector3(0.02f, -0.55f, -0.83f)),
                 LegR = SolveLeg(new Vector3(0.14f, -0.80f, 0.58f), new Vector3(0.02f, -0.62f, -0.78f)),
             };
+            // The frames sit under the body lying across the chest, not up
+            // through it: the far hand at the side of their neck, the near hand
+            // on their hip.
+            ArmPose far = ArmReach(pose, BottomPlacement, 'L', new Vector3(0.20f, 0.23f, 0.36f), 0.15f, 1f);
+            ArmPose near = ArmReach(pose, BottomPlacement, 'R', new Vector3(-0.38f, 0.24f, 0.30f), 0.15f, 1f);
+            pose.ArmL = far; pose.ArmR = near;
+            return pose;
         }
 
         // `arrive` poses the body part-way into the hold (0 = still upright in
@@ -1438,10 +1445,14 @@ namespace BJJSimulator.Platform
             return LegFromWorld(fr, sx, kneeW, footW, hip, flex);
         }
 
-        public static ArmPose ArmReach(BodyPose pose, RigPlacement place, char side, Vector3 target, float tremor = 0f, float grip = 0.25f)
+        // `elbowToward` (world) bends the elbow toward that point instead of the
+        // default down-and-out — for an arm that wraps something.
+        public static ArmPose ArmReach(BodyPose pose, RigPlacement place, char side, Vector3 target, float tremor = 0f, float grip = 0.25f, Vector3? elbowToward = null)
         {
             BodyFrames fr = ComputeBodyFrames(pose, place);
-            return SolveArmIK(target, side == 'L' ? fr.ShoulderL : fr.ShoulderR, fr.TorsoRot, side == 'L' ? -1f : 1f, tremor, grip);
+            Vector3 shoulder = side == 'L' ? fr.ShoulderL : fr.ShoulderR;
+            Vector3? pole = elbowToward.HasValue ? fr.TorsoRot.Transpose().MulV(elbowToward.Value - shoulder) : (Vector3?)null;
+            return SolveArmIK(target, shoulder, fr.TorsoRot, side == 'L' ? -1f : 1f, tremor, grip, pole);
         }
 
         // Kneeling legs for a pelvis that may be pitched or shifted: knees on the

@@ -108,8 +108,8 @@ namespace BJJSimulator.Platform
             LiftClear(ref u, T);
             BodyFrames uf = ComputeBodyFrames(u, T);
 
-            w.PelvisX = Keyed(a, K, -0.04f, -0.04f, -0.06f, 0.10f);
-            w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.44f);
+            w.PelvisX = Keyed(a, K, -0.04f, -0.04f, -0.06f, 0.22f);
+            w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.42f);
             w.PelvisZ = Keyed(a, K, -0.12f, -0.14f, -0.08f, -0.28f);
             w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.20f, -Mathf.PI / 2f - 0.30f, -0.55f, 0.10f);
             w.PelvisRoll = Keyed(a, K, -0.25f, -0.25f, -0.10f, 0f);
@@ -118,13 +118,13 @@ namespace BJJSimulator.Platform
             Vector3 behindKnee = uf.KneeR + V(-0.02f, 0.02f, -0.07f);
             Vector3 hipCrease = uf.PelvisPos + uf.PelvisRot.MulV(V(0.12f, -0.10f, 0.10f));
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, behindKnee, behindKnee, V(0.30f, 0.05f, -0.30f), V(0.26f, 0.04f, -0.62f)),
-                Keyed3(a, K, V(0.6f, 0.5f, 0.1f), V(0.6f, 0.5f, 0.0f), V(0.45f, 0.6f, 0.0f), V(0.30f, 0.0f, 0.2f)),
+                Keyed3(a, K, behindKnee, behindKnee, V(0.30f, 0.05f, -0.30f), V(0.42f, 0.04f, 0.02f)),
+                Keyed3(a, K, V(0.6f, 0.5f, 0.1f), V(0.6f, 0.5f, 0.0f), V(0.45f, 0.6f, 0.0f), V(0.42f, 0.0f, -0.45f)),
                 Keyed(a, K, 0.9f, 0.9f, 0f, 0.6f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, hipCrease, hipCrease, V(-0.34f, 0.05f, 0.20f), V(-0.14f, 0.04f, -0.62f)),
-                Keyed3(a, K, V(-0.2f, 0.9f, 0.2f), V(-0.2f, 0.9f, 0.0f), V(-0.6f, 0.3f, 0.3f), V(-0.14f, 0.0f, 0.2f)),
-                Keyed(a, K, 0.2f, -0.2f, 0.3f, 0.6f));
+                Keyed3(a, K, hipCrease, hipCrease, V(-0.34f, 0.05f, 0.20f), V(0.10f, 0.05f, -0.58f)),
+                Keyed3(a, K, V(-0.2f, 0.9f, 0.2f), V(-0.2f, 0.9f, 0.0f), V(-0.6f, 0.3f, 0.3f), V(0.08f, 0.7f, -0.6f)),
+                Keyed(a, K, 0.2f, -0.2f, 0.3f, 0f));
             LiftClear(ref w, B);
 
             w.ArmR = ArmReach(w, B, 'R', heldAnkle + V(0.05f, 0.08f, -0.04f), 0.2f, 0.95f);
@@ -163,7 +163,7 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             w.PelvisX = Keyed(a, K, 0.04f, 0.04f, 0.06f, 0.10f) + k * 0.04f;
-            w.PelvisY = Lerp(Keyed(a, K, 0.18f, 0.30f, 0.20f, 0.44f), 0.30f, k);
+            w.PelvisY = Lerp(Keyed(a, K, 0.18f, 0.30f, 0.20f, 0.42f), 0.30f, k);
             w.PelvisZ = Lerp(Keyed(a, K, -0.12f, -0.20f, -0.30f, -0.52f), -0.14f, k);
             w.PelvisPitch = Lerp(Keyed(a, K, -Mathf.PI / 2f - 0.15f, -Mathf.PI / 2f - 0.40f, -0.50f, 0.12f), -Mathf.PI / 2f - 0.45f, k);
             w.PelvisYaw = k * 0.35f;
@@ -172,13 +172,13 @@ namespace BJJSimulator.Platform
             Vector3 hipFront = uf.PelvisPos + uf.PelvisRot.MulV(V(0.15f, -0.08f, 0.10f));
             Vector3 insideKnee = uf.KneeR + V(-0.07f, 0.0f, -0.06f);
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, hipFront, hipFront, hipFront + V(0.10f, -0.05f, 0.10f), V(0.34f, 0.04f, -0.86f)),
-                Keyed3(a, K, V(0.70f, 0.45f, 0.0f), V(0.70f, 0.50f, -0.2f), V(0.70f, 0.40f, -0.2f), V(0.34f, 0.0f, 0.0f)),
+                Keyed3(a, K, hipFront, hipFront, hipFront + V(0.10f, -0.05f, 0.10f), V(0.26f, 0.04f, -0.20f)),
+                Keyed3(a, K, V(0.70f, 0.45f, 0.0f), V(0.70f, 0.50f, -0.2f), V(0.70f, 0.40f, -0.2f), V(0.26f, 0.0f, -0.95f)),
                 Keyed(a, K, 0.2f, -0.2f, 0.2f, 0.6f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, insideKnee, insideKnee, V(-0.22f, 0.05f, -0.02f), V(-0.06f, 0.04f, -0.86f)),
-                Keyed3(a, K, V(-0.35f, 0.5f, 0.1f), V(-0.35f, 0.5f, -0.1f), V(-0.50f, 0.4f, 0.2f), V(-0.06f, 0.0f, 0.0f)),
-                Keyed(a, K, 0.9f, 0.9f, 0.2f, 0.6f));
+                Keyed3(a, K, insideKnee, insideKnee, V(-0.22f, 0.05f, -0.02f), V(-0.10f, 0.05f, -0.82f)),
+                Keyed3(a, K, V(-0.35f, 0.5f, 0.1f), V(-0.35f, 0.5f, -0.1f), V(-0.50f, 0.4f, 0.2f), V(-0.12f, 0.7f, -0.85f)),
+                Keyed(a, K, 0.9f, 0.9f, 0.2f, 0f));
             LiftClear(ref w, B);
 
             BodyFrames wf = ComputeBodyFrames(w, B);

@@ -165,7 +165,7 @@ namespace BJJSimulator.Platform
                     new StepData { Caption = "エックスガード。立っている相手の真下に入り、片脚を肩に担いで腕で抱える。両足は反対の脚の太ももに交差させて掛ける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "両脚を伸ばして相手の遠い脚を押し出す。相手は股を開かされ、片脚で立てなくなる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "相手が横へ倒れる。担いだ脚を離さずに、手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
-                    new StepData { Caption = "脚を抱えたまま膝立ちになり、相手の上を取る。ここからパスガードに移る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                    new StepData { Caption = "脚を抱えたまま相手側の膝をつき、反対の足を立てて片膝立ちになる。上を取り、ここからパスガードに移る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
                 },
             },
             new SequenceData
@@ -176,7 +176,7 @@ namespace BJJSimulator.Platform
                     new StepData { Caption = "シングルエックスガード。相手の片脚の下に腰を入れ、外側の脚で太ももを巻いて足を腰に当てる。内側の足は膝裏に掛け、足首を脇に抱える。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "腰を浮かせて両脚を伸ばし、相手を後ろへ押す。足首を押さえているので、相手は足を引いて踏ん張れない。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "相手が尻もちをつく。足首を抱えたまま、空いた手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
-                    new StepData { Caption = "膝立ちになって前へ出る。相手の脚を制したまま上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                    new StepData { Caption = "相手側の膝をつき、反対の足を立てて片膝立ちで前へ出る。相手の脚を制したまま上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
                 },
             },
             new SequenceData

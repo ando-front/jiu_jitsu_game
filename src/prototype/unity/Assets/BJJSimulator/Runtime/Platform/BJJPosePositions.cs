@@ -120,7 +120,7 @@ namespace BJJSimulator.Platform
             d.PelvisY = 0.15f;
             d.PelvisZ = TopZ(-0.05f);
             d.PelvisPitch = -0.28f - g * 0.12f;
-            d.TorsoPitch = 0.30f;
+            d.TorsoPitch = 0.30f - c * 0.18f; // pulled back onto the chest as the arm goes in
             d.HeadPitch = 0.45f - c * 0.25f;
             d.TorsoTremor = c * 0.3f + g * 0.3f;
             for (int i = 0; i < 2; i++)
@@ -131,12 +131,12 @@ namespace BJJSimulator.Platform
             }
 
             a.PelvisY = 0.16f;
-            a.PelvisZ = -0.43f;
+            a.PelvisZ = -0.43f + c * 0.08f; // closes chest to back for the choke
             // Seated facing +z, leaning back: a half-turn of roll and the pitch
             // carried past upright (see the omoplata turn). Do not normalise.
             a.PelvisPitch = -Mathf.PI + 0.28f + g * 0.14f;
             a.PelvisRoll = Mathf.PI;
-            a.TorsoPitch = 0.20f + c * 0.05f;
+            a.TorsoPitch = 0.20f + c * 0.20f;
             a.HeadPitch = 0.25f;
             BodyFrames df = ComputeBodyFrames(d, T);
             char px = PlusXSide(a, B);
@@ -148,8 +148,14 @@ namespace BJJSimulator.Platform
             }
             Vector3 chest = df.TorsoPos + df.TorsoRot.MulV(V(0f, 0.30f, 0.15f));
             Vector3 farShoulder = df.ShoulderL.x < df.ShoulderR.x ? df.ShoulderL : df.ShoulderR;
-            Vector3 occiput = df.HeadPos + df.TorsoRot.MulV(V(0.02f, 0.03f, -0.12f));
-            SetArm(ref a, px, ArmReach(a, B, px, V3Lerp(chest + V(-0.04f, 0f, 0f), farShoulder + V(0.02f, 0.05f, 0.02f), c), 0.2f + g * 0.4f, 0.95f));
+            Vector3 occiput = df.HeadPos + df.TorsoRot.MulV(V(0.03f, -0.03f, -0.11f));
+            // The choking arm wraps the neck: elbow under the chin, hand round
+            // to the far side of the neck.
+            Vector3 underChin = df.HeadPos + df.TorsoRot.MulV(V(0.02f, -0.14f, 0.14f));
+            Vector3 farNeck = V3Lerp(farShoulder, df.HeadPos + df.TorsoRot.MulV(V(-0.10f, -0.13f, 0.0f)), 0.7f);
+            ArmPose seatbelt = ArmReach(a, B, px, chest + V(-0.04f, 0f, 0f), 0.2f + g * 0.4f, 0.95f);
+            ArmPose wrapped = ArmReach(a, B, px, farNeck, 0.2f + g * 0.4f, 0.95f, underChin);
+            SetArm(ref a, px, LerpArm(seatbelt, wrapped, c));
             SetArm(ref a, Other(px), ArmReach(a, B, Other(px), V3Lerp(chest + V(-0.01f, -0.03f, 0.01f), occiput, c), 0.2f + g * 0.3f, Lerp(0.95f, 0.3f, c)));
             Vector3 throat = df.HeadPos + df.TorsoRot.MulV(V(0f, -0.13f, 0.09f));
             for (int i = 0; i < 2; i++)
