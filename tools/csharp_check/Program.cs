@@ -184,7 +184,14 @@ namespace PoseCheck
     // Fill these in as units B–D land.
     static class Ported
     {
-        public static bool TryGenerator(string id, float tMs, out ScenePoses poses) { poses = default; return false; }
+        public static bool TryGenerator(string id, float tMs, out ScenePoses poses)
+        {
+            switch (id)
+            {
+                case "mount_top": poses = BJJPose.ComputeMountPoses(tMs); return true;
+                default: poses = default; return false;
+            }
+        }
         public static bool TrySequence(string id, float tMs, out ScenePoses poses) { poses = default; return false; }
     }
 }

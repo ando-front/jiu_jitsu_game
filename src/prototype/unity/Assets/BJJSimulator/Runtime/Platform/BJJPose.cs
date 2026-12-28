@@ -1163,34 +1163,45 @@ namespace BJJSimulator.Platform
             };
         }
 
-        public static BodyPose ComputeSideControlTopPose(float nowMs)
+        // `arrive` poses the body part-way into the hold (0 = still upright in
+        // front of the hips, 1 = settled): it comes round the legs and goes down
+        // onto the chest in one movement, limbs re-solved all the way.
+        public static BodyPose ComputeSideControlTopPose(float nowMs, float arrive = 1f)
         {
             float breath = BreathOscillator(nowMs, 0.30f, Mathf.PI * 0.6f);
-            // Prone and perpendicular: spine along world +x across the pinned
-            // chest, chest facing the mat. With the XYZ Euler order that is
-            // pitch +π/2 with roll −π/2; offsets are relative to TopPlacement.
-            return new BodyPose
+            // Prone and perpendicular: pitch +π/2 with roll −π/2 (XYZ order).
+            var pose = new BodyPose
             {
-                PelvisX = -0.44f,
-                PelvisY = 0.33f + breath * 0.006f,
-                PelvisZ = 0.78f,
-                PelvisPitch = Mathf.PI / 2f,
+                PelvisX = Lerp(-0.24f, -0.44f, arrive),
+                PelvisY = Lerp(0.40f, 0.33f, arrive) + breath * 0.006f,
+                PelvisZ = Lerp(0.35f, 0.78f, arrive),
+                PelvisPitch = Lerp(0.35f, Mathf.PI / 2f, arrive),
                 PelvisYaw = 0f,
-                PelvisRoll = -Mathf.PI / 2f,
-                TorsoPitch = 0.12f, // chest sinks onto the opponent
+                PelvisRoll = Lerp(0f, -Mathf.PI / 2f, arrive),
+                TorsoPitch = Lerp(0.50f, 0.12f, arrive),
                 TorsoYaw = 0f,
                 TorsoRoll = 0f,
                 TorsoTremor = 0f,
-                HeadPitch = -0.25f, // head up, looking past the far shoulder
+                HeadPitch = -0.25f,
                 HeadYaw = 0.35f,
                 Breath = breath,
-                // Head-side arm cross-faces; hip-side arm blocks the far hip.
-                ArmL = new ArmPose { ShoulderPitch = -2.00f, ShoulderRoll = 0.30f, ShoulderYaw = 0.10f, ElbowBend = 1.50f, Tremor = 0f, Grip = 1f },
-                ArmR = new ArmPose { ShoulderPitch = -1.85f, ShoulderRoll = 0.35f, ShoulderYaw = 0.00f, ElbowBend = 0.75f, Tremor = 0f, Grip = 0.8f },
-                // Hip-side knee tucked to the opponent's hip; head-side leg sprawled.
-                LegL = SolveLeg(new Vector3(0.22f, -0.72f, 0.66f), new Vector3(0.05f, -0.93f, 0.36f)),
-                LegR = SolveLeg(new Vector3(0.12f, 0.30f, 0.95f), new Vector3(0.04f, -0.99f, 0.10f)),
             };
+            pose.LegL = SolveLeg(new Vector3(0.22f, -0.72f, 0.66f), new Vector3(0.05f, -0.93f, 0.36f));
+            pose.LegR = SolveLeg(new Vector3(0.12f, 0.30f, 0.95f), new Vector3(0.04f, -0.99f, 0.10f));
+            // Head-side arm cross-faces under the neck; hip-side hand plants on
+            // the mat past the far hip. Hip-side knee tucked against the hip,
+            // head-side leg sprawled on the toes. All by world target.
+            BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
+            ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.16f, 0.06f, 0.66f), 0f, 1f);
+            ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', new Vector3(0.26f, 0.04f, 0.02f), 0f, 0.3f);
+            float px = fr.PelvisPos.x, pz = fr.PelvisPos.z;
+            LegPose tucked = LegAim(pose, TopPlacement, 'R', new Vector3(px + 0.18f, KneeOnMat, pz - 0.26f), new Vector3(px - 0.16f, 0.05f, pz - 0.28f), 0.6f);
+            LegPose sprawled = LegAim(pose, TopPlacement, 'L', new Vector3(px - 0.30f, 0.10f, pz + 0.17f), new Vector3(px - 0.62f, 0.05f, pz + 0.20f), -0.5f);
+            pose.ArmL = crossFace; pose.ArmR = hipBlock;
+            pose.LegL = sprawled; pose.LegR = tucked;
+            float sunk = 0.04f - LowestJointY(pose, TopPlacement);
+            if (sunk > 0f) pose.PelvisY += sunk;
+            return pose;
         }
 
         static ArmPose IkDefenderArm(LimbSnapshot hand, ArmPose canned, BodyFrames opp, BodyFrames own, char side)
@@ -1214,7 +1225,7 @@ namespace BJJSimulator.Platform
         // reach an upright opponent's collar: a held grip folds the opponent down
         // first, and whatever is still out of reach is closed by crunching up.
         public const float ClosedGuardCloseness = 0.15f;
-        const float ArmReach = (UpperArm + ForeArm) * 0.97f;
+        const float ArmReachMax = (UpperArm + ForeArm) * 0.97f;
 
         static void ReachShortfall(BottomPoseInputs bottomIn, ScenePoses poses, out float reach, out float pull)
         {
@@ -1227,7 +1238,7 @@ namespace BJJSimulator.Platform
                 Vector3 shoulder = i == 0 ? bF.ShoulderL : bF.ShoulderR;
                 if (!IkEngaged(hand.State) || hand.Target == GripZone.None) continue;
                 if (!GripZoneAnchor(hand.Target, tF, out Vector3 anchor)) continue;
-                float shortBy = Mathf.Max(0f, (anchor - shoulder).magnitude - ArmReach);
+                float shortBy = Mathf.Max(0f, (anchor - shoulder).magnitude - ArmReachMax);
                 reach = Mathf.Max(reach, shortBy);
                 if (hand.State == HandState.Gripped) pull = Mathf.Max(pull, shortBy);
             }
@@ -1376,193 +1387,437 @@ namespace BJJSimulator.Platform
         // bodies need to land in the recognisable end position of that move.
         // tMs is time since confirmation (drives squeeze pulses + heavy breath).
 
-        public static FinishPoses ComputeFinishPoses(FinishKind kind, float tMs)
+        // ---- World-space limb authoring -------------------------------------
+        // Finish positions are defined by where the limbs *are* (a knee on the
+        // mat, a shin behind the neck, a hand on the collar), so they are written
+        // as world targets and solved against the already-placed pelvis / torso.
+        // Ported from pose.ts (legAim / legReach / armReach / kneelUnder).
+
+        static Vector3 HipWorld(BodyFrames fr, float sx) =>
+            fr.PelvisPos + fr.PelvisRot.MulV(new Vector3(sx * HipX, HipY, 0f));
+
+        static LegPose LegFromWorld(BodyFrames fr, float sx, Vector3 kneeW, Vector3 footW, Vector3 hip, float ankle)
+        {
+            Matrix3 inv = fr.PelvisRot.Transpose();
+            // Left leg is the mirror image: flip x into the right-leg convention.
+            Vector3 d1 = inv.MulV(kneeW - hip); d1.x *= sx;
+            Vector3 d2 = inv.MulV(footW - kneeW); d2.x *= sx;
+            return WithAnkle(SolveLeg(d1, d2), ankle);
+        }
+
+        // Aim: the thigh points at `knee`, then the shin points on toward `ankle`.
+        public static LegPose LegAim(BodyPose pose, RigPlacement place, char side, Vector3 knee, Vector3 ankle, float flex = 0f)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, place);
+            float sx = side == 'L' ? -1f : 1f;
+            Vector3 hip = HipWorld(fr, sx);
+            Vector3 kneeW = hip + V3Norm(knee - hip) * Thigh;
+            Vector3 footW = kneeW + V3Norm(ankle - kneeW) * Shin;
+            return LegFromWorld(fr, sx, kneeW, footW, hip, flex);
+        }
+
+        // Reach: two-bone IK that plants the ankle on `ankle` (clamped to the
+        // leg's length), the knee bending toward `kneeHint`.
+        public static LegPose LegReach(BodyPose pose, RigPlacement place, char side, Vector3 ankle, Vector3 kneeHint, float flex = 0f)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, place);
+            float sx = side == 'L' ? -1f : 1f;
+            Vector3 hip = HipWorld(fr, sx);
+            float l1 = Thigh, l2 = Shin;
+            Vector3 d = ankle - hip;
+            float dl = d.magnitude;
+            float cl = Mathf.Max(Mathf.Abs(l1 - l2) + 0.02f, Mathf.Min((l1 + l2) * 0.995f, dl));
+            Vector3 dir = dl < 1e-6f ? new Vector3(0f, -1f, 0f) : d / dl;
+            float along = (l1 * l1 - l2 * l2 + cl * cl) / (2f * cl);
+            float outv = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - along * along));
+            Vector3 hv = kneeHint - hip;
+            Vector3 perpRaw = hv - dir * Vector3.Dot(hv, dir);
+            Vector3 perp = perpRaw.magnitude < 1e-6f ? new Vector3(0f, 1f, 0f) : perpRaw / perpRaw.magnitude;
+            Vector3 kneeW = hip + dir * along + perp * outv;
+            Vector3 footW = hip + dir * cl;
+            return LegFromWorld(fr, sx, kneeW, footW, hip, flex);
+        }
+
+        public static ArmPose ArmReach(BodyPose pose, RigPlacement place, char side, Vector3 target, float tremor = 0f, float grip = 0.25f)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, place);
+            return SolveArmIK(target, side == 'L' ? fr.ShoulderL : fr.ShoulderR, fr.TorsoRot, side == 'L' ? -1f : 1f, tremor, grip);
+        }
+
+        // Kneeling legs for a pelvis that may be pitched or shifted: knees on the
+        // mat `fwd` ahead of the hips, shins lying back along it.
+        static void KneelUnder(ref BodyPose pose, float fwd, float spread = 0.13f)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
+            LegPose l = default, r = default;
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1f : 1f;
+                Vector3 hip = HipWorld(fr, sx);
+                var knee = new Vector3(hip.x + sx * spread, KneeOnMat, hip.z + fwd);
+                var ankle = new Vector3(knee.x - sx * 0.03f, 0.04f, knee.z - Shin);
+                LegPose leg = LegAim(pose, TopPlacement, i == 0 ? 'L' : 'R', knee, ankle, 0.6f);
+                if (i == 0) l = leg; else r = leg;
+            }
+            pose.LegL = l; pose.LegR = r;
+        }
+
+        // The top rig's PelvisZ is an offset from TopPlacement; tableaux think in
+        // world z (0 = the guard player's hips, + = toward their head).
+        static float TopZ(float worldZ) => worldZ - TopPlacement.Origin.z;
+
+        // Lowest joint centre of a posed body, ankles included.
+        public static float LowestJointY(BodyPose pose, RigPlacement place)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, place);
+            float low = Mathf.Min(Mathf.Min(Mathf.Min(fr.PelvisPos.y, fr.HeadPos.y), Mathf.Min(fr.ShoulderL.y, fr.ShoulderR.y)),
+                                  Mathf.Min(fr.KneeL.y, fr.KneeR.y));
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1f : 1f;
+                LegDirections(i == 0 ? pose.LegL : pose.LegR, out Vector3 thigh, out Vector3 shin);
+                Vector3 hip = HipWorld(fr, sx);
+                Vector3 knee = hip + fr.PelvisRot.MulV(new Vector3(thigh.x * sx, thigh.y, thigh.z)) * Thigh;
+                Vector3 ankle = knee + fr.PelvisRot.MulV(new Vector3(shin.x * sx, shin.y, shin.z)) * Shin;
+                low = Mathf.Min(low, ankle.y);
+            }
+            return low;
+        }
+
+        static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
+        static float Smooth(float u) { float c = Clamp01(u); return c * c * (3f - 2f * c); }
+
+        // ---- Mount ------------------------------------------------------------
+        // Where a hip bump ends: the opponent flat on their back, the attacker
+        // (guard-player rig) astride the belly on both knees.
+        public static ScenePoses ComputeMountPoses(float tMs)
+        {
+            float breathB = BreathOscillator(tMs, 0.5f);
+            float breathT = BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f);
+            var under = new BodyPose
+            {
+                PelvisY = 0.12f, PelvisZ = TopZ(-0.95f), PelvisPitch = -Mathf.PI / 2f + 0.03f,
+                TorsoPitch = 0.04f + breathT * 0.03f, TorsoTremor = 0.1f, HeadPitch = 0.25f, Breath = breathT,
+                ArmL = MkArm(0f, 0f, 0f, 0f), ArmR = MkArm(0f, 0f, 0f, 0f),
+                LegL = KneelLeg(0.44f), LegR = KneelLeg(0.44f),
+            };
+            var over = new BodyPose
+            {
+                PelvisY = 0.37f, PelvisZ = -1.08f, PelvisPitch = 0.22f,
+                TorsoPitch = 0.18f + breathB * 0.03f, HeadPitch = 0.35f, Breath = breathB,
+                ArmL = MkArm(0f, 0f, 0f, 0f), ArmR = MkArm(0f, 0f, 0f, 0f),
+                LegL = KneelLeg(0.44f), LegR = KneelLeg(0.44f),
+            };
+            for (int i = 0; i < 2; i++)
+            {
+                char side = i == 0 ? 'L' : 'R';
+                float sx = i == 0 ? -1f : 1f;
+                float ux = HipWorld(ComputeBodyFrames(under, TopPlacement), sx).x; ux = ux > 0f ? 1f : (ux < 0f ? -1f : 1f);
+                LegPose ul = LegReach(under, TopPlacement, side, V(ux * 0.20f, 0.05f, -0.42f), V(ux * 0.22f, 0.50f, -0.62f));
+                if (i == 0) under.LegL = ul; else under.LegR = ul;
+                float ox = HipWorld(ComputeBodyFrames(over, BottomPlacement), sx).x; ox = ox > 0f ? 1f : (ox < 0f ? -1f : 1f);
+                LegPose ol = LegAim(over, BottomPlacement, side, V(ox * 0.30f, KneeOnMat, -1.24f), V(ox * 0.26f, 0.05f, -0.88f), 0.6f);
+                if (i == 0) over.LegL = ol; else over.LegR = ol;
+            }
+            BodyFrames uf = ComputeBodyFrames(under, TopPlacement);
+            BodyFrames of = ComputeBodyFrames(over, BottomPlacement);
+            Vector3 collar = uf.TorsoPos + uf.TorsoRot.MulV(V(0f, 0.42f, 0.12f));
+            for (int i = 0; i < 2; i++)
+            {
+                char side = i == 0 ? 'L' : 'R';
+                Vector3 oSh = i == 0 ? of.ShoulderL : of.ShoulderR;
+                ArmPose oa = ArmReach(over, BottomPlacement, side, collar + V(SignOrZero(oSh.x) * 0.07f, 0.02f, 0f), 0.1f, 0.9f);
+                Vector3 uSh = i == 0 ? uf.ShoulderL : uf.ShoulderR;
+                ArmPose ua = ArmReach(under, TopPlacement, side, of.PelvisPos + V(SignOrZero(uSh.x) * 0.14f, -0.02f, -0.10f), 0.25f, 0.6f);
+                if (i == 0) { over.ArmL = oa; under.ArmL = ua; } else { over.ArmR = oa; under.ArmR = ua; }
+            }
+            return new ScenePoses { Bottom = over, Top = under };
+        }
+
+        // Math.sign semantics (0 stays 0), unlike Mathf.Sign.
+        static float SignOrZero(float v) => v > 0f ? 1f : (v < 0f ? -1f : 0f);
+
+        // ---- Finish tableaux --------------------------------------------------
+        // Ported from pose.ts computeFinishPoses (grounded, world-target version).
+        // `stage` says how far through a tableau's own movement to pose it, so a
+        // technique sequence can step *through* a finish.
+        public struct FinishStage
+        {
+            public float? Phase; // motion finishes: 0..1 (null → from tMs, ~450 ms)
+            public float? Lock;  // TRIANGLE: 0 leg over the shoulder … 1 locked
+            public float? Tight; // TRIANGLE: 0..1 finishing squeeze
+            public float? Turn;  // OMOPLATA: 0 on the back … 0.6 spun … 1 sat up
+        }
+
+        public static FinishPoses ComputeFinishPoses(FinishKind kind, float tMs) =>
+            ComputeFinishPoses(kind, tMs, new FinishStage());
+
+        public static FinishPoses ComputeFinishPoses(FinishKind kind, float tMs, FinishStage stage)
         {
             float breathB = Mathf.Sin((tMs / 1000f) * TWO_PI * 0.9f);
             float breathT = Mathf.Sin((tMs / 1000f) * TWO_PI * 0.9f + Mathf.PI * 0.6f);
             float squeeze = 0.5f + 0.5f * Mathf.Sin((tMs / 1000f) * TWO_PI * 1.2f);
+            float phase = Smooth(stage.Phase ?? tMs / 450f);
 
-            BodyPose bottom = new BodyPose
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            var bottom = new BodyPose
             {
-                PelvisX = 0, PelvisY = 0.28f, PelvisZ = 0,
-                PelvisPitch = -Mathf.PI / 2f + 0.15f, PelvisYaw = 0, PelvisRoll = 0,
-                TorsoPitch = 0.35f + breathB * 0.04f, TorsoYaw = 0, TorsoRoll = 0, TorsoTremor = 0,
-                HeadPitch = 0.55f, HeadYaw = 0,
-                Breath = breathB,
-                ArmL = MkArm(AttackRest.Pitch, AttackRest.Roll, AttackRest.Yaw, AttackRest.Elbow),
-                ArmR = MkArm(AttackRest.Pitch, AttackRest.Roll, AttackRest.Yaw, AttackRest.Elbow),
-                LegL = SolveLeg(LegDirLockedThigh, LegDirLockedShin),
-                LegR = SolveLeg(LegDirLockedThigh, LegDirLockedShin),
+                PelvisY = 0.18f, PelvisPitch = -Mathf.PI / 2f + SupineUnlockedPitch,
+                TorsoPitch = 0.10f + breathB * 0.04f, HeadPitch = 0.55f, Breath = breathB,
+                ArmL = MkArm(AttackRestFlat.Pitch, AttackRestFlat.Roll, AttackRestFlat.Yaw, AttackRestFlat.Elbow),
+                ArmR = MkArm(AttackRestFlat.Pitch, AttackRestFlat.Roll, AttackRestFlat.Yaw, AttackRestFlat.Elbow),
+                LegL = SolveLeg(LegDirUnlockedThigh, LegDirUnlockedShin),
+                LegR = SolveLeg(LegDirUnlockedThigh, LegDirUnlockedShin),
             };
-            BodyPose top = new BodyPose
+            var top = new BodyPose
             {
-                PelvisX = 0, PelvisY = 0.50f, PelvisZ = 0,
-                PelvisPitch = 0, PelvisYaw = 0, PelvisRoll = 0,
-                TorsoPitch = 0.10f + breathT * 0.03f, TorsoYaw = 0, TorsoRoll = 0, TorsoTremor = 0,
-                HeadPitch = 0.45f, HeadYaw = 0,
-                Breath = breathT,
+                PelvisY = 0.44f, PelvisZ = ClosedGuardCloseness,
+                TorsoPitch = 0.26f + breathT * 0.03f, HeadPitch = 0.45f, Breath = breathT,
                 ArmL = MkArm(DefenseRest.Pitch, DefenseRest.Roll, DefenseRest.Yaw, DefenseRest.Elbow),
                 ArmR = MkArm(DefenseRest.Pitch, DefenseRest.Roll, DefenseRest.Yaw, DefenseRest.Elbow),
-                LegL = new LegPose { HipPitch = -0.55f, HipYaw = 0, HipRoll = 0.30f, KneeBend = 2.0f },
-                LegR = new LegPose { HipPitch = -0.55f, HipYaw = 0, HipRoll = 0.30f, KneeBend = 2.0f },
+                LegL = KneelLeg(0.44f), LegR = KneelLeg(0.44f),
             };
 
             switch (kind)
             {
                 case FinishKind.Triangle:
-                    // Reviewed in the Pose Lab 2026-12-27 (see pose.ts TRIANGLE).
-                    bottom.PelvisY = 0.42f + squeeze * 0.015f;
-                    bottom.PelvisPitch = -Mathf.PI / 2f + 0.15f - 0.186f;
-                    bottom.PelvisYaw = 0.041f;
-                    bottom.PelvisRoll = 0.407f;
-                    bottom.TorsoPitch = 0.673f;
-                    bottom.LegR = NudgeLeg(SolveLeg(new Vector3(0.18f, -0.50f, 0.85f), new Vector3(-0.90f, -0.25f, -0.35f)),
-                        hipPitch: -0.656f, hipRoll: -0.972f, kneeBend: -1.562f);
-                    bottom.LegL = NudgeLeg(SolveLeg(new Vector3(0.35f, -0.55f, 0.76f), new Vector3(-0.70f, -0.50f, -0.50f)),
-                        hipPitch: -1.581f, hipYaw: -0.832f, hipRoll: 0.442f, kneeBend: -0.079f, ankle: 0.361f);
-                    bottom.ArmL = MkArm(-0.70f, 0.10f, -0.15f, 1.05f + squeeze * 0.08f, 0.5f, 0.9f);
-                    bottom.ArmR = MkArm(-0.70f, 0.10f, -0.15f, 1.05f + squeeze * 0.08f, 0.5f, 0.9f);
-                    top.PelvisY = 0.42f; top.PelvisZ = 0.18f;
-                    top.TorsoPitch = 0.85f; top.HeadPitch = 0.95f; top.TorsoTremor = 0.45f;
-                    // Left arm posts; the right arm is trapped straight across.
-                    top.ArmL = MkArm(-0.685f, 0.55f, 0.1f, 0.25f, 0.4f);
-                    top.ArmR = MkArm(-2.36f, 0.119f, -0.139f, 0.0f, 0.4f);
+                {
+                    float lk = Clamp01(stage.Lock ?? 1f);
+                    float tight = Clamp01(stage.Tight ?? 0f);
+                    bottom.PelvisY = Lerp(0.27f, 0.34f, lk) + tight * 0.04f + squeeze * 0.012f * lk;
+                    bottom.PelvisPitch = -Mathf.PI / 2f - Lerp(0.28f, 0.45f, lk) - tight * 0.06f;
+                    bottom.PelvisYaw = 0.04f;
+                    bottom.PelvisRoll = Lerp(0.12f, 0.30f, lk);
+                    bottom.TorsoPitch = 0.15f + tight * 0.10f;
+                    top.PelvisY = Lerp(0.42f, 0.40f, lk);
+                    top.PelvisZ = TopZ(Lerp(-0.60f, -0.68f, lk));
+                    top.PelvisPitch = Lerp(0.45f, 0.65f, lk);
+                    top.TorsoPitch = Lerp(0.52f, 0.68f, lk) + tight * 0.10f;
+                    top.HeadPitch = 0.30f;
+                    top.TorsoTremor = 0.2f + lk * 0.25f + tight * 0.2f;
+                    KneelUnder(ref top, 0.20f);
+                    BodyFrames tf = ComputeBodyFrames(top, T);
+                    Vector3 nape = (tf.ShoulderL + tf.ShoulderR) * 0.5f + tf.TorsoRot.MulV(V(0f, 0.06f, -0.09f));
+                    Vector3 chokeKnee = nape + V(-0.14f, 0.05f, -0.07f);
+                    Vector3 chokeAnkle = nape + V(0.25f, 0.03f, -0.07f);
+                    bottom.LegR = LegReach(bottom, B, 'R', chokeAnkle, chokeKnee, 0.4f);
+                    Vector3 lockKnee = chokeAnkle + V(0.05f, 0.07f, 0.02f);
+                    Vector3 openKnee = V(0.42f, 0.50f, -0.20f);
+                    Vector3 openFoot = tf.PelvisPos + V(0.14f, 0.02f, 0.14f);
+                    Vector3 kneeL = V3Lerp(openKnee, lockKnee, lk);
+                    bottom.LegL = LegAim(bottom, B, 'L', kneeL, V3Lerp(openFoot, lockKnee + V(0f, -0.30f, -0.20f), lk), Lerp(-0.3f, 0.6f, lk));
+                    Vector3 crown = tf.HeadPos + V(0f, 0.07f, -0.02f);
+                    bottom.ArmR = ArmReach(bottom, B, 'R', crown + V(-0.05f, 0f, 0f), 0.3f + lk * 0.2f, 0.9f);
+                    top.ArmL = ArmReach(top, T, 'L', V(-0.42f, 0.03f, -0.25f), 0.4f, 0.1f);
+                    top.ArmR = ArmReach(top, T, 'R', V(-0.18f, 0.30f, 0.30f), 0.4f, 0.3f);
+                    Vector3 trapped = ComputeBodyFrames(top, T).HandR;
+                    bottom.ArmL = ArmReach(bottom, B, 'L', V3Lerp(trapped, crown + V(0.05f, 0f, 0f), lk), 0.3f + lk * 0.2f, 0.9f);
                     break;
+                }
                 case FinishKind.Omoplata:
-                    bottom.PelvisYaw = 0.80f; bottom.PelvisY = 0.30f; bottom.TorsoPitch = 0.60f;
-                    bottom.LegL = SolveLeg(new Vector3(-0.35f, -0.55f, 0.75f), new Vector3(-0.60f, -0.70f, -0.30f));
-                    bottom.LegR = SolveLeg(new Vector3(0.70f, -0.50f, 0.40f), new Vector3(-0.20f, -0.90f, -0.20f));
-                    bottom.ArmL = MkArm(-0.50f, 0.15f, -0.10f, 0.70f, 0.3f);
-                    bottom.ArmR = MkArm(-0.55f, 0.20f, -0.10f, 0.65f, 0.3f);
-                    top.PelvisY = 0.34f; top.PelvisZ = 0.25f;
-                    top.TorsoPitch = 1.15f; top.HeadPitch = 1.0f; top.TorsoTremor = 0.35f;
-                    top.ArmL = MkArm(0.70f, 0.10f, -0.50f, 0.90f, 0.5f);
-                    top.ArmR = MkArm(-0.50f, 0.50f, 0.10f, 0.30f, 0.2f);
+                {
+                    float turn = Clamp01(stage.Turn ?? 1f);
+                    float spin = Smooth(turn / 0.6f);
+                    float sit = Smooth((turn - 0.5f) / 0.5f);
+                    top.PelvisY = Lerp(0.40f, 0.13f, turn);
+                    top.PelvisZ = TopZ(Lerp(-0.34f, -0.30f, turn));
+                    top.PelvisPitch = Lerp(0.40f, Mathf.PI / 2f - 0.05f, turn);
+                    top.TorsoPitch = Lerp(0.75f, 0.05f, turn);
+                    top.HeadPitch = Lerp(0.4f, -0.30f, turn);
+                    top.HeadYaw = 0.6f * turn;
+                    top.TorsoTremor = 0.35f;
+                    KneelUnder(ref top, Lerp(0.20f, -0.37f, turn), Lerp(0.13f, 0.05f, turn));
+                    // The turn is a spin about the vertical while lying down — pelvis
+                    // *roll* for a supine body; sitting up carries the pitch past upright.
+                    bottom.PelvisX = Lerp(0f, 0.44f, spin);
+                    bottom.PelvisY = Lerp(0.20f, 0.14f, turn);
+                    bottom.PelvisZ = Lerp(0f, -0.05f, spin);
+                    bottom.PelvisPitch = Lerp(Lerp(-Mathf.PI / 2f - 0.20f, -Mathf.PI / 2f + 0.05f, spin), -Mathf.PI - 0.55f, sit);
+                    bottom.PelvisYaw = 0f;
+                    bottom.PelvisRoll = Mathf.PI * spin;
+                    bottom.TorsoPitch = Lerp(0.10f, 0.30f, sit);
+                    bottom.HeadPitch = Lerp(0.5f, 0.15f, sit);
+                    BodyFrames tf = ComputeBodyFrames(top, T);
+                    Vector3 overKnee = tf.ShoulderR + V(-0.04f, 0.21f, 0.06f);
+                    bottom.LegL = LegAim(bottom, B, 'L', overKnee, overKnee + V(-0.30f, -0.06f, 0.08f), 0.3f);
+                    bottom.LegR = LegReach(bottom, B, 'R',
+                        V3Lerp(tf.PelvisPos + V(-0.14f, 0.02f, 0.14f), V(0.64f, 0.05f, 0.50f), turn),
+                        V3Lerp(V(-0.40f, 0.55f, -0.15f), V(0.70f, 0.45f, 0.25f), turn));
+                    top.ArmR = ArmReach(top, T, 'R', V3Lerp(V(0.12f, 0.42f, 0.02f), V(0.40f, 0.30f, 0.08f), turn), 0.5f, 0.3f);
+                    top.ArmL = ArmReach(top, T, 'L', V3Lerp(V(-0.34f, 0.03f, 0.10f), V(-0.30f, 0.04f, 0.55f), turn), 0.2f, 0f);
+                    Vector3 sleeve = ComputeBodyFrames(top, T).HandR;
+                    bottom.ArmL = ArmReach(bottom, B, 'L', V3Lerp(sleeve, V(-0.12f, 0.27f, 0f), sit), 0.3f, 0.9f);
+                    bottom.ArmR = ArmReach(bottom, B, 'R', V3Lerp(tf.PelvisPos + V(0f, 0.05f, 0.14f), V(0.74f, 0.03f, -0.02f), sit), 0f, sit > 0.5f ? 0f : 0.8f);
+                    float sunk = 0.04f - LowestJointY(top, T);
+                    if (sunk > 0f) top.PelvisY += sunk;
                     break;
-                case FinishKind.ScissorSweep:
-                    bottom.PelvisY = 0.38f; bottom.PelvisZ = -0.12f; bottom.TorsoPitch = 0.85f; bottom.HeadPitch = 0.75f;
-                    bottom.LegR = SolveLeg(new Vector3(0.40f, -0.70f, 0.35f), new Vector3(-0.50f, -0.80f, -0.10f));
-                    bottom.LegL = SolveLeg(new Vector3(0.10f, -0.95f, 0.15f), new Vector3(0.10f, -0.90f, -0.30f));
-                    bottom.ArmL = MkArm(-0.70f, 0.10f, -0.10f, 0.90f, 0.3f, 0.9f);
-                    bottom.ArmR = MkArm(-0.70f, 0.10f, -0.10f, 0.90f, 0.3f, 0.9f);
-                    top.PelvisX = 0.50f; top.PelvisY = 0.28f; top.PelvisRoll = 1.30f;
-                    top.TorsoPitch = -0.15f; top.HeadPitch = -0.20f;
-                    top.ArmL = MkArm(-1.20f, 0.70f, 0.0f, 0.25f, 0.2f);
-                    top.ArmR = MkArm(-1.20f, 0.70f, 0.0f, 0.25f, 0.2f);
-                    top.LegL = new LegPose { HipPitch = -0.90f, HipYaw = 0, HipRoll = 0.35f, KneeBend = 1.0f };
-                    top.LegR = new LegPose { HipPitch = -0.40f, HipYaw = 0, HipRoll = 0.40f, KneeBend = 1.4f };
-                    break;
-                case FinishKind.FlowerSweep:
-                    bottom.PelvisY = 0.38f; bottom.PelvisZ = -0.12f; bottom.TorsoPitch = 0.85f; bottom.HeadPitch = 0.75f;
-                    bottom.LegL = SolveLeg(new Vector3(0.50f, -0.40f, 0.75f), new Vector3(-0.60f, -0.60f, -0.30f));
-                    bottom.LegR = SolveLeg(new Vector3(0.10f, -0.95f, 0.15f), new Vector3(0.10f, -0.90f, -0.30f));
-                    bottom.ArmL = MkArm(-0.70f, 0.10f, -0.10f, 0.90f, 0.3f, 0.9f);
-                    bottom.ArmR = MkArm(-0.70f, 0.10f, -0.10f, 0.90f, 0.3f, 0.9f);
-                    top.PelvisX = -0.50f; top.PelvisY = 0.28f; top.PelvisRoll = -1.30f;
-                    top.TorsoPitch = -0.15f; top.HeadPitch = -0.20f;
-                    top.ArmL = MkArm(-1.20f, 0.70f, 0.0f, 0.25f, 0.2f);
-                    top.ArmR = MkArm(-1.20f, 0.70f, 0.0f, 0.25f, 0.2f);
-                    top.LegL = new LegPose { HipPitch = -0.40f, HipYaw = 0, HipRoll = 0.40f, KneeBend = 1.4f };
-                    top.LegR = new LegPose { HipPitch = -0.90f, HipYaw = 0, HipRoll = 0.35f, KneeBend = 1.0f };
-                    break;
-                case FinishKind.HipBump:
-                    bottom.PelvisY = 0.42f; bottom.PelvisZ = -0.10f; bottom.TorsoPitch = 1.05f; bottom.HeadPitch = 0.20f;
-                    bottom.ArmR = MkArm(0.50f, 0.30f, 0.0f, 0.15f);
-                    bottom.ArmL = MkArm(-1.10f, 0.30f, -0.10f, 0.30f, 0.2f);
-                    bottom.LegL = SolveLeg(new Vector3(0.55f, -0.75f, 0.25f), new Vector3(-0.40f, -0.85f, -0.15f));
-                    bottom.LegR = SolveLeg(new Vector3(0.40f, -0.80f, 0.30f), new Vector3(-0.45f, -0.80f, -0.15f));
-                    top.PelvisY = 0.46f; top.PelvisZ = -0.18f; top.TorsoPitch = -0.45f; top.HeadPitch = -0.30f;
-                    top.ArmL = MkArm(-1.40f, 0.40f, 0.0f, 0.20f, 0.2f);
-                    top.ArmR = MkArm(-1.40f, 0.40f, 0.0f, 0.20f, 0.2f);
-                    top.LegL = new LegPose { HipPitch = -0.35f, HipYaw = 0, HipRoll = 0.35f, KneeBend = 1.6f };
-                    top.LegR = new LegPose { HipPitch = -0.35f, HipYaw = 0, HipRoll = 0.35f, KneeBend = 1.6f };
-                    break;
-                case FinishKind.CrossCollar:
-                    bottom.TorsoPitch = 0.60f;
-                    bottom.ArmL = MkArm(-0.80f, 0.05f, -0.55f, 0.85f + squeeze * 0.06f, 0.6f, 0.9f);
-                    bottom.ArmR = MkArm(-0.80f, 0.05f, -0.55f, 0.85f + squeeze * 0.06f, 0.6f, 0.9f);
-                    top.PelvisY = 0.44f; top.PelvisZ = 0.12f; top.TorsoPitch = 0.70f; top.HeadPitch = 1.0f; top.TorsoTremor = 0.4f;
-                    top.ArmL = MkArm(-0.35f, 0.30f, 0.0f, 0.30f, 0.3f);
-                    top.ArmR = MkArm(-0.35f, 0.30f, 0.0f, 0.30f, 0.3f);
-                    break;
-                case FinishKind.ScissorCounter:
-                    bottom.PelvisY = 0.22f; bottom.TorsoPitch = 0.10f; bottom.HeadPitch = 0.30f;
-                    bottom.ArmL = MkArm(ParriedArm.Pitch, ParriedArm.Roll, ParriedArm.Yaw, ParriedArm.Elbow);
-                    bottom.ArmR = MkArm(ParriedArm.Pitch, ParriedArm.Roll, ParriedArm.Yaw, ParriedArm.Elbow);
-                    bottom.LegL = SolveLeg(new Vector3(0.65f, -0.70f, 0.15f), new Vector3(-0.30f, -0.90f, -0.10f));
-                    bottom.LegR = SolveLeg(new Vector3(0.65f, -0.70f, 0.15f), new Vector3(-0.30f, -0.90f, -0.10f));
-                    top.PelvisY = 0.52f; top.TorsoPitch = -0.10f; top.HeadPitch = 0.35f;
-                    top.ArmL = MkArm(-0.55f, 0.20f, 0.0f, 0.20f);
-                    top.ArmR = MkArm(-0.55f, 0.20f, 0.0f, 0.20f);
-                    break;
-                case FinishKind.TriangleEarlyStack:
-                    bottom.PelvisY = 0.36f; bottom.TorsoPitch = 0.15f; bottom.HeadPitch = 0.70f;
-                    bottom.LegL = SolveLeg(new Vector3(0.25f, -0.35f, 0.90f), new Vector3(-0.75f, -0.35f, -0.40f));
-                    bottom.LegR = SolveLeg(new Vector3(0.25f, -0.35f, 0.90f), new Vector3(-0.75f, -0.35f, -0.40f));
-                    bottom.ArmL = MkArm(-0.60f, 0.25f, 0.0f, 0.60f, 0.3f);
-                    bottom.ArmR = MkArm(-0.60f, 0.25f, 0.0f, 0.60f, 0.3f);
-                    top.PelvisY = 0.55f; top.PelvisZ = 0.32f; top.TorsoPitch = 0.75f; top.HeadPitch = 0.7f; top.TorsoTremor = 0.3f;
-                    top.ArmL = MkArm(-0.90f, 0.25f, 0.0f, 0.10f, 0.2f);
-                    top.ArmR = MkArm(-0.90f, 0.25f, 0.0f, 0.10f, 0.2f);
-                    top.LegL = new LegPose { HipPitch = -0.30f, HipYaw = 0, HipRoll = 0.30f, KneeBend = 1.2f };
-                    top.LegR = new LegPose { HipPitch = -0.30f, HipYaw = 0, HipRoll = 0.30f, KneeBend = 1.2f };
-                    break;
-                case FinishKind.Scramble:
-                    bottom.PelvisY = 0.24f; bottom.PelvisPitch = -0.85f; bottom.TorsoPitch = 0.70f; bottom.HeadPitch = 0.10f;
-                    bottom.LegL = SolveLeg(new Vector3(0.50f, -0.65f, 0.40f), new Vector3(-0.15f, -0.55f, -0.80f));
-                    bottom.LegR = SolveLeg(new Vector3(0.50f, -0.65f, 0.40f), new Vector3(-0.15f, -0.55f, -0.80f));
-                    bottom.ArmL = MkArm(-0.90f, 0.20f, 0, 0.90f);
-                    bottom.ArmR = MkArm(-0.90f, 0.20f, 0, 0.90f);
-                    top.PelvisZ = -0.28f; top.PelvisY = 0.55f; top.TorsoPitch = 0.05f; top.HeadPitch = 0.30f;
-                    top.ArmL = MkArm(-0.95f, 0.20f, 0, 0.50f);
-                    top.ArmR = MkArm(-0.95f, 0.20f, 0, 0.50f);
-                    top.LegR = new LegPose { HipPitch = -1.30f, HipYaw = 0, HipRoll = 0.25f, KneeBend = 1.45f };
-                    break;
-                case FinishKind.Pass:
-                    bottom.PelvisY = 0.20f; bottom.TorsoPitch = 0.15f; bottom.HeadPitch = 0.35f;
-                    bottom.LegR = SolveLeg(new Vector3(-0.55f, -0.70f, 0.20f), new Vector3(-0.30f, -0.85f, -0.20f));
-                    bottom.LegL = SolveLeg(new Vector3(0.60f, -0.75f, 0.15f), new Vector3(0.30f, -0.90f, -0.15f));
-                    bottom.ArmL = MkArm(-0.75f, 0.15f, -0.20f, 0.70f, 0.2f, 0.9f);
-                    bottom.ArmR = MkArm(-0.60f, 0.20f, -0.35f, 0.55f, 0.2f, 0.9f);
-                    top.PelvisX = 0.50f; top.PelvisY = 0.38f; top.PelvisZ = 0.30f; top.PelvisYaw = -0.50f;
-                    top.TorsoPitch = 0.55f; top.HeadPitch = 0.55f;
-                    top.ArmL = MkArm(-0.75f, 0.20f, -0.10f, 0.60f, 0.2f);
-                    top.ArmR = MkArm(-0.75f, 0.20f, -0.10f, 0.60f, 0.2f);
-                    top.LegL = new LegPose { HipPitch = -0.15f, HipYaw = 0, HipRoll = 0.30f, KneeBend = 0.5f };
-                    top.LegR = new LegPose { HipPitch = -0.15f, HipYaw = 0, HipRoll = 0.35f, KneeBend = 0.6f };
-                    break;
-            }
-
-            // Execution phase: the first ~450 ms ramps motion finishes from a
-            // mid-action keyframe into the settled hold (smoothstep). Submissions
-            // stay as isometric holds.
-            float phaseT = Clamp01(tMs / 450f);
-            float phase = phaseT * phaseT * (3f - 2f * phaseT);
-            switch (kind)
-            {
+                }
                 case FinishKind.ScissorSweep:
                 case FinishKind.FlowerSweep:
                 {
-                    float sign = kind == FinishKind.ScissorSweep ? 1f : -1f;
-                    top.PelvisRoll = Ramp(sign * 0.35f, top.PelvisRoll, phase);
-                    top.PelvisX = Ramp(sign * 0.15f, top.PelvisX, phase);
-                    top.PelvisY = Ramp(0.45f, top.PelvisY, phase);
-                    bottom.TorsoPitch = Ramp(0.35f, bottom.TorsoPitch, phase);
+                    float sg = kind == FinishKind.ScissorSweep ? 1f : -1f;
+                    top.PelvisX = Ramp(sg * 0.15f, sg * 0.42f, phase);
+                    top.PelvisY = Ramp(0.42f, 0.17f, phase);
+                    top.PelvisZ = TopZ(-0.28f);
+                    top.PelvisRoll = Ramp(-sg * 0.35f, -sg * 1.38f, phase);
+                    top.TorsoPitch = Ramp(0.55f, 0f, phase);
+                    top.HeadPitch = 0.15f;
+                    char lower = sg > 0f ? 'R' : 'L', upper = sg > 0f ? 'L' : 'R';
+                    LegPose lowLeg = LegAim(top, T, lower, V(sg * 0.30f, 0.07f, -0.02f), V(sg * 0.05f, 0.05f, -0.20f));
+                    if (lower == 'L') top.LegL = lowLeg; else top.LegR = lowLeg;
+                    LegPose upLeg = LegAim(top, T, upper, V(sg * 0.22f, 0.30f, 0.04f), V(sg * -0.02f, 0.22f, -0.20f));
+                    if (upper == 'L') top.LegL = upLeg; else top.LegR = upLeg;
+                    ArmPose lowArm = ArmReach(top, T, lower, V(sg * 0.95f, 0.04f, -0.05f), 0.2f, 0f);
+                    if (lower == 'L') top.ArmL = lowArm; else top.ArmR = lowArm;
+                    ArmPose upArm = ArmReach(top, T, upper, V(sg * 0.55f, 0.05f, 0.25f), 0.2f, 0f);
+                    if (upper == 'L') top.ArmL = upArm; else top.ArmR = upArm;
+                    bottom.PelvisX = sg * 0.05f;
+                    bottom.PelvisY = 0.15f;
+                    bottom.PelvisZ = -0.05f;
+                    bottom.PelvisPitch = -Mathf.PI / 2f + Ramp(0.30f, 1.00f, phase);
+                    bottom.PelvisYaw = -sg * 0.55f;
+                    bottom.TorsoPitch = 0.25f;
+                    bottom.HeadPitch = 0.35f;
+                    char near = sg > 0f ? 'L' : 'R', far = sg > 0f ? 'R' : 'L';
+                    LegPose nearLeg = LegAim(bottom, B, near, V(sg * 0.36f, 0.20f, -0.22f), V(sg * 0.20f, 0.08f, 0.05f));
+                    if (near == 'L') bottom.LegL = nearLeg; else bottom.LegR = nearLeg;
+                    LegPose farLeg = LegReach(bottom, B, far, V(-sg * 0.28f, 0.05f, -0.42f), V(-sg * 0.35f, 0.45f, -0.25f));
+                    if (far == 'L') bottom.LegL = farLeg; else bottom.LegR = farLeg;
+                    BodyFrames tf = ComputeBodyFrames(top, T);
+                    Vector3 chest = tf.TorsoPos + tf.TorsoRot.MulV(V(0f, 0.28f, 0.12f));
+                    bottom.ArmL = ArmReach(bottom, B, 'L', chest + V(0.06f, 0.03f, 0f), 0.3f, 0.9f);
+                    bottom.ArmR = ArmReach(bottom, B, 'R', chest + V(-0.06f, 0.03f, 0f), 0.3f, 0.9f);
                     break;
                 }
                 case FinishKind.HipBump:
-                    bottom.TorsoPitch = Ramp(0.30f, bottom.TorsoPitch, phase);
-                    top.TorsoPitch = Ramp(0.15f, top.TorsoPitch, phase);
-                    top.PelvisZ = Ramp(0f, top.PelvisZ, phase);
+                {
+                    top.PelvisY = 0.24f;
+                    top.PelvisZ = Ramp(ClosedGuardCloseness, TopZ(-0.60f), phase);
+                    top.PelvisPitch = Ramp(0f, -0.50f, phase);
+                    top.TorsoPitch = Ramp(0.15f, -0.38f, phase);
+                    top.HeadPitch = 0.25f;
+                    KneelUnder(ref top, 0.22f);
+                    top.ArmL = ArmReach(top, T, 'L', V(-0.32f, 0.03f, -1.02f), 0.2f, 0f);
+                    top.ArmR = MkArm(-1.20f, 0.45f, 0f, 0.55f, 0.2f);
+                    bottom.PelvisX = 0.03f;
+                    bottom.PelvisY = Ramp(0.18f, 0.24f, phase);
+                    bottom.PelvisZ = -0.12f;
+                    bottom.PelvisPitch = -Mathf.PI / 2f + Ramp(0.45f, 0.90f, phase);
+                    bottom.PelvisRoll = HipBumpTilt;
+                    bottom.TorsoPitch = 0.10f;
+                    bottom.TorsoYaw = 0.35f;
+                    bottom.HeadPitch = 0.20f;
+                    bottom.LegL = LegReach(bottom, B, 'L', V(0.30f, 0.05f, -0.50f), V(0.36f, 0.50f, -0.38f));
+                    bottom.LegR = LegReach(bottom, B, 'R', V(-0.30f, 0.05f, -0.50f), V(-0.36f, 0.50f, -0.38f));
+                    BodyFrames tf = ComputeBodyFrames(top, T);
+                    bottom.ArmR = ArmReach(bottom, B, 'R', V(-0.46f, 0.03f, 0.30f), 0f, 0f);
+                    bottom.ArmL = ArmReach(bottom, B, 'L', tf.ShoulderR + V(0.02f, 0.06f, -0.10f), 0.2f, 0.7f);
                     break;
+                }
+                case FinishKind.CrossCollar:
+                {
+                    bottom.PelvisY = 0.32f;
+                    bottom.PelvisPitch = -Mathf.PI / 2f + SupineLockedPitch;
+                    bottom.TorsoPitch = 0.30f + breathB * 0.03f;
+                    bottom.LegL = WithAnkle(SolveLeg(LegDirLockedThigh, LegDirLockedShin), 0.55f);
+                    bottom.LegR = WithAnkle(SolveLeg(LegDirLockedThigh, LegDirLockedShin), 0.55f);
+                    top.PelvisY = 0.38f;
+                    top.PelvisZ = TopZ(-0.33f);
+                    top.PelvisPitch = 0.40f;
+                    top.TorsoPitch = 1.00f;
+                    top.HeadPitch = 0.50f;
+                    top.TorsoTremor = 0.4f;
+                    KneelUnder(ref top, 0.20f);
+                    top.ArmL = ArmReach(top, T, 'L', V(-0.38f, 0.03f, 0.32f), 0.3f, 0f);
+                    top.ArmR = ArmReach(top, T, 'R', V(0.38f, 0.03f, 0.32f), 0.3f, 0f);
+                    BodyFrames tf = ComputeBodyFrames(top, T);
+                    BodyFrames bf = ComputeBodyFrames(bottom, B);
+                    float k = 0.05f + squeeze * 0.06f;
+                    GripZoneAnchor(GripZone.CollarL, tf, out Vector3 cl);
+                    GripZoneAnchor(GripZone.CollarR, tf, out Vector3 cr);
+                    bottom.ArmL = ArmReach(bottom, B, 'L', cl + (bf.TorsoPos - cl) * k, 0.6f, 0.95f);
+                    bottom.ArmR = ArmReach(bottom, B, 'R', cr + (bf.TorsoPos - cr) * k, 0.6f, 0.95f);
+                    break;
+                }
+                case FinishKind.ScissorCounter:
+                {
+                    bottom.PelvisY = 0.16f;
+                    bottom.TorsoPitch = 0.04f;
+                    bottom.HeadPitch = 0.30f;
+                    bottom.ArmL = MkArm(ParriedArm.Pitch, ParriedArm.Roll, ParriedArm.Yaw, ParriedArm.Elbow);
+                    bottom.ArmR = MkArm(ParriedArm.Pitch, ParriedArm.Roll, ParriedArm.Yaw, ParriedArm.Elbow);
+                    bottom.LegL = LegReach(bottom, B, 'L', V(0.34f, 0.08f, -0.52f), V(0.42f, 0.40f, -0.22f));
+                    bottom.LegR = LegReach(bottom, B, 'R', V(-0.34f, 0.08f, -0.52f), V(-0.42f, 0.40f, -0.22f));
+                    top.PelvisY = 0.47f;
+                    top.PelvisZ = TopZ(-0.42f);
+                    top.TorsoPitch = 0.12f;
+                    top.HeadPitch = 0.35f;
+                    KneelUnder(ref top, 0.16f);
+                    BodyFrames bf = ComputeBodyFrames(bottom, B);
+                    top.ArmL = ArmReach(top, T, 'L', bf.KneeR, 0.1f, 0.8f);
+                    top.ArmR = ArmReach(top, T, 'R', bf.KneeL, 0.1f, 0.8f);
+                    break;
+                }
+                case FinishKind.TriangleEarlyStack:
+                {
+                    bottom.PelvisY = 0.46f;
+                    bottom.PelvisZ = 0.12f;
+                    bottom.PelvisPitch = -Mathf.PI / 2f - 0.85f;
+                    bottom.TorsoPitch = 0.35f;
+                    bottom.HeadPitch = 0.70f;
+                    bottom.LegL = LegAim(bottom, B, 'L', V(0.20f, 0.52f, 0.46f), V(0.12f, 0.80f, 0.26f), 0.3f);
+                    bottom.LegR = LegAim(bottom, B, 'R', V(-0.20f, 0.52f, 0.46f), V(-0.12f, 0.80f, 0.26f), 0.3f);
+                    bottom.ArmL = MkArm(-0.60f, 0.25f, 0f, 0.60f, 0.3f);
+                    bottom.ArmR = MkArm(-0.60f, 0.25f, 0f, 0.60f, 0.3f);
+                    top.PelvisY = 0.56f;
+                    top.PelvisZ = TopZ(-0.30f);
+                    top.PelvisPitch = 0.45f;
+                    top.TorsoPitch = 0.45f;
+                    top.HeadPitch = 0.4f;
+                    top.TorsoTremor = 0.3f;
+                    top.LegL = LegReach(top, T, 'L', V(-0.24f, 0.05f, -0.74f), V(-0.30f, 0.30f, -0.30f), -0.6f);
+                    top.LegR = LegReach(top, T, 'R', V(0.24f, 0.05f, -0.74f), V(0.30f, 0.30f, -0.30f), -0.6f);
+                    BodyFrames bf = ComputeBodyFrames(bottom, B);
+                    top.ArmL = ArmReach(top, T, 'L', bf.KneeR, 0.2f, 0.8f);
+                    top.ArmR = ArmReach(top, T, 'R', bf.KneeL, 0.2f, 0.8f);
+                    break;
+                }
+                case FinishKind.Scramble:
+                {
+                    bottom.PelvisY = 0.15f;
+                    bottom.PelvisPitch = -0.85f;
+                    bottom.TorsoPitch = 0.70f;
+                    bottom.HeadPitch = 0.10f;
+                    bottom.LegL = LegReach(bottom, B, 'L', V(0.26f, 0.05f, -0.52f), V(0.34f, 0.50f, -0.30f));
+                    bottom.LegR = LegReach(bottom, B, 'R', V(-0.26f, 0.05f, -0.52f), V(-0.34f, 0.50f, -0.30f));
+                    bottom.ArmL = MkArm(-0.90f, 0.20f, 0f, 0.90f);
+                    bottom.ArmR = MkArm(-0.90f, 0.20f, 0f, 0.90f);
+                    top.PelvisZ = -0.28f;
+                    top.PelvisY = 0.47f;
+                    top.TorsoPitch = 0.05f;
+                    top.HeadPitch = 0.30f;
+                    top.ArmL = MkArm(-0.95f, 0.20f, 0f, 0.50f);
+                    top.ArmR = MkArm(-0.95f, 0.20f, 0f, 0.50f);
+                    top.LegL = KneelLeg(0.47f);
+                    top.LegR = SteppedLeg(0.47f);
+                    break;
+                }
                 case FinishKind.Pass:
-                    top.PelvisX = Ramp(0.10f, top.PelvisX, phase);
-                    top.PelvisZ = Ramp(0.05f, top.PelvisZ, phase);
+                {
+                    // Settles straight into the side-control hold the game state
+                    // moves to next, the attacker's legs still thrown to the far side.
+                    bottom = ComputeSideControlBottomPose(tMs);
+                    top = ComputeSideControlTopPose(tMs, phase);
+                    bottom.LegL = LegAim(bottom, B, 'L', V(0.40f, 0.22f, -0.28f), V(0.55f, 0.06f, -0.58f));
+                    bottom.LegR = LegAim(bottom, B, 'R', V(0.18f, 0.30f, -0.30f), V(0.36f, 0.08f, -0.60f));
                     break;
+                }
             }
 
             return new FinishPoses { Bottom = bottom, Top = top };
         }
+
+        const float HipBumpTilt = -0.5f;
 
         static float Ramp(float from, float to, float phase) => from + (to - from) * phase;
     }
