@@ -15,4 +15,4 @@ cd "$dest"
 git config lfs.fetchexclude "*"
 git switch -c "lane/$name"
 (cd src/prototype/web && npm install --no-audit --no-fund)
-echo "用意できました: $dest （ブランチ lane/$name、幹は $trunk）"
+echo "用意できました: ${dest} （ブランチ lane/${name}、幹は ${trunk}）"
