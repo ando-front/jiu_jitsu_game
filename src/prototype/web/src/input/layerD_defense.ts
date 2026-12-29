@@ -76,5 +76,16 @@ export function resolveLayerDDefense(
     return { next, confirmedCounter: "TRIANGLE_EARLY_STACK" };
   }
 
+  // COLLAR_POSTURE: BTN_BASE held ≥ 300ms AND LS down (chin in, posture back).
+  if (
+    cand.has("COLLAR_POSTURE") &&
+    next.btnBaseHeldMs >= COLLAR_POSTURE_HOLD_MS &&
+    inp.frame.ls.y <= -LAYER_D_DEFENSE_THRESHOLDS.lsUp
+  ) {
+    return { next, confirmedCounter: "COLLAR_POSTURE" };
+  }
+
   return { next, confirmedCounter: null };
 }
+
+export const COLLAR_POSTURE_HOLD_MS = 300;

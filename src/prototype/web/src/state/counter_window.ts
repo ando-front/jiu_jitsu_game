@@ -8,6 +8,7 @@
 // Success effects (§D.2):
 //   SCISSOR_COUNTER → forces the attacker's window to CLOSING (DISRUPTED)
 //   TRIANGLE_EARLY_STACK → same + resets top.arm_extracted both sides to false
+//   COLLAR_POSTURE → same as SCISSOR_COUNTER (the cross-collar choke is stopped)
 
 import {
   TIME_SCALE,
@@ -15,7 +16,7 @@ import {
   type Technique,
 } from "./judgment_window.js";
 
-export type CounterTechnique = "SCISSOR_COUNTER" | "TRIANGLE_EARLY_STACK";
+export type CounterTechnique = "SCISSOR_COUNTER" | "TRIANGLE_EARLY_STACK" | "COLLAR_POSTURE";
 
 // §D.2 — counter table. The attacker's technique → the defender's
 // available counter. Not every technique has a counter in M1.
@@ -23,6 +24,7 @@ export const COUNTER_FOR: Readonly<Partial<Record<Technique, CounterTechnique>>>
   Object.freeze({
     SCISSOR_SWEEP: "SCISSOR_COUNTER",
     TRIANGLE: "TRIANGLE_EARLY_STACK",
+    CROSS_COLLAR: "COLLAR_POSTURE",
   });
 
 export type CounterWindowState = "CLOSED" | "OPENING" | "OPEN" | "CLOSING";

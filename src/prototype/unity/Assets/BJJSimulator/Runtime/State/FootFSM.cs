@@ -21,6 +21,8 @@ namespace BJJSimulator
     public static partial class FootFSMOps
     {
         public const float LockingPostureThreshold = 0.3f;
+        // §2.2 v1.3 — a foot that came off cannot start re-locking straight away.
+        public const long RehookDelayMs = 900;
     }
 
     // -------------------------------------------------------------------------
@@ -97,7 +99,7 @@ namespace BJJSimulator
                 }
                 case FootState.Unlocked:
                 {
-                    if (input.BumperEdge)
+                    if (input.BumperEdge && (prev.StateEnteredMs == BJJConst.SentinelTimeMs || input.NowMs - prev.StateEnteredMs >= RehookDelayMs))
                     {
                         events.Add(new FootTickEvent { Kind = FootEventKind.LockingStarted, Side = prev.Side });
                         return new FootFSM { Side = prev.Side, State = FootState.Locking, StateEnteredMs = input.NowMs };

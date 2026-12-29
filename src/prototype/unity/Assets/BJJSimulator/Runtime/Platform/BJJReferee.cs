@@ -12,7 +12,8 @@ namespace BJJSimulator.Platform
     public class BJJReferee : MonoBehaviour
     {
         const float GestureHoldS = 1.6f;
-        const float StandOff = 2.0f;   // metres behind the fighters, away from the camera
+        const float SideStep = 1.3f;   // metres to the camera's right of the fighters
+        const float StandOff = 3.2f;   // metres behind the fighters, away from the camera
 
         BJJGameManager _mgr;
         Transform _body;
@@ -129,7 +130,9 @@ namespace BJJSimulator.Platform
             Vector3 away = centre - cam.transform.position; away.y = 0f;
             if (away.sqrMagnitude < 1e-4f) away = Vector3.forward;
             away.Normalize();
-            _body.position = centre + away * StandOff;
+            // Off to the side as well: straight behind, the standing fighters hide him.
+            Vector3 side = Vector3.Cross(Vector3.up, away);
+            _body.position = centre + away * StandOff + side * SideStep;
             _body.rotation = Quaternion.LookRotation(-away, Vector3.up);
             // Referees wear black. The clone inherits the fighter's per-renderer
             // tint (a property block), which would override the material colour.

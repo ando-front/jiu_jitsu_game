@@ -263,8 +263,12 @@ namespace BJJSimulator.EditorTools
                 var player = Application.isPlaying && rig != null ? rig.GetComponent<BJJSequencePlayer>() : null;
                 if (player != null) player.Speed = speed;
             }
-            float t = EditorGUILayout.Slider("時間 (ms)", _timeMs, 0f, seq.DurationMs);
-            if (!Mathf.Approximately(t, _timeMs)) Select(_index, t, false);
+            // Only a drag by the user seeks. Comparing values would also fire when the
+            // game's player sits in its end hold (past the slider's range), and the
+            // window would then freeze the game on the last frame of a sequence.
+            EditorGUI.BeginChangeCheck();
+            float t = EditorGUILayout.Slider("時間 (ms)", Mathf.Min(_timeMs, seq.DurationMs), 0f, seq.DurationMs);
+            if (EditorGUI.EndChangeCheck()) Select(_index, t, false);
 
             EditorGUILayout.Space();
             int current = BJJSequences.Sample(seq, _timeMs, 0f).StepIndex;

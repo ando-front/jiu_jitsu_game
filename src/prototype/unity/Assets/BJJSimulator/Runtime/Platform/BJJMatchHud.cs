@@ -59,8 +59,11 @@ namespace BJJSimulator.Platform
             float x = (Screen.width - w) * 0.5f, y = 8f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
 
-            DrawSide(new Rect(x + 8f, y, 190f, h), "白" + _mgr.PositionLabel(MatchSide.White), m.White, White, m.StallWhiteMs);
-            DrawSide(new Rect(x + w - 198f, y, 190f, h), "青" + _mgr.PositionLabel(MatchSide.Blue), m.Blue, Blue, m.StallBlueMs);
+            // Each tally sits on the side of the screen its fighter is on.
+            UpdateWhiteOnLeft();
+            Rect left = new Rect(x + 8f, y, 190f, h), right = new Rect(x + w - 198f, y, 190f, h);
+            DrawSide(_whiteOnLeft ? left : right, "白" + _mgr.PositionLabel(MatchSide.White), m.White, White, m.StallWhiteMs);
+            DrawSide(_whiteOnLeft ? right : left, "青" + _mgr.PositionLabel(MatchSide.Blue), m.Blue, Blue, m.StallBlueMs);
 
             int total = Mathf.CeilToInt(m.RemainingMs / 1000f);
             _clock.normal.textColor = total <= 30 ? new Color(1f, 0.55f, 0.4f) : Color.white;
@@ -95,6 +98,22 @@ namespace BJJSimulator.Platform
                 float cw = Mathf.Min(Screen.width - 40f, 620f);
                 GUI.Box(new Rect((Screen.width - cw) * 0.5f, y + h + 6f, cw, 34f), _call, _callStyle);
             }
+        }
+
+        // Follows the fighters only when they are clearly apart on screen (standing,
+        // or after a sweep has settled); tangled on the mat, the board stays put.
+        bool _whiteOnLeft = true;
+        BJJHumanoidPoseBinder _binder;
+        void UpdateWhiteOnLeft()
+        {
+            if (_binder == null) _binder = GetComponent<BJJHumanoidPoseBinder>();
+            Camera cam = Camera.main;
+            if (_binder == null || cam == null || _binder.Bottom == null || _binder.Top == null) return;
+            if (!_binder.Bottom.isHuman || !_binder.Top.isHuman) return;
+            // Avatar_Bottom is the white fighter, Avatar_Top the blue one (whichever rig body each drives).
+            float wx = cam.WorldToScreenPoint(_binder.Bottom.GetBoneTransform(HumanBodyBones.Hips).position).x;
+            float bx = cam.WorldToScreenPoint(_binder.Top.GetBoneTransform(HumanBodyBones.Hips).position).x;
+            if (Mathf.Abs(wx - bx) >= Screen.width * 0.07f) _whiteOnLeft = wx < bx;
         }
 
         void DrawSide(Rect r, string name, SideTally t, Color c, float stallMs)

@@ -80,9 +80,9 @@ namespace BJJSimulator.Tests
 
             f = FootFSMOps.Tick(f, Base(0,           bumperEdge: true),  events); // → UNLOCKED
             events.Clear();
-            f = FootFSMOps.Tick(f, Base(50,          bumperEdge: true),  events); // → LOCKING
+            f = FootFSMOps.Tick(f, Base(1000, bumperEdge: true),  events); // → LOCKING
             events.Clear();
-            f = FootFSMOps.Tick(f, Base(50 + lockMs, posture: FootFSMOps.LockingPostureThreshold + 0.1f), events);
+            f = FootFSMOps.Tick(f, Base(1000 + lockMs, posture: FootFSMOps.LockingPostureThreshold + 0.1f), events);
 
             Assert.AreEqual(FootState.Locked, f.State);
             bool hasLockSucceeded = false;
@@ -99,9 +99,9 @@ namespace BJJSimulator.Tests
 
             f = FootFSMOps.Tick(f, Base(0,           bumperEdge: true), events);
             events.Clear();
-            f = FootFSMOps.Tick(f, Base(50,          bumperEdge: true), events);
+            f = FootFSMOps.Tick(f, Base(1000, bumperEdge: true), events);
             events.Clear();
-            f = FootFSMOps.Tick(f, Base(50 + lockMs, posture: 0f),      events);
+            f = FootFSMOps.Tick(f, Base(1000 + lockMs, posture: 0f),      events);
 
             Assert.AreEqual(FootState.Unlocked, f.State);
             bool hasLockFailed = false;
@@ -115,8 +115,8 @@ namespace BJJSimulator.Tests
             var f      = FootFSMOps.Initial(FootSide.L);
             var events = new List<FootTickEvent>();
             f = FootFSMOps.Tick(f, Base(0,   bumperEdge: true), events);
-            f = FootFSMOps.Tick(f, Base(50,  bumperEdge: true), events);
-            f = FootFSMOps.Tick(f, Base(100, bumperEdge: true), events); // abort
+            f = FootFSMOps.Tick(f, Base(1000, bumperEdge: true), events);
+            f = FootFSMOps.Tick(f, Base(1100, bumperEdge: true), events); // abort
             Assert.AreEqual(FootState.Unlocked, f.State);
         }
 

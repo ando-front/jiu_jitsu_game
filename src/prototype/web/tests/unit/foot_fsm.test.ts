@@ -47,9 +47,9 @@ describe("FootFSM transitions (§2.2)", () => {
   it("UNLOCKED → LOCKING on bumper edge, and succeeds if posture is forward-broken", () => {
     const { final, events } = run(initialFoot("L"), [
       { nowMs: 0, bumperEdge: true }, // LOCKED→UNLOCKED
-      { nowMs: 50, bumperEdge: true }, // UNLOCKED→LOCKING
+      { nowMs: 1000, bumperEdge: true }, // UNLOCKED→LOCKING
       {
-        nowMs: 50 + FOOT_TIMING.lockingMs,
+        nowMs: 1000 + FOOT_TIMING.lockingMs,
         opponentPostureSagittal: LOCKING_POSTURE_THRESHOLD + 0.1,
       },
     ]);
@@ -60,9 +60,9 @@ describe("FootFSM transitions (§2.2)", () => {
   it("LOCKING fails and drops to UNLOCKED if posture is upright", () => {
     const { final, events } = run(initialFoot("R"), [
       { nowMs: 0, bumperEdge: true },
-      { nowMs: 50, bumperEdge: true },
+      { nowMs: 1000, bumperEdge: true },
       {
-        nowMs: 50 + FOOT_TIMING.lockingMs,
+        nowMs: 1000 + FOOT_TIMING.lockingMs,
         opponentPostureSagittal: 0, // upright
       },
     ]);
@@ -73,8 +73,8 @@ describe("FootFSM transitions (§2.2)", () => {
   it("LOCKING aborts to UNLOCKED if bumper is pressed again", () => {
     const { final } = run(initialFoot("L"), [
       { nowMs: 0, bumperEdge: true },
-      { nowMs: 50, bumperEdge: true },
-      { nowMs: 100, bumperEdge: true }, // abort mid-LOCKING
+      { nowMs: 1000, bumperEdge: true },
+      { nowMs: 1100, bumperEdge: true }, // abort mid-LOCKING
     ]);
     expect(final.state).toBe("UNLOCKED");
   });

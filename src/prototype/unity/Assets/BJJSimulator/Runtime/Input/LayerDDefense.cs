@@ -57,6 +57,8 @@ namespace BJJSimulator
 
     public static class LayerDDefenseOps
     {
+        public const float CollarPostureHoldMs = 300f;
+
         public static (LayerDDefenseState NextState, CounterTechnique? ConfirmedCounter) Resolve(
             LayerDDefenseState prev,
             LayerDDefenseInputs inp,
@@ -88,6 +90,12 @@ namespace BJJSimulator
                 next.BtnBaseHeldMs >= timing.StackHoldMs &&
                 inp.Frame.Ls.Y >= thresh.LsUp)
                 return (next, CounterTechnique.TriangleEarlyStack);
+
+            // COLLAR_POSTURE: BtnBase held ≥ 300ms AND LS down (chin in, posture back)
+            if (cand.Contains(CounterTechnique.CollarPosture) &&
+                next.BtnBaseHeldMs >= CollarPostureHoldMs &&
+                inp.Frame.Ls.Y <= -thresh.LsUp)
+                return (next, CounterTechnique.CollarPosture);
 
             return (next, null);
         }

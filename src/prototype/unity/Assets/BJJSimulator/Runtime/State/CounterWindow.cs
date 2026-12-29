@@ -20,6 +20,7 @@ namespace BJJSimulator
     {
         ScissorCounter,
         TriangleEarlyStack,
+        CollarPosture,       // v1.3: stops the cross-collar choke
     }
 
     public enum CounterWindowState { Closed, Opening, Open, Closing }
@@ -110,6 +111,7 @@ namespace BJJSimulator
             {
                 case Technique.ScissorSweep: c = CounterTechnique.ScissorCounter;      return true;
                 case Technique.Triangle:     c = CounterTechnique.TriangleEarlyStack;  return true;
+                case Technique.CrossCollar:  c = CounterTechnique.CollarPosture;       return true;
                 default:                     c = default;                               return false;
             }
         }

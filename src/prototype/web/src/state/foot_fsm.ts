@@ -14,6 +14,10 @@ export const FOOT_TIMING = Object.freeze({
 // win the lock by accident.
 export const LOCKING_POSTURE_THRESHOLD = 0.3;
 
+// §2.2 v1.3 — a foot that came off cannot start re-locking straight away: the
+// open foot has to be a real opening for the pass.
+export const REHOOK_DELAY_MS = 900;
+
 export type FootFSM = Readonly<{
   side: FootSide;
   state: FootState;
@@ -57,7 +61,7 @@ export function tickFoot(
       break;
     }
     case "UNLOCKED": {
-      if (input.bumperEdge) {
+      if (input.bumperEdge && input.nowMs - prev.stateEnteredMs >= REHOOK_DELAY_MS) {
         next = Object.freeze({ ...prev, state: "LOCKING" as const, stateEnteredMs: input.nowMs });
         events.push({ kind: "LOCKING_STARTED", side: prev.side });
       }
