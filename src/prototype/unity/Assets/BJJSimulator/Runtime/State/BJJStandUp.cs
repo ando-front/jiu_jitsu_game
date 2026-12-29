@@ -40,7 +40,9 @@ namespace BJJSimulator
     {
         public float X, Z;           // mat coordinates, metres, centre of the mat = origin
         public StandGrip Sleeve, Collar;
-        public long BreakReadyMs, NoShotUntilMs;
+        public long BreakReadyMs, NoShotUntilMs, NoSprawlUntilMs;
+        public float Advance;        // -1..1: how much the last step went toward the opponent
+        public bool Reaching => Sleeve.State == StandGripState.Reaching || Collar.State == StandGripState.Reaching;
         public float Stride, Walk;   // gait phase (radians) and 0..1 walking amount, for the pose
         public bool Tied => Sleeve.State == StandGripState.Held || Collar.State == StandGripState.Held;
     }
@@ -62,12 +64,26 @@ namespace BJJSimulator
 
     public static class StandOps
     {
-        public const float MatHalf = 4f, StartGap = 1.8f, MinGap = 0.62f, TetherGap = 0.85f;
-        public const float GripRange = 0.95f, GripLoseRange = 1.0f, ShotRange = 1.3f, StuffedGap = 1.0f;
-        public const float FreeSpeed = 1.3f, TiedSpeed = 0.6f;
+        public const float MatHalf = 4f, StartGap = 2.4f, MinGap = 0.62f, TetherGap = 0.85f;
+        public const float GripRange = 0.95f, GripLoseRange = 1.0f, ShotRange = 1.6f, StuffedGap = 1.2f;
+        public const float FreeSpeed = 1.3f, TiedSpeed = 0.6f, BackwardFactor = 0.75f;
         public const long ReachMs = 350, BreakCooldownMs = 1500, BrokenLockMs = 900;
         public const long ShotWindowBaseMs = 900, SleeveShotBonusMs = 250, CollarDefenceMs = 300;
-        public const long StuffedLockMs = 1500;
+        public const long ReachingPenaltyMs = 250, SteppingInPenaltyMs = 150, MinShotWindowMs = 350;
+        public const float LongShotMsPerMetre = 600f;   // every metre past 1.0 gives the defender this much more
+        public const long StuffedLockMs = 1500, WhiffedSprawlLockMs = 600;
+
+        // How long the defender has to sprawl on a shot started now.
+        public static long ShotWindow(StandFighter shooter, StandFighter defender, float gap)
+        {
+            long w = ShotWindowBaseMs
+                - (shooter.Sleeve.State == StandGripState.Held ? SleeveShotBonusMs : 0)
+                + (defender.Collar.State == StandGripState.Held ? CollarDefenceMs : 0)
+                + (long)(Math.Max(0f, gap - 1.0f) * LongShotMsPerMetre)
+                - (defender.Reaching ? ReachingPenaltyMs : 0)          // hands out for a grip: shot goes under them
+                - (defender.Advance > 0.5f ? SteppingInPenaltyMs : 0); // caught stepping in
+            return Math.Max(MinShotWindowMs, w);
+        }
 
         public static StandState Initial(long nowMs)
         {
@@ -84,8 +100,11 @@ namespace BJJSimulator
                 case StandPhase.Neutral:
                 {
                     bool tied = s.White.Tied || s.Blue.Tied;
-                    Walk(ref s.White, white, tied, dtMs);
-                    Walk(ref s.Blue, blue, tied, dtMs);
+                    Walk(ref s.White, s.Blue, white, tied, dtMs);
+                    Walk(ref s.Blue, s.White, blue, tied, dtMs);
+                    // A sprawl at nothing leaves the hips back for a moment.
+                    if (white.Sprawl) s.White.NoSprawlUntilMs = nowMs + WhiffedSprawlLockMs;
+                    if (blue.Sprawl)  s.Blue.NoSprawlUntilMs  = nowMs + WhiffedSprawlLockMs;
                     Constrain(ref s, tied);
 
                     if (Outside(s.White) || Outside(s.Blue))
@@ -117,9 +136,7 @@ namespace BJJSimulator
                         if (act.Shoot && gap <= ShotRange && nowMs >= me.NoShotUntilMs)
                         {
                             s.Phase = StandPhase.ShotIncoming; s.PhaseEnteredMs = nowMs; s.Actor = who;
-                            s.ShotWindowMs = ShotWindowBaseMs
-                                - (me.Sleeve.State == StandGripState.Held ? SleeveShotBonusMs : 0)
-                                + (opp.Collar.State == StandGripState.Held ? CollarDefenceMs : 0);
+                            s.ShotWindowMs = ShotWindow(me, opp, gap);
                             events.Add(new StandEvent { Kind = StandEventKind.ShotStarted, By = who });
                             return s;
                         }
@@ -130,7 +147,9 @@ namespace BJJSimulator
                 case StandPhase.ShotIncoming:
                 {
                     bool whiteShot = s.Actor == MatchSide.White;
-                    if (whiteShot ? blue.Sprawl : white.Sprawl)
+                    bool sprawled = whiteShot ? blue.Sprawl && nowMs >= s.Blue.NoSprawlUntilMs
+                                              : white.Sprawl && nowMs >= s.White.NoSprawlUntilMs;
+                    if (sprawled)
                     {
                         events.Add(new StandEvent { Kind = StandEventKind.ShotStuffed, By = s.Actor });
                         if (whiteShot) Stuffed(ref s.White, s.Blue, nowMs); else Stuffed(ref s.Blue, s.White, nowMs);
@@ -152,12 +171,16 @@ namespace BJJSimulator
 
         static bool Outside(StandFighter f) => Math.Abs(f.X) > MatHalf || Math.Abs(f.Z) > MatHalf;
 
-        static void Walk(ref StandFighter f, StandInput i, bool tied, float dtMs)
+        static void Walk(ref StandFighter f, StandFighter opp, StandInput i, bool tied, float dtMs)
         {
             float mx = i.MoveX, mz = i.MoveZ;
             float len = (float)Math.Sqrt(mx * mx + mz * mz);
             if (len > 1f) { mx /= len; mz /= len; len = 1f; }
+            float ox = opp.X - f.X, oz = opp.Z - f.Z;
+            float od = (float)Math.Sqrt(ox * ox + oz * oz);
+            f.Advance = len > 0.1f && od > 1e-4f ? (mx * ox + mz * oz) / (od * len) : 0f;
             float step = (tied ? TiedSpeed : FreeSpeed) * dtMs / 1000f;
+            if (f.Advance < -0.5f) step *= BackwardFactor;     // backing up is slower than walking in
             f.X += mx * step; f.Z += mz * step;
             f.Stride += len * step * 9f;                       // one step ≈ 0.35 m
             if (f.Stride > 6.2831853f) f.Stride -= 6.2831853f;
@@ -233,6 +256,8 @@ namespace BJJSimulator
         static float DelayFactor(float skill) => skill <= 0.5f ? 1.6f - 1.2f * skill : 1.0f - 0.6f * (skill - 0.5f);
         static long Td(long seed, int salt, int min, int max, float f) => (long)(OpponentAI.ThinkDelay(seed, salt, min, max) * f);
 
+        const int PlanTieUp = 0, PlanShoot = 1, PlanPull = 2, PlanWait = 3;
+
         public static StandInput AiInput(StandState s, MatchSide me, long nowMs, float skill = 0.5f)
         {
             var o = new StandInput();
@@ -245,34 +270,59 @@ namespace BJJSimulator
             if (s.Phase == StandPhase.ShotIncoming)
             {
                 if (s.Actor == me) return o;
-                bool reads = OpponentAI.ThinkDelay(s.PhaseEnteredMs, salt + 60, 0, 100) < 30 + (int)(35f * skill);
+                // A long window (a shot from far out) is easy to see coming; a
+                // short one (caught reaching or stepping in) is not.
+                int chance = 30 + (int)(35f * skill) + (int)((s.ShotWindowMs - ShotWindowBaseMs) / 8);
+                bool reads = OpponentAI.ThinkDelay(s.PhaseEnteredMs, salt + 60, 0, 100) < chance;
                 o.Sprawl = reads && waited >= (long)(350 * f) && waited < s.ShotWindowMs;
                 return o;
             }
             if (s.Phase != StandPhase.Neutral) return o;
 
-            // Footwork: close the distance on a slight arc, stay off the edge.
             float dx = O.X - I.X, dz = O.Z - I.Z;
             float d = (float)Math.Sqrt(dx * dx + dz * dz);
-            if (d > 1e-4f)
-            {
-                float ux = dx / d, uz = dz / d;
-                float circle = OpponentAI.ThinkDelay(s.PhaseEnteredMs, salt + 1, 0, 2) == 0 ? 1f : -1f;
-                if (d > 0.9f) { o.MoveX = ux + -uz * 0.35f * circle; o.MoveZ = uz + ux * 0.35f * circle; }
-                else if (d < 0.68f) { o.MoveX = -ux; o.MoveZ = -uz; }
-            }
+            float ux = d > 1e-4f ? dx / d : 0f, uz = d > 1e-4f ? dz / d : 1f;
+            float circle = OpponentAI.ThinkDelay(s.PhaseEnteredMs, salt + 1, 0, 2) == 0 ? 1f : -1f;
+
+            // Opening plan for this restart: tie up, shoot from range, grab a
+            // sleeve and sit, or wait at range and answer what comes.
+            int roll = (int)OpponentAI.ThinkDelay(s.PhaseEnteredMs, salt + 40, 0, 10);
+            int plan = roll < 5 ? PlanTieUp : roll < 7 ? PlanShoot : roll < 9 ? PlanPull : PlanWait;
+            long feel = Td(s.PhaseEnteredMs, salt + 41, 2000, 4500, f);     // measuring the distance first
+            if (plan == PlanWait && (waited > feel + 3000 || I.Tied || O.Tied)) plan = PlanTieUp;
+            if (plan == PlanShoot && (I.Tied || O.Tied)) plan = PlanTieUp;  // caught in the tie-up: fight from there
+            bool committed = waited >= feel || I.Tied || O.Tied;
+
+            float want = !committed || plan == PlanWait ? 1.5f : plan == PlanShoot ? 1.25f : 0.8f;
+            float slack = want > 1f ? 0.12f : 0.08f;
+            if (d > want + slack)      { o.MoveX = ux - uz * 0.35f * circle; o.MoveZ = uz + ux * 0.35f * circle; }
+            else if (d < want - slack) { o.MoveX = -ux; o.MoveZ = -uz; }
+            else if (want > 1f)        { o.MoveX = -uz * 0.6f * circle; o.MoveZ = ux * 0.6f * circle; }   // circle at range
             float edge = Math.Max(Math.Abs(I.X), Math.Abs(I.Z));
             if (edge > 3.0f) { o.MoveX -= I.X / edge * 1.2f; o.MoveZ -= I.Z / edge * 1.2f; }
 
-            // Grips: sleeve first, then the collar.
-            if (d <= GripRange)
+            bool canShoot = d <= ShotRange && nowMs >= I.NoShotUntilMs;
+
+            // Timing shot: the opponent's hands are out for a grip, or they are
+            // walking in. Better belts see it more often and sooner.
+            if (canShoot && !I.Tied && !O.Tied)
+            {
+                long seed = O.Reaching ? Math.Max(O.Sleeve.SinceMs, O.Collar.SinceMs) : s.PhaseEnteredMs + (long)(d * 1000f);
+                bool opening = O.Reaching || (O.Advance > 0.5f && d < 1.3f && plan == PlanWait);
+                bool sees = OpponentAI.ThinkDelay(seed, salt + 42, 0, 100) < 5 + (int)(25f * skill);
+                long since = O.Reaching ? nowMs - seed : 200;
+                if (opening && sees && since >= Td(seed, salt + 43, 100, 260, f)) { o.Shoot = true; return o; }
+            }
+
+            // Grips: sleeve first, then the collar (not for the one who came to shoot).
+            if (d <= GripRange && plan != PlanShoot)
             {
                 if (I.Sleeve.State == StandGripState.None)
                 {
                     long from = Math.Max(s.PhaseEnteredMs, I.Sleeve.LockedUntilMs);
                     o.Sleeve = nowMs - from >= Td(from, salt + 2, 200, 700, f);
                 }
-                else if (I.Sleeve.State == StandGripState.Held && I.Collar.State == StandGripState.None)
+                else if (I.Sleeve.State == StandGripState.Held && I.Collar.State == StandGripState.None && plan != PlanPull)
                 {
                     long from = Math.Max(I.Sleeve.SinceMs, I.Collar.LockedUntilMs);
                     o.Collar = nowMs - from >= Td(from, salt + 3, 300, 900, f);
@@ -288,16 +338,21 @@ namespace BJJSimulator
                 o.Break = will && nowMs - since >= Td(since, salt + 4, 500, 1400, f);
             }
 
-            // Attack off the sleeve grip; without one, shoot from range after a while.
-            if (I.Sleeve.State == StandGripState.Held)
+            if (plan == PlanShoot)
+            {
+                // Level change from range once the distance is right.
+                if (committed && canShoot && d <= 1.35f && waited >= feel + Td(s.PhaseEnteredMs, salt + 44, 100, 900, f)) o.Shoot = true;
+            }
+            else if (I.Sleeve.State == StandGripState.Held)
             {
                 long t0 = I.Sleeve.SinceMs;
-                if (nowMs - t0 >= Td(t0, salt + 6, 900, 2600, f))
+                if (plan == PlanPull) { if (nowMs - t0 >= Td(t0, salt + 45, 200, 600, f)) o.Pull = true; }
+                else if (nowMs - t0 >= Td(t0, salt + 6, 900, 2600, f))
                 {
-                    if (OpponentAI.ThinkDelay(t0, salt + 30, 0, 3) == 0) o.Pull = true; else o.Shoot = true;
+                    if (OpponentAI.ThinkDelay(t0, salt + 30, 0, 3) == 0) o.Pull = true; else o.Shoot = canShoot;
                 }
             }
-            else if (waited > 6000 && d <= ShotRange) o.Shoot = true;
+            else if (waited > feel + 6000 && canShoot) o.Shoot = true;
             return o;
         }
     }

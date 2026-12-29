@@ -122,9 +122,10 @@ namespace BJJSimulator.Platform
                 if (_stand.Phase == StandPhase.ShotIncoming) return _stand.Actor != me ? "X でタックルを切る！" : "タックル！";
                 if (_stand.Phase != StandPhase.Neutral) return "";
                 string keys;
-                if (_stand.Gap > StandOps.ShotRange) keys = "矢印で近づく";
-                else if (_stand.Gap > StandOps.GripRange) keys = "矢印で近づく　Space タックル";
-                else keys = "Q 袖　W 襟" + (O.Tied ? "　E 相手の握りを切る" : "") + "　Space タックル" + (I.Tied ? "　C 引き込む" : "");
+                if (_stand.Gap > StandOps.ShotRange) keys = "遠間：矢印で間合いを詰める（下がる・回るも自由）";
+                else if (_stand.Gap > StandOps.GripRange)
+                    keys = "中間：Space タックル（切られる猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）　詰めれば Q 袖・W 襟";
+                else keys = "近間：Q 袖　W 襟" + (O.Tied ? "　E 握りを切る" : "") + "　Space タックル（猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）" + (I.Tied ? "　C 引き込む" : "");
                 return grips + "\n" + keys;
             }
         }
