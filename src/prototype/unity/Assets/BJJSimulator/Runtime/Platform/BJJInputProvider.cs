@@ -237,7 +237,9 @@ namespace BJJSimulator.Platform
             sk.Q = K(Key.Q); sk.W = wDown; sk.E = K(Key.E); sk.O = K(Key.O);
             sk.S = sDown; sk.A = aDown; sk.F = K(Key.F); sk.G = K(Key.G); sk.C = K(Key.C); sk.V = K(Key.V);
             sk.Space = K(Key.Space);
-            sk.Up = upDown; sk.Down = downDown; sk.Left = leftDown; sk.Right = rightDown;
+            sk.Up = upDown; sk.Down = downDown; // The sim's hip angle is positive toward the bottom player's own left
+            // (measured on the rig), so ← has to feed the "right" slot to move the hips left.
+            sk.Left = rightDown; sk.Right = leftDown;
             bool tab = K(Key.Tab);
             if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
             _tabPrev = tab;

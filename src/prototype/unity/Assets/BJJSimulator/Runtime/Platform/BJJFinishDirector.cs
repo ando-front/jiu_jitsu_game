@@ -111,6 +111,17 @@ namespace BJJSimulator.Platform
                     HintLabel = _mgr.NextStartLabel + "（" + BJJVirtualKeys.ConfirmWord + " で飛ばす）";
                 }
             }
+            // Whose success it was, from the human's side. The technique is the
+            // bottom's, the pass and the opened guard are the top's.
+            if (!(_mgr.Mode == GameMode.Match && _mgr.Match.Over) && life.SelectedRole != PlayerRole.Spectate && !_mgr.Submission.Live)
+            {
+                bool humanBottom = (life.SelectedRole == PlayerRole.Bottom) == _mgr.WhiteIsBottom;
+                bool byBottom = life.EndReason == LifecycleEndReason.TechniqueFinished;
+                bool byTop = life.EndReason == LifecycleEndReason.PassSuccess || life.EndReason == LifecycleEndReason.GuardOpened;
+                if (life.EndReason == LifecycleEndReason.GuardOpened && !humanBottom) ResultLabel = "ガードを開けた";
+                if (byBottom || byTop)
+                    ResultLabel = (byBottom == humanBottom ? "成功　" : "相手の") + ResultLabel.Replace("　成功", "");
+            }
 
             if (id == null) return;
             var seq = BJJSequences.ById(id);

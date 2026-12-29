@@ -103,7 +103,7 @@ namespace BJJSimulator
                     Step("左手で袖をつかむ", "Q", Holds(l, IsSleeve)),
                     Step("右手で襟をつかむ", "O", Holds(r, IsCollar)),
                     Step("足を開く", "F", footOff || omo),
-                    Step("腰を左に切りながら押す", "←+↑", omo || (footOff && y >= 0.6f && g.Top.PostureBreak.X < 0f)),
+                    Step("腰を右に切りながら押す", "→+↑", omo || (footOff && y >= 0.6f && g.Top.PostureBreak.X < 0f)),
                     Step("仕掛ける", "Space", omo),
                 }},
             };

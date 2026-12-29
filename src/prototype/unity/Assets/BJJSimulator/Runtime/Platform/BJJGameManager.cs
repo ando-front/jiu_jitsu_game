@@ -369,6 +369,7 @@ namespace BJJSimulator.Platform
             for (int i = 0; i < _standEvents.Count; i++)
             {
                 Match = MatchOps.ApplyStand(Match, _standEvents[i], _calls);
+                TellStand(_standEvents[i]);
                 PlayStandEvent(_standEvents[i]);
             }
             LastStandEvents = _standEvents.ToArray();
@@ -576,6 +577,7 @@ namespace BJJSimulator.Platform
             {
                 OpenGuardEvent e = _ogEvents[i];
                 Match = MatchOps.ApplyOpenGuard(Match, e, WhiteIsBottom, _calls);
+                TellOpenGuard(e);
                 switch (e.Kind)
                 {
                     case OpenGuardEventKind.Swept: Hold(OgNext.Flip, now); break;
@@ -672,6 +674,288 @@ namespace BJJSimulator.Platform
                     break;
             }
             _rig.SetPoseOverride(poses, false);
+        }
+
+        // ---------------------------------------------------------------------
+        // Notices: what just happened, whether it went the human's way, and
+        // what to do next. One at a time, centre top, a couple of seconds.
+        // ---------------------------------------------------------------------
+
+        public struct Notice
+        {
+            public int Verdict;      // +1 went the human's way, −1 against, 0 neutral / warning
+            public string Title, Next;
+            public float Until;
+            public bool Live => Time.unscaledTime < Until && !string.IsNullOrEmpty(Title);
+        }
+        public Notice CurrentNotice { get; private set; }
+        const float NoticeHoldS = 2.8f;
+
+        MatchSide HumanSide => Lifecycle.SelectedRole == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
+        MatchSide BottomSide => WhiteIsBottom ? MatchSide.White : MatchSide.Blue;
+        MatchSide TopSide => WhiteIsBottom ? MatchSide.Blue : MatchSide.White;
+
+        // An outcome. actorText is what the one who did it reads, otherText what
+        // the other one reads; success is from the actor's side.
+        private void Tell(MatchSide actor, bool success, string actorText, string otherText, string actorNext, string otherNext)
+        {
+            var n = new Notice { Until = Time.unscaledTime + NoticeHoldS };
+            if (Lifecycle.SelectedRole == PlayerRole.Spectate)
+            {
+                n.Title = BJJFinishDirector.SideLabel(actor) + "　" + actorText + (success ? "" : "（失敗）");
+                n.Next = "";
+            }
+            else if (actor == HumanSide)
+            {
+                n.Verdict = success ? 1 : -1;
+                n.Title = (success ? "成功　" : "失敗　") + actorText;
+                n.Next = actorNext;
+            }
+            else
+            {
+                n.Verdict = success ? -1 : 1;
+                n.Title = (success ? "" : "成功　") + otherText;
+                n.Next = otherNext;
+            }
+            CurrentNotice = n;
+        }
+
+        // Something is coming at this side: shown only to a human playing it.
+        private void Warn(MatchSide target, string title, string next)
+        {
+            if (Lifecycle.SelectedRole == PlayerRole.Spectate || target != HumanSide) return;
+            // An outcome that just came up is not replaced by a warning.
+            if (CurrentNotice.Live && CurrentNotice.Verdict != 0 && Time.unscaledTime < CurrentNotice.Until - NoticeHoldS + 1.0f) return;
+            CurrentNotice = new Notice { Title = title, Next = next, Until = Time.unscaledTime + NoticeHoldS };
+        }
+
+        static string G(string key) => BJJVirtualKeys.Glyph(key);
+
+        static string CounterName(CounterTechnique c)
+        {
+            switch (c)
+            {
+                case CounterTechnique.ScissorCounter:     return "シザースイープを潰す";
+                case CounterTechnique.TriangleEarlyStack: return "三角絞めを担いで潰す";
+                default:                                  return "襟を外して姿勢を戻す";
+            }
+        }
+
+        // Closed guard (the sim): the bottom attacks, the top counters / cuts / passes.
+        private void TellSim(SimEvent ev)
+        {
+            MatchSide b = BottomSide, t = TopSide;
+            switch (ev.Kind)
+            {
+                case SimEventKind.WindowOpen:
+                    Warn(b, "技の機会が来た", G("Space") + " で仕掛ける（" + G("V") + " で別の技）");
+                    Warn(t, "相手の技が来る", "右の「応手」を見て止める");
+                    break;
+                case SimEventKind.WindowClosed:
+                    if (ev.WindowCloseReason != WindowCloseReason.Confirmed)
+                        Tell(b, false, "技の機会を逃した", "相手の技をしのいだ",
+                             "左の「自分の手順」をもう一度そろえる", "握りを切る、姿勢を戻す");
+                    break;
+                case SimEventKind.CounterConfirmed:
+                    Tell(t, true, CounterName(ev.ConfirmedCounter), "技を返された（" + CounterName(ev.ConfirmedCounter) + "）",
+                         "いまのうちに握りを切ってパスへ", "握りを作り直して、別の技を狙う");
+                    break;
+                case SimEventKind.PassStarted:
+                    Warn(b, "相手がパスに来た", "握りと足で止める（崩して手を着かせる）");
+                    break;
+                case SimEventKind.PassFailed:
+                    Tell(t, false, "パスを止められた", "相手のパスを止めた",
+                         "握りを切って、姿勢を作り直してからもう一度", "いまが攻め時。握りを作って崩す");
+                    break;
+                case SimEventKind.CutSucceeded:
+                    Tell(t, true, "握りを切った", "握りを切られた",
+                         "もう片方も切るか、ガードを開けにいく", "すぐ握り直す");
+                    break;
+                case SimEventKind.CutFailed:
+                    Tell(t, false, "握りを切れなかった", "握りを守った",
+                         "少し待ってからもう一度", "そのまま崩して技へ");
+                    break;
+                case SimEventKind.HandParried:
+                    Tell(b, false, "手を払われた", "相手の手を払った",
+                         "別の場所をつかみにいく", "握られる前に姿勢を作る");
+                    break;
+            }
+        }
+
+        private void TellStand(StandEvent e)
+        {
+            MatchSide other = e.By == MatchSide.White ? MatchSide.Blue : MatchSide.White;
+            string atk = AttackLabel(e.Attack);
+            switch (e.Kind)
+            {
+                case StandEventKind.ShotStarted:
+                    Warn(other, "相手の" + atk + "！",
+                         e.Attack == StandAttack.SnapDown ? G("D") + " でフレームを張る（高い構えでも耐える）" : G("X") + " で腰を引いて切る");
+                    break;
+                case StandEventKind.ShotStuffed:
+                    Tell(e.By, false, atk + "を止められた", "相手の" + atk + "を止めた",
+                         "組み直す。握りを作ってから仕掛ける", "相手は崩れている。いま仕掛ける");
+                    break;
+                case StandEventKind.Takedown:
+                    Tell(e.By, true, atk + "が決まった", "相手の" + atk + "で倒された",
+                         "上になる。ここからパスを狙う", "下になる。ガードで守って攻める");
+                    break;
+                case StandEventKind.GuardPulled:
+                    Tell(e.By, true, "引き込んだ", "引き込まれた",
+                         "下からガードで攻める", "上からパスを狙う");
+                    break;
+                case StandEventKind.LegEntry:
+                    Tell(e.By, true, "足を取った（イマナリロール）", "足を取られた",
+                         "シングルレッグエックスから攻める", "足を抜いてパスを狙う");
+                    break;
+                case StandEventKind.AttackWhiffed:
+                    Tell(e.By, false, atk + "が空振り", "相手の" + atk + "が空振り",
+                         "距離を詰めるか、握りを作ってから", "体勢が崩れている。いま仕掛ける");
+                    break;
+                case StandEventKind.GripBroken:
+                    Tell(e.By, true, "握りを切った", "握りを切られた",
+                         "自分の握りを作る", "取り直す（" + G("Q") + " 袖 / " + G("W") + " 襟）");
+                    break;
+                case StandEventKind.GripBreakFailed:
+                    Tell(e.By, false, "握りを切れなかった（握りが深い）", "握りを守った",
+                         "下がりながらもう一度切る", "そのまま仕掛ける");
+                    break;
+                case StandEventKind.OutOfBounds:
+                    CurrentNotice = new Notice { Title = "場外", Next = "中央から再開", Until = Time.unscaledTime + NoticeHoldS };
+                    break;
+            }
+        }
+
+        private void TellOpenGuard(OpenGuardEvent e)
+        {
+            MatchSide b = BottomSide, t = TopSide;
+            MatchSide by = e.By == OpenGuardRole.Bottom ? b : t;
+            string tech = OpenGuardOps.TechniqueName(e.Technique);
+            if (string.IsNullOrEmpty(tech)) tech = e.By == OpenGuardRole.Top ? "パス" : "技";
+            switch (e.Kind)
+            {
+                case OpenGuardEventKind.GripStripped:
+                    Tell(t, true, "握りを切った", "握りを切られた", "足も外してパスへ", "握り直すか、ガードを替える");
+                    break;
+                case OpenGuardEventKind.HookCleared:
+                    Tell(t, true, "足を外した", "足を外された", "いまパスを仕掛ける", "足を戻すか、別のガードへ");
+                    break;
+                case OpenGuardEventKind.SweepStarted:
+                case OpenGuardEventKind.EntryStarted:
+                    Warn(t, "相手の" + tech + "！", "右の「応手」で止める（" + G("W") + " ベース / " + G("S") + " 起こす）");
+                    break;
+                case OpenGuardEventKind.PassStarted:
+                    Warn(b, "相手の" + tech + "！", "応手で押し戻す（左の「応手」のキー）");
+                    break;
+                case OpenGuardEventKind.PassAdvanced:
+                    Tell(t, true, "パスが進んだ（" + e.Stage + " / 3）", "パスが進んだ（" + e.Stage + " / 3）",
+                         "そのまま押し切る。止められたら別のパスへ", "応手を替えて押し戻す");
+                    break;
+                case OpenGuardEventKind.PassPushedBack:
+                    Tell(b, true, OpenGuardOps.RetentionName(e.Retention) + "で押し戻した", "パスを押し戻された",
+                         "握りを作り直して攻める", "別のパスに切り替える（" + G("V") + "）");
+                    break;
+                case OpenGuardEventKind.RetentionMissed:
+                    Tell(b, false, OpenGuardOps.RetentionName(e.Retention) + "は効かなかった", "相手の応手は効いていない",
+                         "別の応手に替える", "そのまま進める");
+                    break;
+                case OpenGuardEventKind.Stuffed:
+                    Tell(by, false, tech + "を止められた", "相手の" + tech + "を止めた",
+                         e.By == OpenGuardRole.Bottom ? "握りと足を作り直す。別の技かガードへ" : "握りを切り直して、別のパスへ",
+                         "いまが攻め時");
+                    break;
+                case OpenGuardEventKind.Swept:
+                    Tell(b, true, tech + "　スイープ成功", "スイープされた", "上になる。パスを狙う", "下になる。ガードを作る");
+                    break;
+                case OpenGuardEventKind.BackTaken:
+                    Tell(b, true, "バックを取った", "バックを取られた", "保って得点、絞めを狙う", "肩を落として逃げる");
+                    break;
+                case OpenGuardEventKind.Passed:
+                    Tell(t, true, "パスガード成功", "パスされた", "抑え込みを進める・極める", "返す、ガードに戻す");
+                    break;
+                case OpenGuardEventKind.ClosedGuardRecovered:
+                    Tell(b, true, "クローズドガードに戻した", "クローズドガードに戻された", "握りを作って崩す", "姿勢を作って握りを切る");
+                    break;
+                case OpenGuardEventKind.StoodUp:
+                case OpenGuardEventKind.TimedOut:
+                    CurrentNotice = new Notice { Title = "離れた", Next = "立ち技から再開", Until = Time.unscaledTime + NoticeHoldS };
+                    break;
+            }
+        }
+
+        private void TellPin(PinEvent ev)
+        {
+            MatchSide b = BottomSide, t = TopSide;
+            MatchSide by = ev.By == PinRole.Bottom ? b : t;
+            switch (ev.Kind)
+            {
+                case PinEventKind.EscapeStarted:
+                    Warn(t, "相手が" + PinOps.EscapeName(ev.Escape) + "で逃げる！", "右の「応手」の構えで止める");
+                    break;
+                case PinEventKind.AdvanceStarted:
+                    Warn(b, "相手が" + PinOps.PositionName(ev.To) + "へ進む！", G("X") + " を押し続けて守る");
+                    break;
+                case PinEventKind.SubmissionStarted:
+                    Warn(b, "相手が" + PinOps.SubmissionName(ev.Sub) + "に入る！", G("X") + " を押し続けて守る");
+                    break;
+                case PinEventKind.PositionAdvanced:
+                    Tell(t, true, PinOps.PositionName(ev.Position) + "へ進んだ", PinOps.PositionName(ev.Position) + "に進まれた",
+                         ev.Points > 0 ? "3 秒保てば " + ev.Points + " 点" : "さらに進めるか、極めへ", "返すか、ガードに戻す");
+                    break;
+                case PinEventKind.Stuffed:
+                    Tell(by, false, "止められた", "相手の動きを止めた",
+                         ev.By == PinRole.Bottom ? "別の逃げ方に替える" : "構えを変えて、もう一度", "いまが動き時");
+                    break;
+                case PinEventKind.Turtled:
+                    Tell(b, true, "亀になった", "亀になられた", "立つか、転がってガードへ", "バックを取りにいく");
+                    break;
+                case PinEventKind.Reversed:
+                    Tell(b, true, "返した（上下が入れ替わる）", "返された", "上になる。パスを狙う", "下になる。ガードで守る");
+                    break;
+                case PinEventKind.GuardRecovered:
+                    Tell(b, true, "ガードに戻した", "ガードに戻された", "握りを作って攻める", "もう一度パスを狙う");
+                    break;
+                case PinEventKind.StoodUp:
+                    Tell(b, true, "立ち上がった", "立たれた", "立ち技から再開", "立ち技から再開");
+                    break;
+                case PinEventKind.TimedOut:
+                    CurrentNotice = new Notice { Title = "膠着", Next = "立ち技から再開", Until = Time.unscaledTime + NoticeHoldS };
+                    break;
+            }
+        }
+
+        GUIStyle _noticeTitle, _noticeNext;
+        Texture2D _noticeBg;
+
+        void OnGUI()
+        {
+            Notice n = CurrentNotice;
+            if (!n.Live || Lifecycle == null) return;
+            LifecyclePhase ph = Lifecycle.CurrentPhase;
+            // The result label owns the screen while an exchange has ended.
+            if (ph == LifecyclePhase.Prompt || ph == LifecyclePhase.SessionEnded) return;
+            BJJGui.Begin();
+            if (_noticeTitle == null)
+            {
+                _noticeTitle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 22, fontStyle = FontStyle.Bold };
+                _noticeNext = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15 };
+                _noticeNext.normal.textColor = Color.white;
+                _noticeBg = new Texture2D(1, 1); _noticeBg.SetPixel(0, 0, Color.white); _noticeBg.Apply();
+            }
+            bool hasNext = !string.IsNullOrEmpty(n.Next);
+            float w = Mathf.Min(BJJGui.Width - 40f, 520f), h = hasNext ? 66f : 40f;
+            // Under the scoreboard and the referee's call in a match, at the top edge in practice.
+            float x = (BJJGui.Width - w) * 0.5f, y = Mode == GameMode.Match ? 112f : 10f;
+            Color c = n.Verdict > 0 ? new Color(0.45f, 0.95f, 0.55f) : n.Verdict < 0 ? new Color(1f, 0.5f, 0.42f) : new Color(1f, 0.86f, 0.4f);
+            Color prev = GUI.color;
+            GUI.color = new Color(0.04f, 0.06f, 0.09f, 0.78f);
+            GUI.DrawTexture(new Rect(x, y, w, h), _noticeBg);
+            GUI.color = c;
+            GUI.DrawTexture(new Rect(x, y, 6f, h), _noticeBg);
+            GUI.color = prev;
+            _noticeTitle.normal.textColor = c;
+            GUI.Label(new Rect(x, y + 3f, w, 34f), n.Title, _noticeTitle);
+            if (hasNext) GUI.Label(new Rect(x, y + 36f, w, 26f), "次：" + n.Next, _noticeNext);
         }
 
         // ---------------------------------------------------------------------
@@ -834,6 +1118,8 @@ namespace BJJSimulator.Platform
             for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
             if (_sub.Result == SubmissionResult.Escaped)
             {
+                MatchSide defender = _sub.Attacker == MatchSide.White ? MatchSide.Blue : MatchSide.White;
+                string tn = SubmissionOps.TechniqueName(_sub.Tech);
                 // §8.6: where the escape leaves the two.
                 if (_sub.After == SubmissionAftermath.DefenderPast)
                 {
@@ -844,6 +1130,8 @@ namespace BJJSimulator.Platform
                 {
                     _next = NextStart.PinFlipped; _pinResume = PinPosition.SideControl; _pinResumeMask = 0;
                 }
+                string where = NextStartLabel.Replace("再開します", "再開");
+                Tell(defender, true, tn + "から逃げ切った", tn + "を逃げられた（アドバンテージ 1）", where, where);
                 Lifecycle.RestartSession();
             }
         }
@@ -948,6 +1236,7 @@ namespace BJJSimulator.Platform
             {
                 PinEvent ev = _pinEvents[i];
                 Match = PinScoring.Apply(Match, ev, WhiteIsBottom, _calls);
+                TellPin(ev);
                 switch (ev.Kind)
                 {
                     case PinEventKind.Reversed: HoldPin(PinNext.Flip, now); break;
@@ -1032,6 +1321,7 @@ namespace BJJSimulator.Platform
                 gameObject.AddComponent<BJJFighterLook>();
             if (GetComponent<BJJProtocolHud>() == null) gameObject.AddComponent<BJJProtocolHud>();
             if (GetComponent<BJJTouchControls>() == null) gameObject.AddComponent<BJJTouchControls>();
+            if (GetComponent<BJJContactFeedback>() == null) gameObject.AddComponent<BJJContactFeedback>();
             if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJReferee>() == null)
                 gameObject.AddComponent<BJJReferee>();
         }
@@ -1200,6 +1490,8 @@ namespace BJJSimulator.Platform
                     LastStepEvents   = res.Events;
                     LastStepsRun     = res.StepsRun;
                     CurrentGameState = res.Next.Game;
+
+                    foreach (var ev in res.Events) TellSim(ev);
 
                     // Route SessionEnded events into the lifecycle.
                     bool exchangeEnded = false;
