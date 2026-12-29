@@ -22,6 +22,7 @@ import {
   type FootTickEvent,
 } from "./foot_fsm.js";
 import {
+  enterRetract,
   initialHand,
   tickHand,
   type HandFSM,
@@ -122,6 +123,9 @@ export type GuardState = "CLOSED" | "OPEN" | "SIDE_CONTROL";
 // Sweep lifecycle (bottom reverses top). NONE until a sweep technique
 // confirms, then COMPLETED for the rest of the exchange.
 export type SweepState = "NONE" | "IN_PROGRESS" | "COMPLETED";
+
+// After a successful counter the attacker's judgment window stays shut this long.
+export const COUNTERED_COOLDOWN_MS = 4500;
 
 // A guard pass scores once the passer has held both of the guard player's
 // feet unlocked (guard fully open) for this long.
@@ -456,6 +460,12 @@ export function stepSimulation(
         stateEnteredMs: nowMs,
       });
     }
+    // A read attack cannot simply be fired again: the attacker needs time to
+    // set it up afresh (defense §D.2).
+    finalJudgmentWindow = Object.freeze({
+      ...finalJudgmentWindow,
+      cooldownUntilMs: nowMs + COUNTERED_COOLDOWN_MS,
+    });
     if (counterConfirmed.counter === "TRIANGLE_EARLY_STACK") {
       // §D.2 — triangle counter resets arm_extracted both sides to false.
       armExtractedAfterCounter = Object.freeze({
@@ -472,9 +482,36 @@ export function stepSimulation(
 
   // 5.2 last row — confirming a technique deducts a flat stamina cost.
   const confirmedThisTick = winResult.events.some((e) => e.kind === "TECHNIQUE_CONFIRMED");
-  const bottomAfterConfirm: ActorState = confirmedThisTick
+  let bottomAfterConfirm: ActorState = confirmedThisTick
     ? Object.freeze({ ...nextBottom, stamina: applyConfirmCost(nextBottom.stamina) })
     : nextBottom;
+
+  // Counter success (defense §D.2): the defender strips the attacker's most
+  // recent grip, so the attack has to be rebuilt instead of simply re-fired.
+  if (counterConfirmed) {
+    const l = bottomAfterConfirm.leftHand;
+    const r = bottomAfterConfirm.rightHand;
+    const lg = l.state === "GRIPPED" && l.target !== null;
+    const rg = r.state === "GRIPPED" && r.target !== null;
+    const strip = lg && (!rg || l.stateEnteredMs >= r.stateEnteredMs) ? l : rg ? r : null;
+    // The attacker opened the guard to attack; the hooking foot is left off,
+    // which is the defender's chance to pass.
+    if (bottomAfterConfirm.leftFoot.state === "LOCKED") {
+      events.push({ kind: "UNLOCKED", side: "L" });
+      bottomAfterConfirm = Object.freeze({
+        ...bottomAfterConfirm,
+        leftFoot: Object.freeze({ ...bottomAfterConfirm.leftFoot, state: "UNLOCKED" as const, stateEnteredMs: nowMs }),
+      });
+    }
+    if (strip !== null && strip.target !== null) {
+      events.push({ kind: "GRIP_BROKEN", side: strip.side, zone: strip.target, reason: "OPPONENT_CUT" });
+      const retracted = enterRetract(strip, nowMs);
+      bottomAfterConfirm = Object.freeze({
+        ...bottomAfterConfirm,
+        ...(strip.side === "L" ? { leftHand: retracted } : { rightHand: retracted }),
+      });
+    }
+  }
 
   // A confirmed sweep technique reverses the position: the guard player
   // (bottom) comes up on top and scores 2. Tracked here so the swap can be
@@ -500,6 +537,10 @@ export function stepSimulation(
     armExtractedLeft: armExtractedAfterCounter.left,
     armExtractedRight: armExtractedAfterCounter.right,
     stamina: topStaminaFinal,
+    // ...and recovers half of the posture break (defense §D.2).
+    postureBreak: counterConfirmedThisTick
+      ? Object.freeze({ x: nextTop.postureBreak.x * 0.5, y: nextTop.postureBreak.y * 0.5 })
+      : nextTop.postureBreak,
   });
 
   // Time scale: if either window is producing slow-mo, pick the most
@@ -526,8 +567,14 @@ export function stepSimulation(
   // states we just computed. A commit-requested-but-ineligible intent
   // fires nothing (per §B.7.1 "演出のみ") — the PassTickEvent stream
   // stays silent unless the pass actually starts.
-  const passCommitRequested = defense !== null
-    && defense.discrete.some((d) => d.kind === "PASS_COMMIT");
+  // The commit's RS comes from the intent, not the raw frame: Layer B copies
+  // the human's stick into it, and an AI defender has no frame of its own.
+  const passCommit = defense !== null
+    ? defense.discrete.find(
+        (d): d is Extract<typeof d, { kind: "PASS_COMMIT" }> => d.kind === "PASS_COMMIT",
+      )
+    : undefined;
+  const passCommitRequested = passCommit !== undefined;
   const passEligibleNow = defense !== null
     ? isPassEligible({
         bottom: bottomAfterConfirm,
@@ -537,7 +584,7 @@ export function stepSimulation(
         rightBasePressure: defense.base.r_base_pressure,
         leftBaseZone: defense.base.l_hand_target,
         rightBaseZone: defense.base.r_hand_target,
-        rsY: frame.rs.y,
+        rsY: passCommit !== undefined ? passCommit.rs.y : frame.rs.y,
         guard: nextGuard,
       })
     : false;

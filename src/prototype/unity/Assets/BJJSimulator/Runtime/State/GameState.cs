@@ -522,6 +522,8 @@ namespace BJJSimulator
                             FiredBy         = finalJudgeWindow.FiredBy,
                         };
                     }
+                    // A read attack cannot simply be fired again (defense §D.2).
+                    finalJudgeWindow.CooldownUntilMs = nowMs + CounteredCooldownMs;
                     if (e.ConfirmedCounter == CounterTechnique.TriangleEarlyStack)
                     {
                         // §D.2 — clear arm_extracted both sides.
@@ -555,6 +557,37 @@ namespace BJJSimulator
             if (confirmedThisTick)
                 bottomAfterConfirm.Stamina = StaminaOps.ApplyConfirmCost(nextBottom.Stamina);
 
+            bool counterConfirmedNow = false;
+            foreach (var e in counterEvents)
+                if (e.Kind == CounterEventKind.CounterConfirmed) { counterConfirmedNow = true; break; }
+
+            // Counter success (defense §D.2): the defender strips the attacker's most
+            // recent grip, so the attack has to be rebuilt instead of simply re-fired.
+            if (counterConfirmedNow)
+            {
+                // The attacker opened the guard to attack; the hooking foot is left
+                // off, which is the defender's chance to pass.
+                if (bottomAfterConfirm.LeftFoot.State == FootState.Locked)
+                {
+                    events.Add(new SimEvent { Kind = SimEventKind.FootUnlocked, FootSide = FootSide.L });
+                    bottomAfterConfirm.LeftFoot = new FootFSM { Side = FootSide.L, State = FootState.Unlocked, StateEnteredMs = nowMs };
+                }
+                var l = bottomAfterConfirm.LeftHand;
+                var r = bottomAfterConfirm.RightHand;
+                bool lg = l.State == HandState.Gripped && l.Target != GripZone.None;
+                bool rg = r.State == HandState.Gripped && r.Target != GripZone.None;
+                if (lg && (!rg || l.StateEnteredMs >= r.StateEnteredMs))
+                {
+                    events.Add(new SimEvent { Kind = SimEventKind.HandGripBroken, HandSide = l.Side, HandZone = l.Target, GripBrokenReason = GripBrokenReason.OpponentCut });
+                    bottomAfterConfirm.LeftHand = HandFSMOps.EnterRetract(l, nowMs);
+                }
+                else if (rg)
+                {
+                    events.Add(new SimEvent { Kind = SimEventKind.HandGripBroken, HandSide = r.Side, HandZone = r.Target, GripBrokenReason = GripBrokenReason.OpponentCut });
+                    bottomAfterConfirm.RightHand = HandFSMOps.EnterRetract(r, nowMs);
+                }
+            }
+
             // Counter confirm cost on defender stamina.
             bool counterConfirmedThisTick = false;
             foreach (var e in counterEvents)
@@ -570,7 +603,10 @@ namespace BJJSimulator
                 RightHand         = nextTop.RightHand,
                 LeftFoot          = nextTop.LeftFoot,
                 RightFoot         = nextTop.RightFoot,
-                PostureBreak      = nextTop.PostureBreak,
+                // ...and recovers half of the posture break (defense §D.2).
+                PostureBreak      = counterConfirmedThisTick
+                    ? new Vec2(nextTop.PostureBreak.X * 0.5f, nextTop.PostureBreak.Y * 0.5f)
+                    : nextTop.PostureBreak,
                 Stamina           = topStaminaFinal,
                 ArmExtractedLeft  = armExtractedAfterCounter.Left,
                 ArmExtractedRight = armExtractedAfterCounter.Right,
@@ -603,10 +639,13 @@ namespace BJJSimulator
             // ----------------------------------------------------------------
             // 9. PassAttempt.
             // ----------------------------------------------------------------
+            // The commit's RS comes from the intent, not the raw frame: Layer B copies
+            // the human's stick into it, and an AI defender has no frame of its own.
             bool passCommitRequested = false;
+            float passRsY = frame.Rs.Y;
             if (defense.HasValue)
                 foreach (var d in defense.Value.Discrete ?? System.Array.Empty<DefenseDiscreteIntent>())
-                    if (d.Kind == DefenseDiscreteIntentKind.PassCommit) { passCommitRequested = true; break; }
+                    if (d.Kind == DefenseDiscreteIntentKind.PassCommit) { passCommitRequested = true; passRsY = d.Rs.Y; break; }
 
             bool passEligible = false;
             if (defense.HasValue)
@@ -620,7 +659,7 @@ namespace BJJSimulator
                     RightBasePressure  = defense.Value.Base.RBasePressure,
                     LeftBaseZone       = defense.Value.Base.LHandTarget,
                     RightBaseZone      = defense.Value.Base.RHandTarget,
-                    RsY                = frame.Rs.Y,
+                    RsY                = passRsY,
                     Guard              = nextGuard,
                 });
             }
@@ -708,6 +747,9 @@ namespace BJJSimulator
         // -----------------------------------------------------------------------
         // Internal helpers
         // -----------------------------------------------------------------------
+
+        // After a successful counter the attacker's judgment window stays shut this long.
+        public const long CounteredCooldownMs = 4500;
 
         static ActorState TickBottomActor(
             ActorState prev,

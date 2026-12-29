@@ -28,6 +28,9 @@ namespace BJJSimulator.Platform
         public Animator Top;
         // Show the models in place of the rig's BlockMan primitives.
         public bool HideBlockman = true;
+        // Match mode: the athletes trade places (takedown, sweep), so the white
+        // avatar follows the rig's top body and the blue one its bottom body.
+        public bool Swap;
 
         // Spine layout up the rig's torso frame (m above the rig's torso joint,
         // which sits at the waist). Shoulders and neck come from the rig.
@@ -74,8 +77,8 @@ namespace BJJSimulator.Platform
         public void Apply()
         {
             if (Rig == null || !Rig.HasRender) return;
-            if (Bottom != null) { if (_bottom == null || _bottom.Animator != Bottom) _bottom = Build(Bottom); Pose(_bottom, Rig.BottomRender); }
-            if (Top != null)    { if (_top == null    || _top.Animator != Top)       _top = Build(Top);       Pose(_top, Rig.TopRender); }
+            if (Bottom != null) { if (_bottom == null || _bottom.Animator != Bottom) _bottom = Build(Bottom); Pose(_bottom, Swap ? Rig.TopRender : Rig.BottomRender); }
+            if (Top != null)    { if (_top == null    || _top.Animator != Top)       _top = Build(Top);       Pose(_top, Swap ? Rig.BottomRender : Rig.TopRender); }
         }
 
         // Put the models back in their T-pose.

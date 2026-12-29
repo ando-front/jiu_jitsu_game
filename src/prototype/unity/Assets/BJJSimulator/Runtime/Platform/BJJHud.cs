@@ -196,10 +196,10 @@ namespace BJJSimulator.Platform
             {
                 _lblOverlay.text = phase switch
                 {
-                    LifecyclePhase.Prompt       => $"ROLE: {_mgr.Lifecycle.SelectedRole}\n\nLS左右で切替 / Spaceで決定",
+                    LifecyclePhase.Prompt       => $"モード: {_mgr.ModeLabel}　（W / S で切替）\n役割: {RoleLabel(_mgr.Lifecycle.SelectedRole)}　（A / D で切替）\n\nSpace で開始",
                     LifecyclePhase.Paused       => "PAUSED\n\nEscで再開",
                     LifecyclePhase.Tutorial     => "TUTORIAL\n\n(see docs)\n\nHで戻る",
-                    LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel : $"終了: {_mgr.Lifecycle.EndReason}") + "\nSpace でもう一度",
+                    LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel + "\n" + _finish.HintLabel : $"終了: {_mgr.Lifecycle.EndReason}\nSpace でもう一度"),
                     _                           => "",
                 };
             }
@@ -208,6 +208,9 @@ namespace BJJSimulator.Platform
         // --------------------------------------------------------------------
         // Helpers
         // --------------------------------------------------------------------
+
+        private static string RoleLabel(PlayerRole r) =>
+            r == PlayerRole.Bottom ? "白（練習では下）" : r == PlayerRole.Top ? "青（練習では上）" : "観戦";
 
         private static bool IsSuppressed(SimEventKind k) =>
             k == SimEventKind.WindowOpen        || k == SimEventKind.WindowClosed        ||

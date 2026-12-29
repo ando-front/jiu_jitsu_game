@@ -49,8 +49,11 @@ namespace BJJSimulator.Platform
             SequenceIndex = Mathf.Clamp(index, 0, BJJSequences.All.Length - 1);
             TimeMs = Mathf.Clamp(startMs, 0f, Current.DurationMs);
             Playing = true;
+            ShowCaption = true;
             Apply(snap);
         }
+
+        public bool Finished => TimeMs >= Current.DurationMs;
 
         public void Seek(float tMs)
         {

@@ -243,7 +243,7 @@ function enterIdle(prev: HandFSM, nowMs: number): HandFSM {
   });
 }
 
-function enterRetract(prev: HandFSM, nowMs: number): HandFSM {
+export function enterRetract(prev: HandFSM, nowMs: number): HandFSM {
   return Object.freeze({
     ...prev,
     state: "RETRACT" as const,

@@ -377,7 +377,8 @@ namespace BJJSimulator
                             State           = JudgmentWindowState.Closed,
                             StateEnteredMs  = tick.NowMs,
                             Candidates      = System.Array.Empty<Technique>(),
-                            CooldownUntilMs = tick.NowMs + timing.CooldownMs,
+                            // Never shortens a longer cooldown already set (a countered attack).
+                            CooldownUntilMs = System.Math.Max(prev.CooldownUntilMs, tick.NowMs + timing.CooldownMs),
                             FiredBy         = WindowSide.None,
                         };
                         events.Add(new JudgmentTickEvent { Kind = JudgmentEventKind.WindowClosed });

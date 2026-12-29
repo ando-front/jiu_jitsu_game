@@ -32,6 +32,7 @@ namespace BJJSimulator.Platform
         TechniqueFinished,
         GuardOpened,
         RoundTimeUp,
+        MatchDecided,   // match mode: time up or disqualification (see BJJGameManager.Match)
     }
 
     public class BJJSessionLifecycle : MonoBehaviour

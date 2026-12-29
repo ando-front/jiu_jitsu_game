@@ -43,7 +43,14 @@ namespace BJJSimulator.Tests
             StateEnteredMs = 0,
         };
 
-        public static GameState Base() => GameStateOps.InitialGameState(0);
+        // Every state is entered at t=0; the clock sits past the §4b reaction
+        // delays so the priority table can be tested on its own.
+        public static GameState Base()
+        {
+            var g = GameStateOps.InitialGameState(0);
+            g.NowMs = 5000;
+            return g;
+        }
 
         public static bool DiscreteContains(DefenseDiscreteIntent[] discrete, DefenseDiscreteIntentKind kind)
         {
@@ -245,6 +252,8 @@ namespace BJJSimulator.Tests
             bottom.LeftFoot  = OpponentAITestHelpers.Foot(FootSide.L, FootState.Unlocked);
             bottom.RightFoot = OpponentAITestHelpers.Foot(FootSide.R, FootState.Unlocked);
             g.Bottom = bottom;
+            // Both feet off = guard OPEN, which also keeps the pass commit (3b) out.
+            g.Guard = GuardState.Open;
 
             var outAI = OpponentAI.OpponentIntentFor(g, AIOutputRole.Top);
 

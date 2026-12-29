@@ -39,8 +39,10 @@ function foot(side: "L" | "R", state: FootFSM["state"]): FootFSM {
   return Object.freeze({ side, state, stateEnteredMs: 0 });
 }
 
+// Every state below is entered at t=0; the clock sits well past the §4b
+// reaction delays so the priority table can be tested on its own.
 function base(): GameState {
-  return initialGameState(0);
+  return Object.freeze({ ...initialGameState(0), nowMs: 5000 });
 }
 
 // -- TOP (defender) AI ------------------------------------------------------
@@ -166,9 +168,11 @@ describe("Top AI — idle fallback", () => {
     // and bottom two feet locked but 0 grips keeps priority 6 active
     // unless we bump top stamina below 0.5 so the pass-prep rule skips.
     // We want to test true idle: both feet UNLOCKED removes the
-    // bothFeetLocked condition in priority 6.
+    // bothFeetLocked condition in priority 6. With both feet off the guard is
+    // OPEN, so the pass commit (priority 3b, closed guard only) stays out too.
     const g: GameState = Object.freeze({
       ...base(),
+      guard: "OPEN" as const,
       bottom: Object.freeze({
         ...initialActorState(0),
         leftFoot: foot("L", "UNLOCKED"),
@@ -303,5 +307,20 @@ describe("opponentIntent role wiring", () => {
   it("idle top helper references", () => {
     expect(idle("L").state).toBe("IDLE");
     expect(foot("L", "LOCKED").state).toBe("LOCKED");
+  });
+});
+
+// -- Reaction delay (§4b) ---------------------------------------------------
+
+describe("AI reaction delay", () => {
+  it("does not reach for the first grip until the pause has passed", () => {
+    const early: GameState = Object.freeze({ ...initialGameState(0), nowMs: 100 });
+    const out = opponentIntent(early, "Bottom");
+    if (out.role !== "Bottom") throw new Error("role");
+    expect(out.intent.grip.l_hand_target).toBe(null);
+    const late: GameState = Object.freeze({ ...initialGameState(0), nowMs: 1400 });
+    const out2 = opponentIntent(late, "Bottom");
+    if (out2.role !== "Bottom") throw new Error("role");
+    expect(out2.intent.grip.l_hand_target).toBe("SLEEVE_R");
   });
 });

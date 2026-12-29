@@ -79,7 +79,7 @@
 /* Session-end result: a banner at the top, not a box over the fighters. */
 .overlay-result {
     justify-content: flex-start;
-    padding-top: 24px;
+    padding-top: 124px;  /* below the match scoreboard and the referee's call */
 }
 
 .overlay-result .overlay-text {

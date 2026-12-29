@@ -313,7 +313,7 @@ namespace BJJSimulator
             return n;
         }
 
-        private static HandFSM EnterRetract(HandFSM prev, long nowMs)
+        public static HandFSM EnterRetract(HandFSM prev, long nowMs)
         {
             var n = prev;
             n.State           = HandState.Retract;

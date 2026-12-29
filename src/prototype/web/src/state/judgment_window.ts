@@ -302,7 +302,8 @@ export function tickJudgmentWindow(
           state: "CLOSED" as const,
           stateEnteredMs: tick.nowMs,
           candidates: Object.freeze([]),
-          cooldownUntilMs: tick.nowMs + timing.cooldownMs,
+          // Never shortens a longer cooldown already set (a countered attack).
+          cooldownUntilMs: Math.max(prev.cooldownUntilMs, tick.nowMs + timing.cooldownMs),
           firedBy: null,
         });
         events.push({ kind: "WINDOW_CLOSED" });

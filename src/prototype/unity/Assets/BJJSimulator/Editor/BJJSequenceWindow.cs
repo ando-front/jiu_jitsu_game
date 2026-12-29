@@ -74,14 +74,15 @@ namespace BJJSimulator.EditorTools
         static void RemovePreview()
         {
             var rig = FindRig();
-            if (rig == null) return;
+            if (rig == null) { PurgePreviewRigs(); return; }
             var binder = rig.GetComponent<BJJHumanoidPoseBinder>();
             if (binder != null) binder.Restore();
             var gi = rig.GetComponent<BJJGiDresser>();
             if (gi != null) gi.Clear();
             RevertBones(BJJHumanoidPoseBinder.FindAvatar("Avatar_Bottom"));
             RevertBones(BJJHumanoidPoseBinder.FindAvatar("Avatar_Top"));
-            if (rig.name == PreviewName) { DestroyImmediate(rig.gameObject); return; }
+            if (rig.name == PreviewName) { PurgePreviewRigs(); return; }
+            PurgePreviewRigs();
             var chars = rig.transform.Find("BJJPoseRig_Characters");
             if (chars != null) DestroyImmediate(chars.gameObject);
         }
@@ -96,7 +97,38 @@ namespace BJJSimulator.EditorTools
                 if (t != avatar.transform) PrefabUtility.RevertObjectOverride(t, InteractionMode.AutomatedAction);
         }
 
-        static BJJPoseRig FindRig() => Object.FindAnyObjectByType<BJJPoseRig>();
+        // The scene's own rig wins over a stand-alone preview rig.
+        static BJJPoseRig FindRig()
+        {
+            BJJPoseRig preview = null;
+            foreach (var r in Object.FindObjectsByType<BJJPoseRig>(FindObjectsSortMode.None))
+            {
+                if (r.name != PreviewName) return r;
+                preview = r;
+            }
+            return preview;
+        }
+
+        // A preview rig is DontSave, so it outlives scene reloads and the switch
+        // into Play mode, where its boxes (materials gone) render magenta over
+        // the match. Drop every one of them, not just the first found.
+        static void PurgePreviewRigs()
+        {
+            foreach (var r in Resources.FindObjectsOfTypeAll<BJJPoseRig>())
+                if (r != null && r.name == PreviewName && !EditorUtility.IsPersistent(r))
+                    DestroyImmediate(r.gameObject);
+        }
+
+        // Works with the window closed too: nothing of the preview enters Play mode.
+        [InitializeOnLoadMethod]
+        static void GuardPlayMode()
+        {
+            EditorApplication.playModeStateChanged += change =>
+            {
+                if (change == PlayModeStateChange.ExitingEditMode || change == PlayModeStateChange.EnteredPlayMode)
+                    PurgePreviewRigs();
+            };
+        }
 
         // The scene may show the humanoid avatars instead of the BlockMan rig
         // (no BJJPoseRig on the GameManager). Then play on a stand-alone rig

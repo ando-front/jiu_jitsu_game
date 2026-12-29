@@ -21,6 +21,7 @@ namespace BJJSimulator.Platform
 
         // Japanese result line for the HUD overlay; empty while no session has ended.
         public string ResultLabel { get; private set; } = "";
+        public string HintLabel   { get; private set; } = "";
 
         void Awake()
         {
@@ -70,6 +71,21 @@ namespace BJJSimulator.Platform
                 case LifecycleEndReason.RoundTimeUp:
                     ResultLabel = "時間切れ";
                     break;
+                case LifecycleEndReason.MatchDecided:
+                    break;
+            }
+
+            HintLabel = "Space でもう一度";
+            if (_mgr.Mode == GameMode.Match)
+            {
+                var m = _mgr.Match;
+                if (m.Over) { ResultLabel = MatchResultLabel(m); HintLabel = "Space で新しい試合"; }
+                else
+                {
+                    if (life.EndReason == LifecycleEndReason.TechniqueFinished) ResultLabel = ResultLabel.Replace("　成功", "　2 点");
+                    else if (life.EndReason == LifecycleEndReason.PassSuccess) ResultLabel = "パスガード　3 点";
+                    HintLabel = _mgr.NextStartLabel + "（Space で飛ばす）";
+                }
             }
 
             if (id == null) return;
@@ -93,6 +109,24 @@ namespace BJJSimulator.Platform
             if (!_owning) return;
             _owning = false;
             _player.Stop();
+        }
+
+        public static string SideLabel(MatchSide s) => s == MatchSide.White ? "白" : "青";
+
+        public static string MatchResultLabel(MatchState m)
+        {
+            string w = SideLabel(m.Winner) + "の勝ち";
+            string score = m.White.Points + " - " + m.Blue.Points;
+            switch (m.ResultKind)
+            {
+                case MatchResultKind.Submission:       return "一本　" + TechniqueLabel(m.WinningTechnique) + "　" + w;
+                case MatchResultKind.Points:           return "時間切れ　ポイント " + score + " で" + w;
+                case MatchResultKind.Advantages:       return "時間切れ　アドバンテージ " + m.White.Advantages + " - " + m.Blue.Advantages + " で" + w;
+                case MatchResultKind.Penalties:        return "時間切れ　反則の少ない" + w;
+                case MatchResultKind.RefereeDecision:  return "時間切れ　レフェリー判定で" + w;
+                case MatchResultKind.Disqualification: return "反則 4 回で失格　" + w;
+                default:                               return "";
+            }
         }
 
         static string SequenceIdFor(Technique t)
