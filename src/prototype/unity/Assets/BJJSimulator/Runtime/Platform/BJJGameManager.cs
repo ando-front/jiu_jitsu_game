@@ -107,7 +107,7 @@ namespace BJJSimulator.Platform
             {
                 if ((side == MatchSide.White) != WhiteIsBottom) return "（上）";
                 OpenGuardKind k = _og.Kind;
-                return k == OpenGuardKind.None ? "（下）" : "（下・" + OpenGuardOps.GuardName(k) + "）";
+                return k == OpenGuardKind.None ? "（下）" : "（" + OpenGuardOps.GuardName(k).Replace("ガード", "") + "）";
             }
             return (side == MatchSide.White) == WhiteIsBottom ? "（下）" : "（上）";
         }
@@ -189,6 +189,7 @@ namespace BJJSimulator.Platform
         private void EnterStanding()
         {
             _openGuard = false; _ogNext = OgNext.None;
+            LastOpenGuardEvents = System.Array.Empty<OpenGuardEvent>();
             _standing = true;
             _stand = StandOps.Initial(NowMs());
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
@@ -504,6 +505,9 @@ namespace BJJSimulator.Platform
             float t = Time.time * 1000f, p = v.Progress, pass = v.PassProgress;
             OpenGuardTechnique tech = v.Technique;
             ScenePoses poses;
+            // Guards without a pass of their own borrow the toreando / knee-slice
+            // finish once the pass is under way (the springs ease across).
+            bool passing = pass > 0.35f;
             switch (kind)
             {
                 case OpenGuardKind.Spider:
@@ -513,6 +517,33 @@ namespace BJJSimulator.Platform
                 case OpenGuardKind.Lasso:
                     poses = BJJPose.ComputeLassoGuardPoses(t, tech == OpenGuardTechnique.LassoSweep ? p : 0f,
                                                            tech == OpenGuardTechnique.Omoplata ? p : 0f, pass);
+                    break;
+                case OpenGuardKind.Butterfly:
+                    poses = passing ? BJJPose.ComputeLassoGuardPoses(t, 0f, 0f, pass)
+                                    : BJJPose.ComputeButterflyGuardPoses(t, tech == OpenGuardTechnique.ButterflySweep ? p : 0f);
+                    break;
+                case OpenGuardKind.CollarSleeve:
+                    poses = passing ? BJJPose.ComputeSpiderGuardPoses(t, 0f, 0f, pass)
+                          : tech == OpenGuardTechnique.Omoplata && p > 0.3f ? BJJPose.ComputeLassoGuardPoses(t, 0f, p)
+                          : BJJPose.ComputeCollarSleeveGuardPoses(t, tech == OpenGuardTechnique.Triangle ? p : 0f);
+                    break;
+                case OpenGuardKind.ReverseDeLaRiva:
+                    poses = passing ? BJJPose.ComputeDlrGuardPoses(t, 0f, pass)
+                                    : BJJPose.ComputeReverseDlrGuardPoses(t, tech == OpenGuardTechnique.ReverseDeLaRivaSweep ? p : 0f);
+                    break;
+                case OpenGuardKind.HalfGuard:
+                    poses = passing ? BJJPose.ComputeLassoGuardPoses(t, 0f, 0f, pass)
+                          : tech == OpenGuardTechnique.HalfGuardSweep && p > 0.35f ? BJJPose.ComputeButterflyGuardPoses(t, p)
+                          : BJJPose.ComputeHalfGuardPoses(t, tech == OpenGuardTechnique.CloseGuard ? p : 0f);
+                    break;
+                case OpenGuardKind.XGuard:
+                    poses = passing ? BJJPose.ComputeDlrGuardPoses(t, 0f, pass)
+                                    : BJJPose.ComputeXGuardPoses(t, tech == OpenGuardTechnique.XGuardSweep ? p : 0f);
+                    break;
+                case OpenGuardKind.SingleLegX:
+                    poses = passing ? BJJPose.ComputeDlrGuardPoses(t, 0f, pass)
+                                    : BJJPose.ComputeSingleXPoses(t, tech == OpenGuardTechnique.SingleLegXSweep ? p : 0f,
+                                                                  tech == OpenGuardTechnique.StraightAnkleLock ? p : 0f);
                     break;
                 default:
                     poses = tech == OpenGuardTechnique.Berimbolo
