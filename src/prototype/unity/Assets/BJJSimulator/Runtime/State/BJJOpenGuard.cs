@@ -23,6 +23,7 @@ namespace BJJSimulator
     {
         None, Spider, Lasso, DeLaRiva,
         Butterfly, CollarSleeve, ReverseDeLaRiva, HalfGuard, XGuard, SingleLegX,
+        Saddle,   // inside sankaku: reached only by the Imanari roll (match_rules_v1 §立ち技)
     }
 
     // What the bottom's hands can hold. At most two at a time.
@@ -52,6 +53,7 @@ namespace BJJSimulator
         StraightAnkleLock,
         SmashPass, HalfGuardPass, BackStepPass,
         LegDragPass, StackPass,
+        SaddleSweep,
         BullfighterPass = ToreandoPass,   // the same pass under its other name (toreando / bullhorn)
     }
 
@@ -275,6 +277,21 @@ namespace BJJSimulator
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "膝を抜く", ClearMs = 1000,
                 Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1250, AltPass = OpenGuardTechnique.BackStepPass,
+            },
+            new OpenGuardSpec
+            {
+                // The heel hook is not here: it is illegal under the IBJJF gi rules this game follows.
+                Kind = OpenGuardKind.Saddle, Name = "サドル",
+                Ankle = true, FootLabel = "腿の付け根で両脚を三角に組む", EnterMs = 500, FromScratch = false,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.SaddleSweep,       "起き上がって上を取る", OpenGuardResult.Sweep,      1100, 1, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.StraightAnkleLock, "アキレス腱固め",       OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                },
+                Switches = new[] { OpenGuardKind.SingleLegX },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
+                StripLabel = "足を抱える手を切る", ClearLabel = "膝を抜く", ClearMs = 1000,
+                Pass = OpenGuardTechnique.BackStepPass, PassName = "バックステップパス", PassMs = 1250, AltPass = OpenGuardTechnique.KneeSlicePass,
             },
         };
 

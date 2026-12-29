@@ -620,7 +620,7 @@ namespace BJJSimulator.Platform
                     if (_stand.LegEntry)
                     {
                         // Show the guard this frame: the roll ends on exactly this picture.
-                        EnterOpenGuardFormed(OpenGuardKind.SingleLegX);
+                        EnterOpenGuardFormed(OpenGuardKind.Saddle);
                         ShowOpenGuard(NowMs());
                     }
                     else if (!(sl && co)) EnterOpenGuard(sl ? 1 : 0, co);
@@ -716,7 +716,7 @@ namespace BJJSimulator.Platform
                     close, sleeve, collar,
                     S("引き込む", "C", going, "袖と襟の両方を持って引き込むとクローズドガード。片方だけならオープンガードになる"),
                 }}; break;
-                case 5: line = new ProtoLine { Name = StandLessonNames[5], Goal = "転がって足に絡み、シングルエックスに入る", Steps = new[]
+                case 5: line = new ProtoLine { Name = StandLessonNames[5], Goal = "転がって足に絡み、サドルに入る", Steps = new[]
                 {
                     S(walk + "で中間まで近づく（近すぎない）", "", (mid && gap >= StandOps.ImanariMinGap) || going, "0.9〜1.6 m の間合いから入る"),
                     S("イマナリロール", "V", going, "相手に襟を持たれていると止められやすい"),
@@ -877,7 +877,7 @@ namespace BJJSimulator.Platform
             if (_player != null) _player.Stop();
         }
 
-        // Straight into a formed guard (an Imanari roll lands in single-leg X).
+        // Straight into a formed guard (an Imanari roll lands in the saddle).
         private void EnterOpenGuardFormed(OpenGuardKind kind)
         {
             EnterOpenGuard(0, false);
@@ -1100,6 +1100,11 @@ namespace BJJSimulator.Platform
                     poses = passing ? BJJPose.ComputeXGuardPoses(t, 0f, pass)
                                     : BJJPose.ComputeXGuardPoses(t, tech == OpenGuardTechnique.XGuardSweep ? p : 0f);
                     break;
+                case OpenGuardKind.Saddle:
+                    poses = passing ? BJJPose.ComputeSaddlePoses(t, 0f, 0f, pass)
+                                    : BJJPose.ComputeSaddlePoses(t, tech == OpenGuardTechnique.SaddleSweep ? p : 0f,
+                                                                 tech == OpenGuardTechnique.StraightAnkleLock ? p : 0f);
+                    break;
                 case OpenGuardKind.SingleLegX:
                     poses = passing ? BJJPose.ComputeSingleXPoses(t, 0f, 0f, pass)
                                     : BJJPose.ComputeSingleXPoses(t, tech == OpenGuardTechnique.SingleLegXSweep ? p : 0f,
@@ -1244,7 +1249,7 @@ namespace BJJSimulator.Platform
                     break;
                 case StandEventKind.LegEntry:
                     Tell(e.By, true, "足を取った（イマナリロール）", "足を取られた",
-                         "シングルレッグエックスから攻める", "足を抜いてパスを狙う");
+                         "サドルから攻める（アキレス腱固め・上を取る）", "足を抜いてパスを狙う");
                     break;
                 case StandEventKind.AttackWhiffed:
                     Tell(e.By, false, atk + "が空振り", "相手の" + atk + "が空振り",

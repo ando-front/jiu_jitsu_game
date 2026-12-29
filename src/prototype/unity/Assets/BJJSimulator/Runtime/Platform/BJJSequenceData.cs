@@ -39,8 +39,8 @@ namespace BJJSimulator.Platform
                     new StepData { Caption = "前足の外側へ一歩踏んで角度を作り、後ろの膝を落として沈む。前脚と同じ側の手を、下から相手の膝裏に差し入れて抱える。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
                     new StepData { Caption = "反対の手をマットに着き、脚を抱えた側の肩を前足の外側に入れる。首ではなく肩で、脚の外側を回る。", MoveMs = 550f, HoldMs = 200f, HasVia = true },
                     new StepData { Caption = "抱えた脚を離さずに肩の上で逆さになる。背中を相手の脚に向け、両脚を頭の上から振り込む。", MoveMs = 800f, HoldMs = 200f, HasVia = true },
-                    new StepData { Caption = "相手の膝の下に背中で着く。外の脚を腰の前に通し、内の脚を膝の裏に掛ける。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
-                    new StepData { Caption = "抱えていた腕で足首を脇に締め、両脚で相手の脚をはさむ。シングルレッグエックスの完成。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
+                    new StepData { Caption = "相手の膝の下に背中で着く。外の脚を腰の前に通し、内の脚を膝の裏に掛けて、相手を尻もちに崩す。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "相手の脚を自分の体の反対側へ引き込み、両脚を腿の付け根で三角に組む。サドル（内側の足絡み）の完成。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
                 },
             },
             new SequenceData

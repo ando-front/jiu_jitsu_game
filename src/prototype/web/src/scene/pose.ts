@@ -2233,6 +2233,55 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
 // `lock` 0..1 instead falls back for the straight ankle lock: the foot is
 // trapped in the armpit, the hips bridge and the back arches.
 const SINGLEX_STOPS = [0, 0.4, 0.75, 1] as const;
+// Saddle (inside sankaku / cross ashi): the opponent sat down, their +x leg pulled
+// across the attacker's body to the far hip; the attacker on the back beside that
+// hip, both legs triangled round the thigh. `lock` = straight ankle lock (hips
+// through, back arched); `out` = coming up on top (the single-leg X finish).
+export function computeSaddlePoses(tMs: number, out = 0, lock = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeSaddlePoses(tMs), SINGLE_X_PASS, (p) => computeDlrGuardPoses(tMs, 0, p));
+  const k = ease(clamp01(lock));
+  const B = BOTTOM_PLACEMENT;
+  const T = TOP_PLACEMENT;
+  const w = neutralDraft(breathOscillator(tMs, 0.5), kneelLeg(0.44));
+  const u = neutralDraft(breathOscillator(tMs, 0.45, Math.PI * 0.6), kneelLeg(0.44));
+
+  // Opponent: on the seat, leaning back on both hands, the free foot planted.
+  const uz = -0.62;
+  u.pelvisX = 0.10; u.pelvisY = 0.17; u.pelvisZ = topZ(uz);
+  u.pelvisPitch = -0.45 - 0.15 * k; u.torsoPitch = 0.30; u.headPitch = 0.35;
+  const trapped: V3 = [-0.12, 0.30 + 0.04 * k, 0.06];
+  u.legR = legReach(u, T, "R", trapped, [0.20, 0.90, -0.20], 0.3);
+  u.legL = legReach(u, T, "L", [-0.36, 0.07, -0.22], [-0.45, 0.80, -0.30], 0);
+  const sunkU = 0.04 - lowestJointY(u, T);
+  if (sunkU > 0) u.pelvisY += sunkU;
+  u.armL = armReach(u, T, "L", [-0.26, 0.03, uz - 0.34], 0.1, 0.2);
+  u.armR = armReach(u, T, "R", [0.40, 0.03, uz - 0.32], 0.1, 0.2);
+  const uf = computeBodyFrames(u, T);
+
+  // Attacker: hips tight to the trapped hip, turned a little toward the leg.
+  w.pelvisX = 0.20; w.pelvisY = 0.17 + 0.05 * k; w.pelvisZ = -0.26 - 0.04 * k;
+  w.pelvisPitch = -Math.PI / 2 - 0.20 - 0.20 * k;
+  w.pelvisRoll = -0.25;
+  w.torsoPitch = 0.30 - 0.40 * k; w.headPitch = 0.35 - 0.35 * k;
+  // The outside (+x) leg goes over the top of the thigh at the hip; the inside
+  // leg comes up between the legs and its foot locks under that knee: the triangle.
+  const hipTop = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.02, 0.20, 0.16]));
+  w.legL = legReach(w, B, "L", hipTop, [0.60, 0.55, -0.35], 0.4);
+  const wl = computeBodyFrames(w, B);
+  w.legR = legReach(w, B, "R", v3add(wl.kneeL, [-0.02, -0.12, -0.04]), [-0.10, 0.45, -0.50], 0.8);
+  const sunkW = 0.04 - lowestJointY(w, B);
+  if (sunkW > 0) w.pelvisY += sunkW;
+  // Both arms hold the foot to the chest on the far side.
+  w.armR = armReach(w, B, "R", v3add(trapped, [-0.03, 0.04, 0.02]), 0.25, 0.95);
+  w.armL = armReach(w, B, "L", v3add(trapped, [0.08, 0.02, -0.06]), 0.25, 0.95);
+
+  const o = clamp01(out);
+  if (o <= 0) return { bottom: w, top: u };
+  const up = computeSingleXPoses(tMs, 0.6 + 0.4 * o);
+  const wgt = ease(o / 0.6);
+  return { bottom: lerpBodyPose(w, up.bottom, wgt), top: lerpBodyPose(u, up.top, wgt) };
+}
+
 // Imanari roll: a rolling entry from standing onto the opponent's lead (+x) leg.
 // 0 = standing just outside the lead foot, out of grip range; 0.18 = angle step
 // outside that foot and level change, the same-side (+x) arm going underhand behind
@@ -2241,8 +2290,8 @@ const SINGLEX_STOPS = [0, 0.4, 0.75, 1] as const;
 // leg, over that shoulder), hips driving up and
 // over (0.48: the legs still trail behind); 0.58 = inverted on the shoulder beside
 // the leg, back to the opponent, the legs coming over the top; 0.80 = landing on the back under the knee, the outside leg across
-// the hip and the inside leg behind the knee; 1 = the single-leg X the game goes on
-// from (computeSingleXPoses). The pelvis pitch runs a full forward roll, written
+// the hip and the inside leg behind the knee; 1 = the saddle the game goes on
+// from (computeSaddlePoses): the opponent has sat down. The pelvis pitch runs a full forward roll, written
 // from −2π so that it ends on the supine angle without a wrap: start it with a snap.
 // `gap` is the distance the roll starts from (the opponent stays at z = −0.25).
 // `miss` = the opponent got the hips back: they step away and nothing is caught.
@@ -2255,7 +2304,7 @@ export function computeImanariRollPoses(tMs: number, roll = 0, gap = 1.30, miss 
   const T = TOP_PLACEMENT;
   const far = Math.min(1.6, Math.max(0.9, gap)) - 1.30;
   const dz: V3 = [0, 0, far * keyed(a, K, [1, 0.7, 0.35, 0.175, 0, 0, 0])];
-  const end = computeSingleXPoses(tMs);
+  const end = computeSaddlePoses(tMs);
   const w = neutralDraft(breathOscillator(tMs, 0.5), kneelLeg(0.44));
   let u = neutralDraft(breathOscillator(tMs, 0.45, Math.PI * 0.6), kneelLeg(0.44));
 
@@ -2287,15 +2336,14 @@ export function computeImanariRollPoses(tMs: number, roll = 0, gap = 1.30, miss 
   // Legs. The +x (outside) leg steps outside the lead foot, drives the roll, and
   // comes over across the front of the hip; the other trails, then hooks the knee.
   // Both feet arc round behind the hips (0.48 → 0.58), never through them.
-  const hipFront = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.15, -0.08, 0.10]));
-  const insideKnee = v3add(uf.kneeR, [-0.07, 0.0, -0.06]);
+  // The last two keys are where the saddle has the feet (over the thigh; locked under the knee).
   w.legL = legReach(w, B, "L",
-    v3add(keyed3(a, K, [[0.44, 0.07, 0.90], [0.60, 0.07, 0.64], [0.64, 0.08, 0.64], [0.62, 0.45, 0.72], [0.50, 0.95, 0.55], hipFront, hipFront]), dz),
-    keyed3(a, K, [[0.52, 0.5, 0.6], [0.70, 0.5, 0.3], [0.78, 0.4, 0.2], [0.80, 0.7, 0.5], [0.78, 0.95, 0.3], [0.70, 0.55, 0.0], [0.70, 0.45, 0.0]]),
+    v3add(keyed3(a, K, [[0.44, 0.07, 0.90], [0.60, 0.07, 0.64], [0.64, 0.08, 0.64], [0.62, 0.45, 0.72], [0.50, 0.95, 0.55], [0.14, 0.75, -0.38], [0.13, 0.42, -0.53]]), dz),
+    keyed3(a, K, [[0.52, 0.5, 0.6], [0.70, 0.5, 0.3], [0.78, 0.4, 0.2], [0.80, 0.7, 0.5], [0.78, 0.95, 0.3], [0.70, 0.60, -0.2], [0.60, 0.55, -0.35]]),
     keyed(a, K, [0, 0, 0.3, 0.3, 0.3, 0.2, 0.2]));
   w.legR = legReach(w, B, "R",
-    v3add(keyed3(a, K, [[0.24, 0.07, 1.20], [0.34, 0.07, 1.22], [0.42, 0.50, 1.15], [0.36, 0.95, 0.85], [0.24, 1.05, 0.50], v3add(insideKnee, [0, 0.12, 0.06]), insideKnee]), dz),
-    keyed3(a, K, [[0.26, 0.5, 0.9], [0.34, 0.06, 0.95], [0.38, 0.5, 0.8], [0.20, 0.7, 0.6], [0.00, 0.9, 0.5], [-0.35, 0.6, 0.1], [-0.35, 0.5, 0.1]]),
+    v3add(keyed3(a, K, [[0.24, 0.07, 1.20], [0.34, 0.07, 1.22], [0.42, 0.50, 1.15], [0.36, 0.95, 0.85], [0.24, 1.05, 0.50], [0.42, 0.62, -0.28], [0.42, 0.39, -0.46]]), dz),
+    keyed3(a, K, [[0.26, 0.5, 0.9], [0.34, 0.06, 0.95], [0.38, 0.5, 0.8], [0.20, 0.7, 0.6], [0.00, 0.9, 0.5], [-0.10, 0.6, -0.3], [-0.10, 0.45, -0.50]]),
     keyed(a, K, [0, 0.6, 0.4, 0.4, 0.4, 0.8, 0.9]));
 
   // Arms. The +x arm (same side as the leg) goes underhand behind the lead knee and
