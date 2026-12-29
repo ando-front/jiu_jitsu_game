@@ -48,23 +48,71 @@ namespace BJJSimulator.Platform
             index = ((index % 6) + 6) % 6;
             Mode = index == 0 ? GameMode.Practice : GameMode.Match;
             if (index > 0) Belt = (Belt)(index - 1);
-            Match = MatchOps.Initial(Belt);
+            ResetMatchState();
             // The AI fights at the belt of the match; practice keeps the tuned default.
             if (Provider != null) Provider.AiSkill = Mode == GameMode.Match ? (int)Belt / 4f : 0.5f;
+            if (PromptRow > PromptRows - 1) PromptRow = PromptRows - 1;
         }
+
+        // Who is fighting (athlete_attributes_v1): weight class and age division
+        // of the player and of the opponent. Both wear the belt of the match.
+        public WeightClass PlayerWeight = WeightClass.Middle, OpponentWeight = WeightClass.Middle;
+        public AgeDivision PlayerAge = AgeDivision.Adult, OpponentAge = AgeDivision.Adult;
+        public AthleteProfile PlayerProfile => AthleteProfile.Of(Belt, PlayerWeight, PlayerAge);
+        public AthleteProfile OpponentProfile => AthleteProfile.Of(Belt, OpponentWeight, OpponentAge);
+        bool PlayerIsBlue => Lifecycle != null && Lifecycle.SelectedRole == PlayerRole.Top;
+        public AthleteProfile WhiteProfile => PlayerIsBlue ? OpponentProfile : PlayerProfile;
+        public AthleteProfile BlueProfile => PlayerIsBlue ? PlayerProfile : OpponentProfile;
+        public int MatchMinutes => AthleteOps.MatchMinutes(PlayerProfile, OpponentProfile);
+
+        private void ResetMatchState()
+        {
+            MatchState m = MatchOps.Initial(Belt);
+            if (Mode == GameMode.Match) m.LengthMs = MatchMinutes * 60f * 1000f;
+            Match = m;
+        }
+
+        // Prompt menu cursor: 0 mode, 1 role, then (match only) own weight, own
+        // age, opponent's weight, opponent's age.
+        public int PromptRow;
+        public int PromptRows => Mode == GameMode.Match ? 6 : 2;
+        public void PromptMove(int d) { PromptRow = Mathf.Clamp(PromptRow + d, 0, PromptRows - 1); }
+        public void PromptChange(int d)
+        {
+            switch (PromptRow)
+            {
+                case 0: SetModeIndex(ModeIndex + d); break;
+                case 1: Lifecycle.CycleRole(d); break;
+                case 2: PlayerWeight = (WeightClass)Wrap((int)PlayerWeight + d, 9); break;
+                case 3: PlayerAge = (AgeDivision)Wrap((int)PlayerAge + d, 9); break;
+                case 4: OpponentWeight = (WeightClass)Wrap((int)OpponentWeight + d, 9); break;
+                case 5: OpponentAge = (AgeDivision)Wrap((int)OpponentAge + d, 9); break;
+            }
+            if (PromptRow >= 2) ResetMatchState();
+        }
+        static int Wrap(int v, int n) => ((v % n) + n) % n;
+
+        static readonly string[] WeightNames = { "ルースター", "ライトフェザー", "フェザー", "ライト", "ミドル", "ミディアムヘビー", "ヘビー", "スーパーヘビー", "ウルトラヘビー" };
+        static readonly string[] AgeNames = { "ジュベニル", "アダルト", "マスター1", "マスター2", "マスター3", "マスター4", "マスター5", "マスター6", "マスター7" };
+        public static string WeightLabel(WeightClass w)
+        {
+            float kg = AthleteOps.WeightLimitKg(w);
+            return WeightNames[(int)w] + (w == WeightClass.UltraHeavy || kg <= 0f || kg > 500f ? "（無制限）" : "（〜" + kg.ToString("F1") + " kg）");
+        }
+        public static string AgeLabel(AgeDivision a) => AgeNames[(int)a];
         public string ModeLabel
         {
             get
             {
                 if (Mode == GameMode.Practice) return "練習";
                 string[] belts = { "白帯", "青帯", "紫帯", "茶帯", "黒帯" };
-                return "試合　" + belts[(int)Belt] + " " + MatchOps.MinutesFor(Belt) + " 分";
+                return "試合　" + belts[(int)Belt] + " " + MatchMinutes + " 分";
             }
         }
 
         private void StartMatch()
         {
-            Match = MatchOps.Initial(Belt);
+            ResetMatchState();
             _sub = default(SubmissionState);
             BJJStage.Reset();
             if (Mode == GameMode.Match) EnterStanding();
@@ -217,6 +265,8 @@ namespace BJJSimulator.Platform
             LastOpenGuardEvents = System.Array.Empty<OpenGuardEvent>();
             _standing = true;
             _stand = StandOps.Initial(NowMs());
+            _stand.White.Mods = StandMods.Of(WhiteProfile, BlueProfile);
+            _stand.Blue.Mods = StandMods.Of(BlueProfile, WhiteProfile);
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
             if (_player != null) _player.Stop();
             ShowStanding(true);
@@ -968,14 +1018,14 @@ namespace BJJSimulator.Platform
             float x = probe.Ls.X;
             bool crossedLeft  = _lastPromptLsX > -0.6f && x <= -0.6f;
             bool crossedRight = _lastPromptLsX <  0.6f && x >=  0.6f;
-            if (crossedLeft)  Lifecycle.CycleRole(-1);
-            if (crossedRight) Lifecycle.CycleRole(+1);
+            if (crossedLeft)  PromptChange(-1);
+            if (crossedRight) PromptChange(+1);
             _lastPromptLsX = x;
 
-            // LS up/down picks the mode: practice, or a match at each belt's length.
+            // LS up/down moves between the rows of the menu.
             float y = probe.Ls.Y;
-            if (_lastPromptLsY <  0.6f && y >=  0.6f) SetModeIndex(ModeIndex - 1);
-            if (_lastPromptLsY > -0.6f && y <= -0.6f) SetModeIndex(ModeIndex + 1);
+            if (_lastPromptLsY <  0.6f && y >=  0.6f) PromptMove(-1);
+            if (_lastPromptLsY > -0.6f && y <= -0.6f) PromptMove(+1);
             _lastPromptLsY = y;
         }
 

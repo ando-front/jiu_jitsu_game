@@ -127,7 +127,7 @@ namespace BJJSimulator.Platform
 
         static readonly string[] BottomDirs = { "押す", "引く", "腰を左へ", "腰を右へ" };
         static readonly string[] TopDirs = { "ベース", "起こす", "正対", "" };
-        static readonly string[] PromptDirs = { "モード", "モード", "役割", "役割" };
+        static readonly string[] PromptDirs = { "上の項目", "下の項目", "変える", "変える" };
 
         float _fpsT, _fps; int _fpsN;
 

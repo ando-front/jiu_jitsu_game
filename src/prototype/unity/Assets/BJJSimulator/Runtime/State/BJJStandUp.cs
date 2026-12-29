@@ -46,8 +46,32 @@ namespace BJJSimulator
         public float Weak;           // loosened by a failed break or a failed snap-down
     }
 
+    // What the athlete's build does to the standing exchange (BJJAthlete.cs).
+    // All zero = not set = neutral.
+    public struct StandMods
+    {
+        public float Speed, ReachMul, GripBreak, Yield;   // multipliers; Yield = share of being dragged (0.5 = even)
+        public long  WindowDeltaMs;                        // added to the defender's window when this athlete attacks
+        public float SpeedOr1 => Speed > 0f ? Speed : 1f;
+        public float ReachOr1 => ReachMul > 0f ? ReachMul : 1f;
+        public float GripBreakOr1 => GripBreak > 0f ? GripBreak : 1f;
+        public float YieldOrHalf => Yield > 0f ? Yield : 0.5f;
+
+        public static StandMods Of(AthleteProfile self, AthleteProfile opp)
+        {
+            AthleteTraits t = AthleteOps.TraitsFor(self);
+            AthleteMatchup m = AthleteOps.Matchup(self, opp);
+            return new StandMods
+            {
+                Speed = t.Speed, ReachMul = AthleteOps.ActionTimeMul(t), GripBreak = m.GripBreak,
+                Yield = m.TetherYield, WindowDeltaMs = m.ShotWindowDeltaMs,
+            };
+        }
+    }
+
     public struct StandFighter
     {
+        public StandMods Mods;
         public float X, Z;           // mat coordinates, metres, centre of the mat = origin
         public StandGrip Sleeve, Collar;
         public long BreakReadyMs, NoShotUntilMs, NoSprawlUntilMs;
@@ -117,17 +141,17 @@ namespace BJJSimulator
             && !(f.Sleeve.State == StandGripState.Held && f.Collar.State == StandGripState.Held);
 
         public static long SnapWindow(StandFighter attacker, StandFighter defender) =>
-            Math.Max(MinAttackWindowMs, SnapWindowMs
+            Math.Max(MinAttackWindowMs, SnapWindowMs + attacker.Mods.WindowDeltaMs
                 + (defender.Collar.State == StandGripState.Held ? SnapVsCollarMs : 0)
                 + (attacker.Sleeve.State == StandGripState.Held ? SnapWithSleeveMs : 0));
 
         public static long SweepWindow(StandFighter attacker, StandFighter defender) =>
-            Math.Max(MinAttackWindowMs, SweepWindowMs
+            Math.Max(MinAttackWindowMs, SweepWindowMs + attacker.Mods.WindowDeltaMs
                 + (defender.Walk > 0.5f ? SweepVsWalkingMs : 0)
                 + (defender.Low ? SweepVsLowMs : SweepVsHighMs));
 
         public static long ImanariWindow(StandFighter attacker, StandFighter defender) =>
-            Math.Max(MinAttackWindowMs, ImanariWindowMs
+            Math.Max(MinAttackWindowMs, ImanariWindowMs + attacker.Mods.WindowDeltaMs
                 + (defender.Low ? LowDefenceMs : HighDefenceMs)
                 + (defender.Collar.State == StandGripState.Held ? ImanariVsCollarMs : 0)
                 - (defender.Advance > 0.5f ? SteppingInPenaltyMs : 0));
@@ -135,7 +159,7 @@ namespace BJJSimulator
         // How long the defender has to sprawl on a shot started now.
         public static long ShotWindow(StandFighter shooter, StandFighter defender, float gap)
         {
-            long w = ShotWindowBaseMs
+            long w = ShotWindowBaseMs + shooter.Mods.WindowDeltaMs
                 - (shooter.Sleeve.State == StandGripState.Held ? SleeveShotBonusMs : 0)
                 + (defender.Collar.State == StandGripState.Held ? CollarDefenceMs : 0)
                 + (long)(Math.Max(0f, gap - 1.0f) * LongShotMsPerMetre)
@@ -174,7 +198,9 @@ namespace BJJSimulator
                     if (Outside(s.White) || Outside(s.Blue))
                     {
                         events.Add(new StandEvent { Kind = StandEventKind.OutOfBounds, By = Outside(s.White) ? MatchSide.White : MatchSide.Blue });
-                        return Initial(nowMs);
+                        StandState r = Initial(nowMs);
+                        r.White.Mods = s.White.Mods; r.Blue.Mods = s.Blue.Mods;
+                        return r;
                     }
 
                     float gap = s.Gap;
@@ -303,7 +329,7 @@ namespace BJJSimulator
             float ox = opp.X - f.X, oz = opp.Z - f.Z;
             float od = (float)Math.Sqrt(ox * ox + oz * oz);
             f.Advance = len > 0.1f && od > 1e-4f ? (mx * ox + mz * oz) / (od * len) : 0f;
-            float step = (tied ? TiedSpeed : FreeSpeed) * (f.Low ? LowSpeed : 1f) * (f.Frame ? FrameSpeed : 1f) * dtMs / 1000f;
+            float step = (tied ? TiedSpeed : FreeSpeed) * f.Mods.SpeedOr1 * (f.Low ? LowSpeed : 1f) * (f.Frame ? FrameSpeed : 1f) * dtMs / 1000f;
             if (f.Advance < -0.5f) step *= BackwardFactor;     // backing up is slower than walking in
             f.X += mx * step; f.Z += mz * step;
             f.Stride += len * step * 9f;                       // one step ≈ 0.35 m
@@ -321,16 +347,18 @@ namespace BJJSimulator
             if (d < 1e-4f) { dx = 0f; dz = 1f; d = 1f; s.White.Z += min * 0.5f; s.Blue.Z -= min * 0.5f; return; }
             float want = d < min ? min : (tied && d > TetherGap ? TetherGap : d);
             if (want == d) return;
-            float k = (want - d) * 0.5f / d;
-            s.White.X += dx * k; s.White.Z += dz * k;
-            s.Blue.X  -= dx * k; s.Blue.Z  -= dz * k;
+            // The heavier, stronger one gives less ground.
+            float yw = s.White.Mods.YieldOrHalf, yb = s.Blue.Mods.YieldOrHalf, sum = yw + yb;
+            float k = (want - d) / d;
+            s.White.X += dx * k * yw / sum; s.White.Z += dz * k * yw / sum;
+            s.Blue.X  -= dx * k * yb / sum; s.Blue.Z  -= dz * k * yb / sum;
         }
 
         static void Grips(ref StandFighter f, StandFighter opp, StandInput i, MatchSide who, float gap, long nowMs, List<StandEvent> events)
         {
             // A framing arm is easy to catch; a framed collar is hard to reach; a low head is close.
-            long sleeveMs = opp.Frame ? ReachVsFrameSleeveMs : ReachMs;
-            long collarMs = FrameActive(opp, f) ? ReachVsFrameCollarMs : opp.Low ? ReachVsLowCollarMs : ReachMs;
+            long sleeveMs = (long)((opp.Frame ? ReachVsFrameSleeveMs : ReachMs) * f.Mods.ReachOr1);
+            long collarMs = (long)((FrameActive(opp, f) ? ReachVsFrameCollarMs : opp.Low ? ReachVsLowCollarMs : ReachMs) * f.Mods.ReachOr1);
             Grip(ref f.Sleeve, i.Sleeve && !f.Frame, i.Sleeve, who, StandGripKind.Sleeve, gap, nowMs, sleeveMs, events);
             Grip(ref f.Collar, i.Collar && !f.Frame, i.Collar, who, StandGripKind.Collar, gap, nowMs, collarMs, events);
         }
@@ -364,7 +392,7 @@ namespace BJJSimulator
             bool takeCollar = co && (!sl || opp.Collar.SinceMs >= opp.Sleeve.SinceMs);
             StandGripKind kind = takeCollar ? StandGripKind.Collar : StandGripKind.Sleeve;
             float depth = GripDepth(takeCollar ? opp.Collar : opp.Sleeve, nowMs);
-            if (depth > GripBreakable && me.Advance >= -0.5f)
+            if (depth > GripBreakable * me.Mods.GripBreakOr1 && me.Advance >= -0.5f)
             {
                 if (takeCollar) opp.Collar.Weak += BreakLoosens; else opp.Sleeve.Weak += BreakLoosens;
                 me.BreakReadyMs = nowMs + FailedBreakCooldownMs;

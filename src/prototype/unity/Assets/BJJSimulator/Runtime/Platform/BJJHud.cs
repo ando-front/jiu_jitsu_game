@@ -253,16 +253,28 @@ namespace BJJSimulator.Platform
 
         string PromptText()
         {
-            string mode = "モード: " + _mgr.ModeLabel, role = "役割: " + RoleLabel(_mgr.Lifecycle.SelectedRole);
+            var rows = new System.Collections.Generic.List<string>
+            {
+                "モード: " + _mgr.ModeLabel,
+                "役割: " + RoleLabel(_mgr.Lifecycle.SelectedRole),
+            };
+            if (_mgr.PromptRows > 2)
+            {
+                rows.Add("自分の階級: " + BJJGameManager.WeightLabel(_mgr.PlayerWeight));
+                rows.Add("自分の年齢: " + BJJGameManager.AgeLabel(_mgr.PlayerAge));
+                rows.Add("相手の階級: " + BJJGameManager.WeightLabel(_mgr.OpponentWeight));
+                rows.Add("相手の年齢: " + BJJGameManager.AgeLabel(_mgr.OpponentAge));
+            }
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < rows.Count; i++)
+                sb.Append(i == _mgr.PromptRow ? "▶ " : "　 ").Append(rows[i]).Append(i == _mgr.PromptRow ? " ◀" : "").Append('\n');
             switch (BJJVirtualKeys.LastDevice)
             {
-                case InputDeviceKind.Gamepad:
-                    return mode + "　（左スティック上下で切替）\n" + role + "　（左スティック左右で切替）\n\nA で開始";
-                case InputDeviceKind.Touch:
-                    return mode + "　（スティック上下で切替）\n" + role + "　（スティック左右で切替）\n\n「開始」で始める";
-                default:
-                    return mode + "　（W / S で切替）\n" + role + "　（A / D で切替）\n\nSpace で開始";
+                case InputDeviceKind.Gamepad: sb.Append("\n左スティック上下で項目、左右で変更　A で開始"); break;
+                case InputDeviceKind.Touch:   sb.Append("\nスティック上下で項目、左右で変更　「開始」で始める"); break;
+                default:                      sb.Append("\nW / S で項目、A / D で変更　Space で開始"); break;
             }
+            return sb.ToString();
         }
     }
 }
