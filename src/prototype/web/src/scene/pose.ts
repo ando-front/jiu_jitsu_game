@@ -1735,17 +1735,21 @@ export function computeHalfGuardPoses(tMs: number, recover = 0): ScenePoses {
     mix3(mix3(v3add(trappedKnee, [0.10, 0.16, -0.20]), shield, ease(r / 0.5)), behind(-0.05), wrapP),
     [0.44, 0.50, uz + 0.25], mix(0.2, 0.55, wrapP));
   // Underhook on the trapped side, the other forearm framing at the neck;
-  // both finish on the collar and sleeve.
+  // both finish on the sleeves.
   const uf2 = uf;
   const neck = v3add(uf2.headPos, m3MulV(uf2.torsoRot, [0, -0.12, 0.08]));
   const backOf = v3add(uf2.torsoPos, m3MulV(uf2.torsoRot, [-0.16, 0.22, -0.10]));
-  w[armKey(mx)] = armReach(w, B, mx, mix3(backOf, uf2.handL, e), 0.2, 0.9);
-  w[armKey(px)] = armReach(w, B, px, mix3(neck, gripZoneAnchor("COLLAR_R", uf2)!, e), 0.2, 0.9);
   // Opponent: cross-face and an underhook of their own, then posting on the
   // hips once the guard is back.
   const wf = computeBodyFrames(w, B);
   u.armR = armReach(u, T, "R", mix3([0.22, 0.05, 0.62], v3add(wf.pelvisPos, [0.26, 0.12, -0.03]), e), 0.1, mix(0.9, 0.3, e));
   u.armL = armReach(u, T, "L", mix3([-0.30, 0.05, 0.40], v3add(wf.pelvisPos, [-0.26, 0.12, -0.03]), e), 0.1, mix(0.6, 0.3, e));
+  // The guard closes on both sleeves: the opponent's wrists are posted on the
+  // hips, which is where the hands can actually reach (the collar of an
+  // upright opponent is out of range from the back).
+  const posted = computeBodyFrames(u, T);
+  w[armKey(mx)] = armReach(w, B, mx, mix3(backOf, posted.handL, e), 0.2, 0.9);
+  w[armKey(px)] = armReach(w, B, px, mix3(neck, posted.handR, e), 0.2, 0.9);
   return { bottom: w, top: u };
 }
 

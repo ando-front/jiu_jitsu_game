@@ -319,12 +319,14 @@ namespace BJJSimulator.Platform
                 V(0.44f, 0.50f, uz + 0.25f), Lerp(0.2f, 0.55f, wrapP)));
             Vector3 neck = uf.HeadPos + uf.TorsoRot.MulV(V(0f, -0.12f, 0.08f));
             Vector3 backOf = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.16f, 0.22f, -0.10f));
-            GripZoneAnchor(GripZone.CollarR, uf, out Vector3 collar);
-            SetArm(ref w, mx, ArmReach(w, B, mx, V3Lerp(backOf, uf.HandL, e), 0.2f, 0.9f));
-            SetArm(ref w, px, ArmReach(w, B, px, V3Lerp(neck, collar, e), 0.2f, 0.9f));
             BodyFrames wf = ComputeBodyFrames(w, B);
             u.ArmR = ArmReach(u, T, 'R', V3Lerp(V(0.22f, 0.05f, 0.62f), wf.PelvisPos + V(0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.9f, 0.3f, e));
             u.ArmL = ArmReach(u, T, 'L', V3Lerp(V(-0.30f, 0.05f, 0.40f), wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.6f, 0.3f, e));
+            // The guard closes on both sleeves (the posted wrists are in reach;
+            // an upright opponent's collar is not).
+            BodyFrames posted = ComputeBodyFrames(u, T);
+            SetArm(ref w, mx, ArmReach(w, B, mx, V3Lerp(backOf, posted.HandL, e), 0.2f, 0.9f));
+            SetArm(ref w, px, ArmReach(w, B, px, V3Lerp(neck, posted.HandR, e), 0.2f, 0.9f));
             return new ScenePoses { Bottom = w, Top = u };
         }
 
