@@ -131,12 +131,13 @@ namespace BJJSimulator.Platform
             }
 
             a.PelvisY = 0.16f;
-            a.PelvisZ = -0.43f + c * 0.08f; // closes chest to back for the choke
+            a.PelvisZ = -0.33f - c * 0.02f; // closes chest to back for the choke
             // Seated facing +z, leaning back: a half-turn of roll and the pitch
             // carried past upright (see the omoplata turn). Do not normalise.
             a.PelvisPitch = -Mathf.PI + 0.28f + g * 0.14f;
             a.PelvisRoll = Mathf.PI;
-            a.TorsoPitch = 0.20f + c * 0.20f;
+            a.TorsoPitch = 0.38f + c * 0.02f;
+            a.TorsoRoll = c * 0.05f;
             a.HeadPitch = 0.25f;
             BodyFrames df = ComputeBodyFrames(d, T);
             char px = PlusXSide(a, B);
@@ -144,7 +145,7 @@ namespace BJJSimulator.Platform
             {
                 char side = i == 0 ? px : Other(px);
                 float sx = i == 0 ? 1f : -1f;
-                SetLeg(ref a, side, LegReach(a, B, side, V(sx * 0.11f, 0.21f, 0.24f), V(sx * 0.42f, 0.40f, -0.05f), -0.3f));
+                SetLeg(ref a, side, LegReach(a, B, side, V(sx * 0.11f, 0.26f, 0.19f), V(sx * 0.42f, 0.40f, -0.05f), -0.3f));
             }
             Vector3 chest = df.TorsoPos + df.TorsoRot.MulV(V(0f, 0.30f, 0.15f));
             Vector3 farShoulder = df.ShoulderL.x < df.ShoulderR.x ? df.ShoulderL : df.ShoulderR;
@@ -153,10 +154,13 @@ namespace BJJSimulator.Platform
             // to the far side of the neck.
             Vector3 underChin = df.HeadPos + df.TorsoRot.MulV(V(0.02f, -0.14f, 0.14f));
             Vector3 farNeck = V3Lerp(farShoulder, df.HeadPos + df.TorsoRot.MulV(V(-0.10f, -0.13f, 0.0f)), 0.7f);
-            ArmPose seatbelt = ArmReach(a, B, px, chest + V(-0.04f, 0f, 0f), 0.2f + g * 0.4f, 0.95f);
+            Vector3 nearShoulder = df.ShoulderL.x < df.ShoulderR.x ? df.ShoulderR : df.ShoulderL;
+            Vector3 overPole = nearShoulder + df.TorsoRot.MulV(V(0.01f, 0.15f, 0.01f));
+            Vector3 underPole = farShoulder + df.TorsoRot.MulV(V(-0.17f, -0.17f, 0.07f));
+            ArmPose seatbelt = ArmReach(a, B, px, chest + V(0.01f, 0f, 0f), 0.2f + g * 0.4f, 0.95f, overPole);
             ArmPose wrapped = ArmReach(a, B, px, farNeck, 0.2f + g * 0.4f, 0.95f, underChin);
             SetArm(ref a, px, LerpArm(seatbelt, wrapped, c));
-            SetArm(ref a, Other(px), ArmReach(a, B, Other(px), V3Lerp(chest + V(-0.01f, -0.03f, 0.01f), occiput, c), 0.2f + g * 0.3f, Lerp(0.95f, 0.3f, c)));
+            SetArm(ref a, Other(px), ArmReach(a, B, Other(px), V3Lerp(chest + V(0.02f, 0.02f, 0.055f), occiput, c), 0.2f + g * 0.3f, Lerp(0.95f, 0.3f, c), underPole));
             Vector3 throat = df.HeadPos + df.TorsoRot.MulV(V(0f, -0.13f, 0.09f));
             for (int i = 0; i < 2; i++)
             {
@@ -182,9 +186,9 @@ namespace BJJSimulator.Platform
             over.PelvisX = Lerp(-0.44f, 0f, e);
             over.PelvisY = Lerp(0.38f, 0.39f, e) + arc * 0.10f - dp * 0.03f;
             over.PelvisZ = TopZ(Lerp(0.28f, 0.12f, e));
-            over.PelvisPitch = Lerp(Mathf.PI / 2f, 0.25f, e) + dp * 0.45f;
+            over.PelvisPitch = Lerp(Mathf.PI / 2f, 0.35f, e) + dp * 0.45f;
             over.PelvisRoll = Lerp(-Mathf.PI / 2f, 0f, e);
-            over.TorsoPitch = Lerp(0.12f, 0.20f, e) + dp * 0.35f;
+            over.TorsoPitch = Lerp(0.12f, 0.40f, e) + dp * 0.35f;
             over.HeadPitch = Lerp(-0.25f, 0.35f, e);
             over.HeadYaw = Lerp(0.35f, 0f, e);
             Vector3 crossKnee = V3Lerp(V(-0.26f, 0.06f, 0.02f), V(0.30f, KneeOnMat, 0.24f), e) + V(0f, arc * 0.30f, 0f);
@@ -196,7 +200,7 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(under, B);
             Vector3 collarP = uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f));
             Vector3 collarM = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.06f, 0.44f, 0.11f));
-            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.16f, 0.14f, 0.66f), collarP, e), dp * 0.4f, 0.95f);
+            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), collarP, e), dp * 0.4f, 0.95f);
             over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), collarM, e), dp * 0.4f, Lerp(0.3f, 0.95f, e));
             BodyFrames of = ComputeBodyFrames(over, T);
             for (int i = 0; i < 2; i++)
@@ -204,7 +208,7 @@ namespace BJJSimulator.Platform
                 char side = i == 0 ? 'L' : 'R';
                 Vector3 sh = i == 0 ? uf.ShoulderL : uf.ShoulderR;
                 float sx = sh.x == 0f ? 1f : SignOrZero(sh.x);
-                Vector3 frame = of.PelvisPos + V(sx * 0.15f, -0.02f, 0.10f);
+                Vector3 frame = of.PelvisPos + V(sx * 0.05f, 0.10f, 0.175f);
                 Vector3 elbowPush = of.TorsoPos + of.TorsoRot.MulV(V(sx * 0.20f, 0.30f, 0.10f));
                 ArmPose solved = ArmReach(under, B, side, V3Lerp(frame, elbowPush, dp), 0.2f + dp * 0.3f, 0.7f);
                 SetArm(ref under, side, LerpArm(GetArm(under, side), solved, e));
@@ -232,7 +236,7 @@ namespace BJJSimulator.Platform
             Vector3 frameHand = far == 'L' ? uf.HandL : uf.HandR;
             Vector3 wrist = V3Lerp(V3Lerp(frameHand, V(0.50f, 0.05f, 0.68f), pinned), V(0.54f, 0.05f, 0.46f), cr);
             SetArm(ref under, far, ArmReach(under, B, far, wrist, 0.2f + cr * 0.5f, 0.8f));
-            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.16f, 0.14f, 0.66f), wrist + V(0f, 0.04f, 0f), pinned), 0.2f + cr * 0.3f, 0.95f);
+            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), wrist + V(0f, 0.04f, 0f), pinned), 0.2f + cr * 0.3f, 0.95f);
             over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), wrist + V(-0.05f, 0.05f, -0.05f), threaded), 0.2f + cr * 0.3f, Lerp(0.3f, 0.95f, threaded));
             return new ScenePoses { Bottom = under, Top = over };
         }
@@ -248,20 +252,19 @@ namespace BJJSimulator.Platform
             over.PelvisX = Lerp(-0.44f, -0.20f, e);
             over.PelvisY = Lerp(0.38f, 0.52f, e);
             over.PelvisZ = TopZ(Lerp(0.28f, 0.10f, e));
-            over.PelvisPitch = Lerp(Mathf.PI / 2f, 0.20f, e);
+            over.PelvisPitch = Lerp(Mathf.PI / 2f, 0.45f, e);
             over.PelvisRoll = Lerp(-Mathf.PI / 2f, 0f, e);
             over.PelvisYaw = 0.45f * e;
-            over.TorsoPitch = Lerp(0.12f, 0.22f, e);
+            over.TorsoPitch = Lerp(0.12f, 0.62f, e);
             over.HeadPitch = Lerp(-0.25f, 0.45f, e);
             over.HeadYaw = Lerp(0.35f, 0.2f, e);
-            Vector3 knee = V3Lerp(V(-0.26f, 0.06f, 0.02f), V(0.10f, 0.29f, 0.20f), e);
-            over.LegR = LegAim(over, T, 'R', knee, V3Lerp(V(-0.60f, 0.05f, 0f), V(-0.24f, 0.21f, 0.02f), e), Lerp(0.6f, 0.3f, e));
+            Vector3 knee = V3Lerp(V(-0.26f, 0.06f, 0.02f), V(0.16f, 0.29f, 0.25f), e);
+            over.LegR = LegAim(over, T, 'R', knee, V3Lerp(V(-0.60f, 0.05f, 0f), V(-0.24f, 0.225f, 0.02f), e), Lerp(0.6f, 0.3f, e));
             over.LegL = LegReach(over, T, 'L', V3Lerp(V(-1.13f, 0.04f, 0.49f), V(-0.70f, 0.06f, -0.22f), e), V(-0.75f, 0.55f, 0.20f), Lerp(-0.5f, 0f, e));
             LiftClear(ref over, T);
             BodyFrames uf = ComputeBodyFrames(under, B);
-            Vector3 nearKnee = uf.KneeL.x < uf.KneeR.x ? uf.KneeL : uf.KneeR;
-            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.16f, 0.14f, 0.66f), uf.TorsoPos + uf.TorsoRot.MulV(V(0.05f, 0.44f, 0.11f)), e), 0.1f, 0.95f);
-            over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), nearKnee + V(0f, 0.05f, 0f), e), 0.1f, Lerp(0.3f, 0.9f, e));
+            over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), uf.TorsoPos + uf.TorsoRot.MulV(V(0.05f, 0.44f, 0.11f)), e), 0.1f, 0.95f);
+            over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), knee + V(-0.06f, 0.09f, 0.03f), e), 0.1f, Lerp(0.3f, 0.9f, e));
             for (int i = 0; i < 2; i++)
             {
                 char side = i == 0 ? 'L' : 'R';
@@ -284,11 +287,11 @@ namespace BJJSimulator.Platform
             BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
 
-            u.PelvisX = Lerp(0.10f, 0f, e);
-            u.PelvisY = Lerp(0.30f, 0.43f, e);
+            u.PelvisX = Lerp(0.13f, 0f, e);
+            u.PelvisY = Lerp(0.38f, 0.43f, e);
             float uz = Lerp(-0.30f, -0.35f, e);
             u.PelvisZ = TopZ(uz);
-            u.PelvisPitch = Lerp(0.55f, 0f, e);
+            u.PelvisPitch = Lerp(0.555f, 0f, e);
             u.TorsoPitch = Lerp(0.75f, 0.50f, e);
             u.HeadPitch = 0.3f;
             u.LegL = LegAim(u, T, 'L', V3Lerp(V(-0.06f, KneeOnMat, uz + 0.24f), V(-0.24f, KneeOnMat, uz + 0.20f), e),
@@ -298,11 +301,11 @@ namespace BJJSimulator.Platform
             LiftClear(ref u, T);
 
             float lk = Smooth((r - 0.6f) / 0.4f);
-            w.PelvisX = -0.05f * (1f - e) - shrimp * 0.16f;
+            w.PelvisX = -0.10f * (1f - e) - shrimp * 0.16f;
             w.PelvisY = Lerp(0.17f, 0.32f, lk);
             w.PelvisZ = shrimp * 0.08f;
             w.PelvisPitch = -Mathf.PI / 2f + Lerp(SupineUnlockedPitch, SupineLockedPitch, lk);
-            w.PelvisYaw = Lerp(0.55f, 0f, e) + shrimp * 0.25f;
+            w.PelvisYaw = Lerp(0.505f, 0f, e) + shrimp * 0.25f;
             w.TorsoPitch = Lerp(0.25f, 0.10f, e);
             w.HeadPitch = 0.45f;
             BodyFrames uf = ComputeBodyFrames(u, T);
@@ -313,16 +316,16 @@ namespace BJJSimulator.Platform
             Vector3 trappedKnee = V(-0.06f, KneeOnMat, uz + 0.24f);
             Vector3 shield = uf.PelvisPos + V(0.10f, 0.02f, 0.16f);
             float wrapP = Smooth((r - 0.55f) / 0.45f);
-            SetLeg(ref w, mx, LegReach(w, B, mx, V3Lerp(trappedKnee + V(-0.02f, 0.10f, -0.26f), behindP, wrapP),
+            SetLeg(ref w, mx, LegReach(w, B, mx, V3Lerp(trappedKnee + V(-0.01f, 0.07f, -0.325f), behindP, wrapP),
                 V(-0.42f, 0.50f, uz + 0.25f), Lerp(0.4f, 0.55f, wrapP)));
             SetLeg(ref w, px, LegReach(w, B, px,
-                V3Lerp(V3Lerp(trappedKnee + V(0.10f, 0.16f, -0.20f), shield, Smooth(r / 0.5f)), behindM, wrapP),
+                V3Lerp(V3Lerp(trappedKnee + V(0.15f, 0.16f, -0.185f), shield, Smooth(r / 0.5f)), behindM, wrapP),
                 V(0.44f, 0.50f, uz + 0.25f), Lerp(0.2f, 0.55f, wrapP)));
-            Vector3 neck = uf.HeadPos + uf.TorsoRot.MulV(V(0f, -0.12f, 0.08f));
-            Vector3 backOf = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.16f, 0.22f, -0.10f));
+            Vector3 neck = uf.HeadPos + uf.TorsoRot.MulV(V(-0.005f, -0.20f, 0.085f));
+            Vector3 backOf = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.08f, 0.235f, -0.10f));
             BodyFrames wf = ComputeBodyFrames(w, B);
-            u.ArmR = ArmReach(u, T, 'R', V3Lerp(V(0.22f, 0.05f, 0.62f), wf.PelvisPos + V(0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.9f, 0.3f, e));
-            u.ArmL = ArmReach(u, T, 'L', V3Lerp(V(-0.30f, 0.05f, 0.40f), wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.6f, 0.3f, e));
+            u.ArmR = ArmReach(u, T, 'R', V3Lerp(V(0.16f, 0.13f, 0.62f), wf.PelvisPos + V(0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.9f, 0.3f, e));
+            u.ArmL = ArmReach(u, T, 'L', V3Lerp(V(-0.38f, 0.05f, 0.375f), wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), e), 0.1f, Lerp(0.6f, 0.3f, e));
             // The guard closes on both sleeves (the posted wrists are in reach;
             // an upright opponent's collar is not).
             BodyFrames posted = ComputeBodyFrames(u, T);
@@ -356,11 +359,11 @@ namespace BJJSimulator.Platform
             }
             LiftClear(ref d, T);
 
-            a.PelvisY = Lerp(0.47f, 0.16f, e);
-            a.PelvisZ = Lerp(-0.62f, -0.43f, e);
+            a.PelvisY = Lerp(0.56f, 0.16f, e);
+            a.PelvisZ = Lerp(-0.72f, -0.33f, e);
             a.PelvisPitch = -Mathf.PI - Lerp(0.75f, -0.28f, e);
             a.PelvisRoll = Mathf.PI;
-            a.TorsoPitch = 0.20f;
+            a.TorsoPitch = Lerp(0.20f, 0.38f, e);
             a.HeadPitch = 0.25f;
             char px = PlusXSide(a, B);
             for (int i = 0; i < 2; i++)
@@ -368,15 +371,19 @@ namespace BJJSimulator.Platform
                 char side = i == 0 ? px : Other(px);
                 float sx = i == 0 ? 1f : -1f;
                 SetLeg(ref a, side, LegReach(a, B, side,
-                    V3Lerp(V(sx * 0.30f, 0.05f, -0.98f), V(sx * 0.11f, 0.21f, 0.24f), e),
+                    V3Lerp(V(sx * 0.30f, 0.05f, -0.98f), V(sx * 0.11f, 0.26f, 0.19f), e),
                     V3Lerp(V(sx * 0.34f, 0f, -0.40f), V(sx * 0.42f, 0.40f, -0.05f), e), Lerp(0.6f, -0.3f, e)));
             }
             LiftClear(ref a, B);
 
             BodyFrames df = ComputeBodyFrames(d, T);
             Vector3 chest = df.TorsoPos + df.TorsoRot.MulV(V(0f, 0.30f, 0.15f));
-            SetArm(ref a, px, ArmReach(a, B, px, chest + V(-0.04f, 0f, 0f), 0.2f, 0.95f));
-            SetArm(ref a, Other(px), ArmReach(a, B, Other(px), chest + V(-0.01f, -0.03f, 0.01f), 0.2f, 0.95f));
+            Vector3 nearSh = df.ShoulderL.x < df.ShoulderR.x ? df.ShoulderR : df.ShoulderL;
+            Vector3 farSh = df.ShoulderL.x < df.ShoulderR.x ? df.ShoulderL : df.ShoulderR;
+            SetArm(ref a, px, ArmReach(a, B, px, chest + V(0.01f, 0f, 0f), 0.2f, 0.95f,
+                nearSh + df.TorsoRot.MulV(V3Lerp(V(0.14f, -0.20f, -0.05f), V(0.01f, 0.15f, 0.01f), e))));
+            SetArm(ref a, Other(px), ArmReach(a, B, Other(px), chest + V(0.02f, 0.02f, 0.055f), 0.2f, 0.95f,
+                farSh + df.TorsoRot.MulV(V3Lerp(V(-0.14f, -0.20f, -0.05f), V(-0.17f, -0.17f, 0.07f), e))));
             for (int i = 0; i < 2; i++)
             {
                 float sx = i == 0 ? -1f : 1f;

@@ -1199,7 +1199,7 @@ namespace BJJSimulator.Platform
             // the mat past the far hip. Hip-side knee tucked against the hip,
             // head-side leg sprawled on the toes. All by world target.
             BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
-            ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.16f, 0.14f, 0.66f), 0f, 1f);
+            ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.14f, 0.15f, 0.64f), 0f, 1f);
             ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', new Vector3(0.26f, 0.04f, 0.02f), 0f, 0.3f);
             float px = fr.PelvisPos.x, pz = fr.PelvisPos.z;
             LegPose tucked = LegAim(pose, TopPlacement, 'R', new Vector3(px + 0.18f, KneeOnMat, pz - 0.26f), new Vector3(px - 0.16f, 0.05f, pz - 0.28f), 0.6f);
@@ -1540,8 +1540,8 @@ namespace BJJSimulator.Platform
             };
             var over = new BodyPose
             {
-                PelvisY = 0.37f, PelvisZ = -1.08f, PelvisPitch = 0.22f,
-                TorsoPitch = 0.18f + breathB * 0.03f, HeadPitch = 0.35f, Breath = breathB,
+                PelvisY = 0.37f, PelvisZ = -1.08f, PelvisPitch = 0.32f,
+                TorsoPitch = 0.33f + breathB * 0.03f, HeadPitch = 0.35f, Breath = breathB,
                 ArmL = MkArm(0f, 0f, 0f, 0f), ArmR = MkArm(0f, 0f, 0f, 0f),
                 LegL = KneelLeg(0.44f), LegR = KneelLeg(0.44f),
             };
@@ -1553,7 +1553,7 @@ namespace BJJSimulator.Platform
                 LegPose ul = LegReach(under, TopPlacement, side, V(ux * 0.20f, 0.05f, -0.42f), V(ux * 0.22f, 0.50f, -0.62f));
                 if (i == 0) under.LegL = ul; else under.LegR = ul;
                 float ox = HipWorld(ComputeBodyFrames(over, BottomPlacement), sx).x; ox = ox > 0f ? 1f : (ox < 0f ? -1f : 1f);
-                LegPose ol = LegAim(over, BottomPlacement, side, V(ox * 0.30f, KneeOnMat, -1.24f), V(ox * 0.26f, 0.05f, -0.88f), 0.6f);
+                LegPose ol = LegAim(over, BottomPlacement, side, V(ox * 0.30f, KneeOnMat, -1.185f), V(ox * 0.26f, 0.05f, -0.825f), 0.6f);
                 if (i == 0) over.LegL = ol; else over.LegR = ol;
             }
             BodyFrames uf = ComputeBodyFrames(under, TopPlacement);
@@ -1565,7 +1565,7 @@ namespace BJJSimulator.Platform
                 Vector3 oSh = i == 0 ? of.ShoulderL : of.ShoulderR;
                 ArmPose oa = ArmReach(over, BottomPlacement, side, collar + V(SignOrZero(oSh.x) * 0.07f, 0.02f, 0f), 0.1f, 0.9f);
                 Vector3 uSh = i == 0 ? uf.ShoulderL : uf.ShoulderR;
-                ArmPose ua = ArmReach(under, TopPlacement, side, of.PelvisPos + V(SignOrZero(uSh.x) * 0.14f, -0.02f, -0.10f), 0.25f, 0.6f);
+                ArmPose ua = ArmReach(under, TopPlacement, side, of.PelvisPos + V(SignOrZero(uSh.x) * 0.14f, 0.10f, -0.10f), 0.25f, 0.6f);
                 if (i == 0) { over.ArmL = oa; under.ArmL = ua; } else { over.ArmR = oa; under.ArmR = ua; }
             }
             return new ScenePoses { Bottom = over, Top = under };
