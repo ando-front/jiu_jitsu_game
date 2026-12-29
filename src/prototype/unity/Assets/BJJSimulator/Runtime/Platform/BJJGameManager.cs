@@ -1496,7 +1496,7 @@ namespace BJJSimulator.Platform
             {
                 case Technique.Triangle: return guard == OpenGuardKind.Spider ? "spider_triangle" : "collar_sleeve_triangle";
                 case Technique.Omoplata: return "lasso_omoplata";
-                case Technique.StraightAnkleLock: return "single_x_ankle_lock";
+                case Technique.StraightAnkleLock: return guard == OpenGuardKind.Saddle ? "saddle_ankle_lock" : "single_x_ankle_lock";
                 default: return null;
             }
         }

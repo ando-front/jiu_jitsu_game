@@ -249,6 +249,7 @@ namespace BJJSimulator.Platform
             ["half_guard_recovery"] = Walk((t, s) => BJJPose.ComputeHalfGuardPoses(t, s), 0f, 0.35f, 0.65f, 1f),
             ["armbar"] = Walk((t, s) => BJJPose.ComputeArmbarPoses(t, s), 0f, 0.3f, 0.65f, 1f),
             ["single_x_ankle_lock"] = Walk((t, s) => BJJPose.ComputeSingleXPoses(t, 0f, s), 0f, 0.5f, 1f),
+            ["saddle_ankle_lock"] = Walk((t, s) => BJJPose.ComputeSaddlePoses(t, 0f, s), 0f, 0.5f, 1f),
             ["x_guard_sweep"] = Walk((t, s) => BJJPose.ComputeXGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
             ["single_x_sweep"] = Walk((t, s) => BJJPose.ComputeSingleXPoses(t, s, 0f), 0f, 0.4f, 0.75f, 1f),
             ["berimbolo"] = Walk((t, s) => BJJPose.ComputeBerimboloPoses(t, s), 0f, 0.3f, 0.6f, 0.85f, 1f),

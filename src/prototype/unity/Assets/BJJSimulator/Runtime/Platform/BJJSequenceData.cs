@@ -115,6 +115,16 @@ namespace BJJSimulator.Platform
             },
             new SequenceData
             {
+                Id = "saddle_ankle_lock", Label = "サドルからアキレス腱固め", Role = "下", Kind = "絞め・関節", From = "サドル（内側の足絡み）",
+                Steps = new[]
+                {
+                    new StepData { Caption = "サドル。尻もちをついた相手の腿の付け根で両脚を三角に組み、相手の足を体の反対側で抱える。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足首を脇の奥まで差し込み、手首の骨をアキレス腱に当てて両手を組む。組んだ脚で相手の腰を止める。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "両膝を締めたまま腰を突き上げて背中を反らす。アキレス腱を絞り上げて極める。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
                 Id = "rear_naked_choke", Label = "バックからの裸絞め", Role = "下", Kind = "絞め・関節", From = "バックコントロール",
                 Steps = new[]
                 {

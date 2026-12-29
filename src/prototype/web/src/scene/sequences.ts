@@ -25,6 +25,7 @@ import {
   computeOpponentMountPoses,
   computeReverseDlrGuardPoses,
   computeScenePoses,
+  computeSaddlePoses,
   computeSingleXPoses,
   computeSpiderGuardPoses,
   computeTakedownPoses,
@@ -253,6 +254,14 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       [0, "シングルエックスガード。相手の片脚を外側の脚で巻いて足を腰に当て、内側の足を膝裏に掛ける。足首は脇に抱える。"],
       [0.5, "足首を脇の奥まで差し込み、手首の骨をアキレス腱に当てて両手を組む。相手を後ろへ座らせる。"],
       [1, "抱えた脚の側へ少し体を倒し、腰を突き上げて背中を反らす。アキレス腱を絞り上げて極める。"],
+    ]),
+  },
+  {
+    id: "saddle_ankle_lock", label: "サドルからアキレス腱固め", role: "下", kind: "絞め・関節", from: "サドル（内側の足絡み）",
+    steps: walk((t, s) => computeSaddlePoses(t, 0, s), [
+      [0, "サドル。尻もちをついた相手の腿の付け根で両脚を三角に組み、相手の足を体の反対側で抱える。"],
+      [0.5, "足首を脇の奥まで差し込み、手首の骨をアキレス腱に当てて両手を組む。組んだ脚で相手の腰を止める。"],
+      [1, "両膝を締めたまま腰を突き上げて背中を反らす。アキレス腱を絞り上げて極める。"],
     ]),
   },
   {
