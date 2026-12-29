@@ -155,6 +155,9 @@ namespace BJJSimulator
             // The triangle is opened by the attacker's own move (the foot), so it is ready for it.
             if (BottomPlan(g) == Technique.Triangle && System.Array.IndexOf(g.JudgmentWindow.Candidates, Technique.Triangle) >= 0)
                 return Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 150, 450);
+            // The scissor sweep is the plan it set up for: it goes a little sooner.
+            if (BottomPlan(g) == Technique.ScissorSweep && System.Array.IndexOf(g.JudgmentWindow.Candidates, Technique.ScissorSweep) >= 0)
+                return Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 250, 700);
             return Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 350, 900);
         }
 
@@ -165,10 +168,10 @@ namespace BJJSimulator
                    ? Waited(g, g.CounterWindow.StateEnteredMs, 5, 80, 350)
                    : Waited(g, g.CounterWindow.StateEnteredMs, 5, 150, 700));
 
-        // opponent_ai §4.1b: a grip that sat there for 1.2 s before the window opened
+        // opponent_ai §4.1b: a grip that sat there for 0.8 s before the window opened
         // told the top what was coming — it is ready, and counters sooner.
         private static bool Seen(GameState g, HandFSM h)
-            => h.State == HandState.Gripped && g.CounterWindow.StateEnteredMs - h.StateEnteredMs >= 1200;
+            => h.State == HandState.Gripped && g.CounterWindow.StateEnteredMs - h.StateEnteredMs >= 800;
         private static bool ReadTheAttack(GameState g)
             // Even a telegraphed attack is read only half the time.
             => ThinkDelay(g.CounterWindow.StateEnteredMs, 14, 0, 10) < 5 &&

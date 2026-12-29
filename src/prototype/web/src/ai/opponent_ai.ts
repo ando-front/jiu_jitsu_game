@@ -119,6 +119,10 @@ function techniqueCommitReady(g: GameState): boolean {
   if (bottomPlan(g) === "TRIANGLE" && g.judgmentWindow.candidates.includes("TRIANGLE")) {
     return waited(g, g.judgmentWindow.stateEnteredMs, 4, 150, 450);
   }
+  // The scissor sweep is the plan it set up for: it goes a little sooner.
+  if (bottomPlan(g) === "SCISSOR_SWEEP" && g.judgmentWindow.candidates.includes("SCISSOR_SWEEP")) {
+    return waited(g, g.judgmentWindow.stateEnteredMs, 4, 250, 700);
+  }
   return waited(g, g.judgmentWindow.stateEnteredMs, 4, 350, 900);
 }
 
@@ -129,11 +133,11 @@ function counterCommitReady(g: GameState): boolean {
       : waited(g, g.counterWindow.stateEnteredMs, 5, 150, 700));
 }
 
-// opponent_ai §4.1b: a grip that sat there for 1.2 s before the window opened
+// opponent_ai §4.1b: a grip that sat there for 0.8 s before the window opened
 // told the top what was coming — it is ready, and counters sooner.
 function readTheAttack(g: GameState): boolean {
   const seen = (h: GameState["bottom"]["leftHand"]) =>
-    h.state === "GRIPPED" && g.counterWindow.stateEnteredMs - h.stateEnteredMs >= 1200;
+    h.state === "GRIPPED" && g.counterWindow.stateEnteredMs - h.stateEnteredMs >= 800;
   // Even a telegraphed attack is read only half the time.
   if (thinkDelay(g.counterWindow.stateEnteredMs, 14, 0, 10) >= 5) return false;
   return seen(g.bottom.leftHand) || seen(g.bottom.rightHand);

@@ -193,7 +193,16 @@ namespace BJJSimulator
 
             bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
             if (footOff)
-                a.Add(new ProtoAnswer { Label = "足を掛け直す", Key = "F", Warn = g.PassAttempt.Kind == PassAttemptKind.InProgress ? "パスされかけている" : "" });
+            {
+                // The foot cannot be hooked back for 0.9 s after it came off (state_machines §2.2).
+                var off = g.Bottom.LeftFoot.State == FootState.Unlocked ? g.Bottom.LeftFoot : g.Bottom.RightFoot;
+                long left = off.StateEnteredMs == BJJConst.SentinelTimeMs ? 0 : FootFSMOps.RehookDelayMs - (g.NowMs - off.StateEnteredMs);
+                string warn = g.PassAttempt.Kind == PassAttemptKind.InProgress ? "パスされかけている" : "";
+                if (left > 0)
+                    a.Add(new ProtoAnswer { Label = "足を掛け直す（あと " + (left / 1000f).ToString("0.0") + " 秒）", Key = "", Warn = warn });
+                else
+                    a.Add(new ProtoAnswer { Label = "足を掛け直す", Key = "F", Warn = warn });
+            }
 
             if (g.Top.PostureBreak.Y >= 0.3f && g.JudgmentWindow.State == JudgmentWindowState.Closed)
                 a.Add(new ProtoAnswer { Label = "相手が起きてきたら押し続ける", Key = "↑", Warn = "" });
