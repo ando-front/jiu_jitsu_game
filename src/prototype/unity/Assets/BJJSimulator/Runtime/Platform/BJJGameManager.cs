@@ -420,6 +420,8 @@ namespace BJJSimulator.Platform
             if (GetComponent<BJJMatchHud>() == null) gameObject.AddComponent<BJJMatchHud>();
             if (GetComponent<BJJMatchCamera>() == null) gameObject.AddComponent<BJJMatchCamera>();
             if (GetComponent<BJJMat>() == null) gameObject.AddComponent<BJJMat>();
+            if (GetComponent<BJJHumanoidPoseBinder>() != null && GetComponent<BJJFighterLook>() == null)
+                gameObject.AddComponent<BJJFighterLook>();
             if (GetComponent<BJJProtocolHud>() == null) gameObject.AddComponent<BJJProtocolHud>();
             if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJReferee>() == null)
                 gameObject.AddComponent<BJJReferee>();
