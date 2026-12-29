@@ -389,7 +389,7 @@ ControlLayer {
 | フラワースイープ | `両足LOCKED ∧ WRIST_* GRIPPED ∧ top.posture_break.sagittal ≥ 0.5` |
 | 三角絞め | `片足UNLOCKED ∧ top.arm_extracted の片側==true ∧ COLLAR_* GRIPPED` |
 | オモプラッタ | `SLEEVE_* 片手GRIPPED ∧ top.posture_break.sagittal ≥ 0.6 ∧ sign一致 ∧ ｜bottom_hip_yaw｜ ≥ π/3` |
-| ヒップバンプ | `top.posture_break.sagittal ≥ 0.7 ∧ bottom.hip_push ≥ 0.5 を 300ms維持` |
+| ヒップバンプ | `bottom.hip_push ≥ 0.5 を 300ms維持 ∧ ( top.posture_break.sagittal ≥ 0.7 ∨ ( 上が RECOVERY_HOLD 中 ∧ sagittal ≥ 0.3 ) )`（後半は protocol_layer_v1 §2） |
 | 十字絞め | `両COLLAR GRIPPED 強度≥0.7 ∧ ‖top.posture_break‖ ≥ 0.5` |
 
 ### 8.3 候補集合

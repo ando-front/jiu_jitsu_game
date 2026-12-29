@@ -85,6 +85,11 @@ namespace BJJSimulator.Platform
             _lblHandsGripped = root.Q<Label>("lbl-hands-gripped");
             _lblBreakMag     = root.Q<Label>("lbl-break-mag");
             _lblHipPush      = root.Q<Label>("lbl-hip-push");
+            _debugPanels = new[]
+            {
+                root.Q("panel-top-left"), root.Q("panel-top-right"),
+                root.Q("panel-bottom-left"), root.Q("panel-bottom-right"),
+            };
             _overlay    = root.Q("overlay");
             _lblOverlay = root.Q<Label>("lbl-overlay");
 
@@ -100,9 +105,19 @@ namespace BJJSimulator.Platform
             return false;
         }
 
+        // The debug read-outs (Layer A, intent, sim, event log) are off by default:
+        // the procedure board is what a player reads. F1 brings them back.
+        public bool ShowDebug;
+        private VisualElement[] _debugPanels;
+
         void Update()
         {
             if (!TryBind()) return;
+
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && kb.f1Key.wasPressedThisFrame) ShowDebug = !ShowDebug;
+            foreach (var panel in _debugPanels)
+                if (panel != null) panel.style.display = ShowDebug ? DisplayStyle.Flex : DisplayStyle.None;
 
             foreach (var ev in _mgr.LastStepEvents)
             {

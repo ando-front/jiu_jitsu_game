@@ -59,13 +59,25 @@ namespace BJJSimulator
 
         private const long RecoveryCycleMs = 3000, RecoveryOnMs = 1800;
 
+        // protocol_layer_v1 §3: with a grip on it, the top bases out (weight forward,
+        // no posturing up) under whatever else it is doing, so a break has to be
+        // worked for and each step leaves time for an answer.
+        public const float GuardedBaseWeight = 0.5f;
+        private static DefenseIntent Guarded(GameState g, DefenseIntent d)
+        {
+            bool gripped = g.Bottom.LeftHand.State == HandState.Gripped || g.Bottom.RightHand.State == HandState.Gripped;
+            if (gripped && g.Guard == GuardState.Closed && d.Hip.WeightForward == 0f && g.Top.Stamina >= 0.2f)
+                d.Hip = new TopHipIntent { WeightForward = GuardedBaseWeight, WeightLateral = d.Hip.WeightLateral };
+            return d;
+        }
+
         // §4.3: the defender goes for each grip once, a moment after it lands. A cut
         // that fails is not repeated on the same grip (no cut spam).
         private static bool CutChance(GameState g, long enteredMs)
         {
             if (enteredMs == BJJConst.SentinelTimeMs) return true; // entry time unknown
             long since = g.NowMs - enteredMs;
-            long d = ThinkDelay(enteredMs, 9, 1200, 2600);
+            long d = ThinkDelay(enteredMs, 9, 400, 1100);
             return since >= d && since < d + 250;
         }
 
@@ -118,7 +130,7 @@ namespace BJJSimulator
         private static bool CounterCommitReady(GameState g)
             => g.CounterWindow.State == CounterWindowState.Open &&
                g.CounterWindow.Candidates.Length > 0 &&
-               Waited(g, g.CounterWindow.StateEnteredMs, 5, 350, 900);
+               Waited(g, g.CounterWindow.StateEnteredMs, 5, 150, 700);
 
         public static AIOutput OpponentIntentFor(GameState game, AIOutputRole role)
         {
@@ -131,7 +143,7 @@ namespace BJJSimulator
                 return new AIOutput
                 {
                     Role             = AIOutputRole.Top,
-                    Defense          = TopDecide(game),
+                    Defense          = Guarded(game, TopDecide(game)),
                     ConfirmedCounter = counterCommit,
                 };
             }
@@ -169,12 +181,24 @@ namespace BJJSimulator
             // The top cannot fight for posture without a break: it works in bursts
             // (1.8 s on, 1.2 s off), which is when a deeper break can be built.
             if (g.Top.PostureBreak.Y >= 0.5f && g.NowMs % RecoveryCycleMs < RecoveryOnMs)
+            {
+                // protocol_layer_v1 §3: posturing up into a push hands over the hip bump.
+                // Read the push and base out instead — but misread it 3 bursts in 10.
+                bool misread = ThinkDelay(g.NowMs / RecoveryCycleMs, 13, 0, 10) < 3;
+                if (g.Sustained.HipPushMs >= 200f && !misread)
+                    return new DefenseIntent
+                    {
+                        Hip      = new TopHipIntent { WeightForward = 0.6f, WeightLateral = 0f },
+                        Base     = TopBaseIntent.Zero,
+                        Discrete = System.Array.Empty<DefenseDiscreteIntent>(),
+                    };
                 return new DefenseIntent
                 {
                     Hip      = new TopHipIntent { WeightForward = 1f, WeightLateral = 0f },
                     Base     = TopBaseIntent.Zero,
                     Discrete = new[] { new DefenseDiscreteIntent { Kind = DefenseDiscreteIntentKind.RecoveryHold } },
                 };
+            }
 
             // Priority 4: attacker has a GRIPPED hand and cut slot is free
             // Priority 3b (§4.5b): a foot has come unhooked → pin a bicep and a knee
@@ -384,8 +408,10 @@ namespace BJJSimulator
             Technique plan = BottomPlan(g);
             bool needsBreak =
                 plan == Technique.HipBump ? true                 // keeps pushing: the bump needs a sustained push
-                : plan == Technique.CrossCollar ? breakMag < 0.55f
-                : breakMag < 0.4f;
+                // Past the technique's own threshold, or the window flickers shut on
+                // the edge before the commit lands.
+                : plan == Technique.CrossCollar ? breakMag < 0.65f
+                : breakMag < 0.5f;
             if (grips == 2 && needsBreak && Waited(g, lastGripMs, 3, 500, 1000))
                 return new Intent
                 {

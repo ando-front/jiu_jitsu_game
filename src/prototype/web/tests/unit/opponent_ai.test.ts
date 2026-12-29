@@ -108,7 +108,7 @@ describe("Top AI — priority 4 cut attempt", () => {
   it("fires CUT_ATTEMPT on attacker's GRIPPED hand", () => {
     const g: GameState = Object.freeze({
       ...base(),
-      nowMs: 1600, // the one chance at this grip: 1561–1811 ms after it landed at 0
+      nowMs: 800, // the one chance at this grip: 761–1011 ms after it landed at 0
       bottom: Object.freeze({
         ...initialActorState(0),
         leftHand: gripped("L", "SLEEVE_R"),

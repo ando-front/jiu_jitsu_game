@@ -62,7 +62,7 @@ const RECOVERY_ON_MS = 1800;
 function cutChance(g: GameState, enteredMs: number): boolean {
   if (!Number.isFinite(enteredMs)) return true; // entry time unknown (sentinel)
   const since = g.nowMs - enteredMs;
-  const d = thinkDelay(enteredMs, 9, 1200, 2600);
+  const d = thinkDelay(enteredMs, 9, 400, 1100);
   return since >= d && since < d + 250;
 }
 
@@ -112,17 +112,29 @@ function techniqueCommitReady(g: GameState): boolean {
 
 function counterCommitReady(g: GameState): boolean {
   return g.counterWindow.state === "OPEN" && g.counterWindow.candidates.length > 0 &&
-    waited(g, g.counterWindow.stateEnteredMs, 5, 350, 900);
+    waited(g, g.counterWindow.stateEnteredMs, 5, 150, 700);
 }
 
 // Main entry.
 export function opponentIntent(game: GameState, role: "Bottom" | "Top"): AIOutput {
   if (role === "Top") {
     const counterCommit = counterCommitReady(game) ? game.counterWindow.candidates[0]! : null;
-    return { role: "Top", defense: topDecide(game), confirmedCounter: counterCommit };
+    return { role: "Top", defense: guarded(game, topDecide(game)), confirmedCounter: counterCommit };
   }
   const techniqueCommit = techniqueCommitReady(game) ? pickTechnique(game) : null;
   return { role: "Bottom", intent: bottomDecide(game), confirmedTechnique: techniqueCommit };
+}
+
+// protocol_layer_v1 §3: with a grip on it, the top bases out (weight forward,
+// no posturing up) under whatever else it is doing, so a break has to be worked
+// for and each step leaves time for an answer.
+export const GUARDED_BASE_WEIGHT = 0.5;
+function guarded(g: GameState, d: DefenseIntent): DefenseIntent {
+  const gripped = g.bottom.leftHand.state === "GRIPPED" || g.bottom.rightHand.state === "GRIPPED";
+  if (gripped && g.guard === "CLOSED" && d.hip.weight_forward === 0 && g.top.stamina >= 0.2) {
+    return Object.freeze({ ...d, hip: { weight_forward: GUARDED_BASE_WEIGHT, weight_lateral: d.hip.weight_lateral } });
+  }
+  return d;
 }
 
 // -- TOP side (defender) -----------------------------------------------------
@@ -144,6 +156,17 @@ function topDecide(g: GameState): DefenseIntent {
   // The top cannot fight for posture without a break: it works in bursts
   // (1.8 s on, 1.2 s off), which is when a deeper break can be built.
   if (g.top.postureBreak.y >= 0.5 && Math.trunc(g.nowMs) % RECOVERY_CYCLE_MS < RECOVERY_ON_MS) {
+    // protocol_layer_v1 §3: posturing up into a push hands over the hip bump.
+    // Read the push and base out instead — but misread it 3 bursts in 10.
+    const burst = Math.trunc(Math.trunc(g.nowMs) / RECOVERY_CYCLE_MS);
+    const misread = thinkDelay(burst, 13, 0, 10) < 3;
+    if (g.sustained.hipPushMs >= 200 && !misread) {
+      return Object.freeze({
+        hip: { weight_forward: 0.6, weight_lateral: 0 },
+        base: ZERO_DEFENSE_INTENT.base,
+        discrete: [],
+      });
+    }
     return Object.freeze({
       hip: { weight_forward: 1, weight_lateral: 0 },
       base: ZERO_DEFENSE_INTENT.base,
@@ -347,8 +370,10 @@ function bottomDecide(g: GameState): Intent {
   const plan = bottomPlan(g);
   const needsBreak =
     plan === "HIP_BUMP" ? true                       // keeps pushing: the bump needs a sustained push
-    : plan === "CROSS_COLLAR" ? breakMag < 0.55
-    : breakMag < 0.4;
+    // Past the technique's own threshold, or the window flickers shut on the
+    // edge before the commit lands.
+    : plan === "CROSS_COLLAR" ? breakMag < 0.65
+    : breakMag < 0.5;
   if (bottomGripsCount === 2 && needsBreak && waited(g, lastGripMs, 3, 500, 1000)) {
     return Object.freeze({
       hip: { hip_angle_target: 0, hip_push: plan === "HIP_BUMP" ? 1 : 0.6, hip_lateral: 0 },

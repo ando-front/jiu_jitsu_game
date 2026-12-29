@@ -1,0 +1,177 @@
+// PURE — procedures ("protocols") read off the GameState (protocol_layer_v1 §1).
+//
+// Nothing here changes the sim: it says how far each side's procedure has come,
+// what the opponent seems to be going for, and which answers are on the table.
+
+using System.Collections.Generic;
+
+namespace BJJSimulator
+{
+    public struct ProtoStep
+    {
+        public string Label;
+        public string Key;    // keyboard key for this move ("" = not a key press)
+        public bool   Done;
+    }
+
+    public struct ProtoLine
+    {
+        public string      Name;
+        public ProtoStep[] Steps;
+
+        public int DoneCount
+        {
+            get { int n = 0; for (int i = 0; i < Steps.Length && Steps[i].Done; i++) n++; return n; }
+        }
+    }
+
+    public struct ProtoAnswer
+    {
+        public string Label;
+        public string Key;
+        public string Warn;   // what this answer opens up ("" = nothing)
+    }
+
+    public static class ProtocolOps
+    {
+        static ProtoStep Step(string label, string key, bool done) => new ProtoStep { Label = label, Key = key, Done = done };
+
+        static bool IsSleeve(GripZone z) => z == GripZone.SleeveL || z == GripZone.SleeveR;
+        static bool IsCollar(GripZone z) => z == GripZone.CollarL || z == GripZone.CollarR;
+        static bool Holds(HandFSM h, System.Func<GripZone, bool> zone) => h.State == HandState.Gripped && zone(h.Target);
+
+        static bool WindowOffers(GameState g, Technique t)
+        {
+            if (g.JudgmentWindow.State != JudgmentWindowState.Open && g.JudgmentWindow.State != JudgmentWindowState.Opening) return false;
+            var c = g.JudgmentWindow.Candidates;
+            if (c == null) return false;
+            for (int i = 0; i < c.Length; i++) if (c[i] == t) return true;
+            return false;
+        }
+
+        public static string ZoneLabel(GripZone z)
+        {
+            if (IsSleeve(z)) return "袖";
+            if (IsCollar(z)) return "襟";
+            if (z == GripZone.Belt) return "帯";
+            if (z == GripZone.WristL || z == GripZone.WristR) return "手首";
+            return "";
+        }
+
+        // §1.1 — the attacker's procedures.
+        public static ProtoLine[] BottomLines(GameState g)
+        {
+            var l = g.Bottom.LeftHand; var r = g.Bottom.RightHand;
+            float mag = g.Top.PostureBreak.Magnitude, y = g.Top.PostureBreak.Y;
+            bool pushing = g.Sustained.HipPushMs >= 300f;
+
+            return new[]
+            {
+                new ProtoLine { Name = "シザースイープ", Steps = new[]
+                {
+                    Step("左手で袖をつかむ", "Q", Holds(l, IsSleeve)),
+                    Step("右手で襟をつかむ", "O", Holds(r, IsCollar)),
+                    Step("腰を押して崩す", "↑", mag >= 0.4f),
+                    Step("仕掛ける", "Space", WindowOffers(g, Technique.ScissorSweep)),
+                }},
+                new ProtoLine { Name = "十字絞め", Steps = new[]
+                {
+                    Step("左手で襟をつかむ", "W", Holds(l, IsCollar)),
+                    Step("右手で襟をつかむ", "O", Holds(r, IsCollar)),
+                    Step("腰を押して深く崩す", "↑", mag >= 0.5f),
+                    Step("仕掛ける", "Space", WindowOffers(g, Technique.CrossCollar)),
+                }},
+                new ProtoLine { Name = "ヒップバンプ", Steps = new[]
+                {
+                    Step("腰を押し続ける", "↑", pushing),
+                    Step("相手が上体を起こすのを待つ", "", y >= 0.7f || WindowOffers(g, Technique.HipBump)),
+                    Step("仕掛ける", "Space", WindowOffers(g, Technique.HipBump)),
+                }},
+            };
+        }
+
+        // §1.2 — the top's own procedure.
+        public static ProtoLine[] TopLines(GameState g)
+        {
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            bool passing = g.PassAttempt.Kind == PassAttemptKind.InProgress;
+            return new[]
+            {
+                new ProtoLine { Name = "パスガード", Steps = new[]
+                {
+                    Step("カウンターで足のロックを外させる", "Space", footOff || passing),
+                    Step("二頭と膝を抑えてパスを仕掛ける", "Space", passing),
+                    Step("5 秒抑え切る", "", false),
+                }},
+            };
+        }
+
+        // The procedure that has come furthest (-1 if none has started).
+        public static int Leading(ProtoLine[] lines)
+        {
+            int best = -1, bestDone = 0;
+            for (int i = 0; i < lines.Length; i++)
+            {
+                int d = lines[i].DoneCount;
+                if (d > bestDone) { best = i; bestDone = d; }
+            }
+            return best;
+        }
+
+        // §1.3 — what the top can answer with right now.
+        public static ProtoAnswer[] TopAnswers(GameState g)
+        {
+            var a = new List<ProtoAnswer>(5);
+            if (g.CounterWindow.State == CounterWindowState.Open)
+                a.Add(new ProtoAnswer { Label = "カウンター！", Key = "Space", Warn = "" });
+
+            AddCut(a, g, g.Bottom.LeftHand, HandSide.L, "Q");
+            AddCut(a, g, g.Bottom.RightHand, HandSide.R, "E");
+
+            if (g.Top.PostureBreak.Y >= 0.3f)
+            {
+                if (g.Sustained.HipPushMs >= 200f)
+                    a.Add(new ProtoAnswer { Label = "ベースを張る", Key = "W", Warn = "押されている。いま上体を起こす (S) とヒップバンプ" });
+                else
+                    a.Add(new ProtoAnswer { Label = "上体を起こす", Key = "S", Warn = "" });
+            }
+
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            if (footOff && g.PassAttempt.Kind != PassAttemptKind.InProgress && g.CounterWindow.State != CounterWindowState.Open)
+                a.Add(new ProtoAnswer { Label = "パスを仕掛ける", Key = "Space", Warn = "" });
+            return a.ToArray();
+        }
+
+        static void AddCut(List<ProtoAnswer> a, GameState g, HandFSM hand, HandSide side, string key)
+        {
+            if (hand.State != HandState.Gripped) return;
+            bool cutting =
+                (g.CutAttempts.Left.Kind  == CutSlotKind.InProgress && g.CutAttempts.Left.TargetAttackerSide  == side) ||
+                (g.CutAttempts.Right.Kind == CutSlotKind.InProgress && g.CutAttempts.Right.TargetAttackerSide == side);
+            string who = side == HandSide.L ? "相手の左手" : "相手の右手";
+            a.Add(new ProtoAnswer
+            {
+                Label = who + "（" + ZoneLabel(hand.Target) + "）を切る" + (cutting ? "　…切っている" : ""),
+                Key   = cutting ? "" : key,
+                Warn  = "",
+            });
+        }
+
+        // What the bottom can answer with right now.
+        public static ProtoAnswer[] BottomAnswers(GameState g)
+        {
+            var a = new List<ProtoAnswer>(3);
+            bool cutL = g.CutAttempts.Left.Kind == CutSlotKind.InProgress, cutR = g.CutAttempts.Right.Kind == CutSlotKind.InProgress;
+            if (cutL || cutR)
+                a.Add(new ProtoAnswer { Label = "握りを切りに来た。握り直して耐える", Key = "G", Warn = "放っておくと 1.5 秒で切られる" });
+
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            if (footOff)
+                a.Add(new ProtoAnswer { Label = "足を掛け直す", Key = "F", Warn = g.PassAttempt.Kind == PassAttemptKind.InProgress ? "パスされかけている" : "" });
+
+            if (g.Top.PostureBreak.Y >= 0.3f && g.JudgmentWindow.State == JudgmentWindowState.Closed)
+                a.Add(new ProtoAnswer { Label = "相手が起きてきたら押し続ける", Key = "↑", Warn = "" });
+            return a.ToArray();
+        }
+    }
+}

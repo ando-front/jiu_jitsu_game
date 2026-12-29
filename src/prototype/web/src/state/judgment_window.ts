@@ -67,6 +67,8 @@ export type JudgmentContext = Readonly<{
   // are maintained outside the FSM by stepSimulation because they need to
   // accumulate across ticks regardless of window state.
   sustainedHipPushMs: number; // ms so far of hip_push ≥ 0.5 sustained
+  // protocol_layer_v1 §2 — the top is posturing up (RECOVERY_HOLD) this tick.
+  topPosturingUp?: boolean;
 }>;
 
 // --- Firing predicates (§8.2) ----------------------------------------------
@@ -142,7 +144,9 @@ export function omoplataConditions(ctx: JudgmentContext): boolean {
 }
 
 export function hipBumpConditions(ctx: JudgmentContext): boolean {
-  if (ctx.top.postureBreak.y < 0.7) return false;
+  // Deep forward break — or the top posturing up into the push (protocol_layer_v1 §2).
+  const y = ctx.top.postureBreak.y;
+  if (!(y >= 0.7 || (ctx.topPosturingUp === true && y >= 0.3))) return false;
   // §D.1.1: bottom.hip_push ≥ 0.5 sustained 300ms.
   return ctx.sustainedHipPushMs >= 300;
 }

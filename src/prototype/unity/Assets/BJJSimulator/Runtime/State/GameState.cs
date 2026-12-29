@@ -197,7 +197,7 @@ namespace BJJSimulator
 
         // Sweep techniques whose confirmation reverses the position.
         static bool IsSweepTechnique(Technique t) =>
-            t == Technique.ScissorSweep || t == Technique.FlowerSweep;
+            t == Technique.ScissorSweep || t == Technique.FlowerSweep || t == Technique.HipBump;
 
         public static ActorState InitialActorState(long nowMs = 0) =>
             new ActorState
@@ -440,6 +440,7 @@ namespace BJJSimulator
                 BottomHipYaw       = intent.Hip.HipAngleTarget,
                 BottomHipPush      = intent.Hip.HipPush,
                 SustainedHipPushMs = nextSustained.HipPushMs,
+                TopPosturingUp     = HasRecoveryHold(defense),
             };
             var satisfied = JudgmentWindowOps.EvaluateAllTechniques(ctx, effectiveTriggerL, effectiveTriggerR);
             bool dismissRequested = (frame.ButtonEdges & ButtonBit.BtnRelease) != 0;
@@ -882,6 +883,14 @@ namespace BJJSimulator
             float mag = (float)System.Math.Sqrt(x * x + y * y);
             if (mag > 1f) { float s = 1f / mag; x *= s; y *= s; }
             return new Vec2(x, y);
+        }
+
+        static bool HasRecoveryHold(DefenseIntent? defense)
+        {
+            if (!defense.HasValue || defense.Value.Discrete == null) return false;
+            foreach (var d in defense.Value.Discrete)
+                if (d.Kind == DefenseDiscreteIntentKind.RecoveryHold) return true;
+            return false;
         }
 
         static bool DefenderIsBasingBicep(DefenseIntent? defense)

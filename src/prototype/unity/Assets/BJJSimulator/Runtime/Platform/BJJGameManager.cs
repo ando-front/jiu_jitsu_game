@@ -62,6 +62,7 @@ namespace BJJSimulator.Platform
         private void StartMatch()
         {
             Match = MatchOps.Initial(Belt);
+            _sub = default(SubmissionState);
             if (Mode == GameMode.Match) EnterStanding();
             else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
             Call(new RefCall { Kind = RefCallKind.Combate });
@@ -223,6 +224,74 @@ namespace BJJSimulator.Platform
             }
         }
 
+        // ---------------------------------------------------------------------
+        // Submission fight (match_rules_v1 §8)
+        // ---------------------------------------------------------------------
+
+        public SubmissionState Submission => _sub;
+        private SubmissionState _sub;
+        private float _mashAttack, _mashDefend;
+        private float _subSeqStartMs;
+        private long _subEndedMs;
+
+        // What the human should do while a submission is being fought over.
+        public string SubmissionHint
+        {
+            get
+            {
+                if (!_sub.Live) return "";
+                var r = Lifecycle.SelectedRole;
+                if (r == PlayerRole.Spectate) return "";
+                MatchSide me = r == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
+                return me == _sub.Attacker ? "Space 連打で極める！" : "X 連打で外す！";
+            }
+        }
+
+        private void StartSubmission(Technique tech)
+        {
+            MatchSide attacker = WhiteIsBottom ? MatchSide.White : MatchSide.Blue;
+            _sub = SubmissionOps.Start(tech, attacker,
+                CurrentGameState.Bottom.Stamina, CurrentGameState.Top.Stamina, NowMs());
+            _mashAttack = _mashDefend = 0f;
+            _subSeqStartMs = -1f;
+            _next = NextStart.GroundSame;
+        }
+
+        private void TickSubmission(float realDt, InputFrame probe)
+        {
+            var human = Lifecycle.SelectedRole;
+            MatchSide me = human == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
+            bool humanAttacks = human != PlayerRole.Spectate && me == _sub.Attacker;
+            bool humanDefends = human != PlayerRole.Spectate && me != _sub.Attacker;
+            _mashAttack = SubmissionOps.Mash(_mashAttack, (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None, realDt);
+            _mashDefend = SubmissionOps.Mash(_mashDefend, (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None, realDt);
+
+            _sub = SubmissionOps.Step(_sub,
+                humanAttacks ? _mashAttack : _sub.AiAttack,
+                humanDefends ? _mashDefend : _sub.AiDefend, realDt);
+
+            // The finish sequence follows the tightness instead of its own clock:
+            // it closes in as the hold tightens and backs off as it loosens.
+            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+            if (_player != null && _player.Active)
+            {
+                if (_subSeqStartMs < 0f) _subSeqStartMs = _player.TimeMs;
+                _player.Playing = false;
+                float from = _subSeqStartMs - (_player.Current.DurationMs - _subSeqStartMs) * (SubmissionOps.StartTightness / (1f - SubmissionOps.StartTightness));
+                _player.Seek(Mathf.Lerp(from, _player.Current.DurationMs, _sub.Tightness));
+            }
+
+            if (_sub.Live) return;
+            _subEndedMs = NowMs();
+            _calls.Clear();
+            if (_sub.Result == SubmissionResult.Tap)
+                Match = MatchOps.Submit(Match, _sub.Attacker, _sub.Tech, _calls);
+            else
+                Match = MatchOps.NearSubmission(Match, _sub.Attacker, _calls);
+            for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
+            if (_sub.Result == SubmissionResult.Escaped) Lifecycle.RestartSession();
+        }
+
         private void Call(RefCall c) { if (Mode == GameMode.Match && OnRefCall != null) OnRefCall(c); }
 
         private FixedStepState _simState;
@@ -248,6 +317,7 @@ namespace BJJSimulator.Platform
                 gameObject.AddComponent<BJJFinishDirector>();
             if (GetComponent<BJJMatchHud>() == null) gameObject.AddComponent<BJJMatchHud>();
             if (GetComponent<BJJMatchCamera>() == null) gameObject.AddComponent<BJJMatchCamera>();
+            if (GetComponent<BJJProtocolHud>() == null) gameObject.AddComponent<BJJProtocolHud>();
             if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJReferee>() == null)
                 gameObject.AddComponent<BJJReferee>();
         }
@@ -326,6 +396,7 @@ namespace BJJSimulator.Platform
                     return;
 
                 case LifecyclePhase.SessionEnded:
+                    if (_sub.Live) { TickSubmission(realDt, probe); return; }
                     Lifecycle.TickSessionEnd(realDt);
                     // Match still running: the referee restarts the exchange once
                     // the finish has played (Space skips ahead).
@@ -336,7 +407,9 @@ namespace BJJSimulator.Platform
                         Lifecycle.RestartSession();
                         return;
                     }
-                    if ((probe.ButtonEdges & ButtonBit.BtnBase) != ButtonBit.None)
+                    // Right after a tap the attacker is still mashing Space: don't
+                    // let that start a new match.
+                    if ((probe.ButtonEdges & ButtonBit.BtnBase) != ButtonBit.None && NowMs() - _subEndedMs > 1500)
                         Lifecycle.RestartSession();
                     return;
 
@@ -391,6 +464,9 @@ namespace BJJSimulator.Platform
 
                     if (Mode == GameMode.Match)
                     {
+                        foreach (var ev in res.Events)
+                            if (ev.Kind == SimEventKind.TechniqueConfirmed && MatchOps.IsSubmission(ev.ConfirmedTechnique))
+                                StartSubmission(ev.ConfirmedTechnique);
                         _calls.Clear();
                         Match = MatchOps.Step(Match, res.Events, realDt, WhiteIsBottom, _calls);
                         // The referee stops the action whenever an exchange ends.

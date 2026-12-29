@@ -91,6 +91,7 @@ namespace BJJSimulator
         public float      BottomHipYaw;         // from intent.hip.hip_angle_target
         public float      BottomHipPush;         // from intent.hip.hip_push
         public float      SustainedHipPushMs;    // ms so far of hip_push ≥ 0.5 sustained
+        public bool       TopPosturingUp;        // protocol_layer_v1 §2 — RECOVERY_HOLD this tick
     }
 
     // -------------------------------------------------------------------------
@@ -217,7 +218,9 @@ namespace BJJSimulator
 
         public static bool HipBumpConditions(JudgmentContext ctx)
         {
-            if (ctx.Top.PostureBreak.Y < 0.7f) return false;
+            // Deep forward break — or the top posturing up into the push (protocol_layer_v1 §2).
+            float y = ctx.Top.PostureBreak.Y;
+            if (!(y >= 0.7f || (ctx.TopPosturingUp && y >= 0.3f))) return false;
             return ctx.SustainedHipPushMs >= 300f;
         }
 

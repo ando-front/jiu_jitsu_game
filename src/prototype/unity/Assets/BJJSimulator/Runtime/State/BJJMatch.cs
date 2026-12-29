@@ -152,12 +152,9 @@ namespace BJJSimulator
                         break;
 
                     case SimEventKind.TechniqueConfirmed:
+                        // A submission is decided by the fight that follows
+                        // (BJJSubmission.cs → Submit / NearSubmission).
                         Worked(ref m, bottom);
-                        if (IsSubmission(e.ConfirmedTechnique))
-                        {
-                            m.WinningTechnique = e.ConfirmedTechnique;
-                            return Finish(m, MatchResultKind.Submission, bottom, calls);
-                        }
                         break;
                 }
             }
@@ -180,6 +177,24 @@ namespace BJJSimulator
                 m.ElapsedMs = m.LengthMs;
                 return Decide(m, calls);
             }
+            return m;
+        }
+
+        // The locked-in submission was finished: the match is over.
+        public static MatchState Submit(MatchState m, MatchSide winner, Technique tech, List<RefCall> calls)
+        {
+            if (m.Over) return m;
+            m.WinningTechnique = tech;
+            return Finish(m, MatchResultKind.Submission, winner, calls);
+        }
+
+        // The defender got out of a locked-in submission: advantage to the attacker.
+        public static MatchState NearSubmission(MatchState m, MatchSide attacker, List<RefCall> calls)
+        {
+            if (m.Over) return m;
+            Award(ref m, attacker, 0, 1, 1);
+            Worked(ref m, Other(attacker));
+            calls.Add(new RefCall { Kind = RefCallKind.Advantage, Side = attacker, Amount = 1 });
             return m;
         }
 

@@ -135,6 +135,7 @@ export const PASS_HOLD_MS = 3000;
 const SWEEP_TECHNIQUES: ReadonlySet<Technique> = new Set<Technique>([
   "SCISSOR_SWEEP",
   "FLOWER_SWEEP",
+  "HIP_BUMP",
 ]);
 
 export type TimeContext = Readonly<{
@@ -402,6 +403,7 @@ export function stepSimulation(
     bottomHipYaw: intent.hip.hip_angle_target,
     bottomHipPush: intent.hip.hip_push,
     sustainedHipPushMs: nextSustained.hipPushMs,
+    topPosturingUp: defense !== null && defense.discrete.some((d) => d.kind === "RECOVERY_HOLD"),
   };
   const satisfied = evaluateAllTechniques(ctx, effectiveTriggerL, effectiveTriggerR);
   const dismissRequested = (frame.button_edges & ButtonBit.BTN_RELEASE) !== 0;

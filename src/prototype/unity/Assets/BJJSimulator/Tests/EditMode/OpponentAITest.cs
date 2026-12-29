@@ -169,7 +169,7 @@ namespace BJJSimulator.Tests
         public void FiresCutAttemptOnAttackersGrippedHand()
         {
             var g = OpponentAITestHelpers.Base();
-            g.NowMs = 1600; // the one chance at this grip: 1561–1811 ms after it landed at 0
+            g.NowMs = 800; // the one chance at this grip: 761–1011 ms after it landed at 0
             var bottom = GameStateOps.InitialActorState(0);
             bottom.LeftHand = OpponentAITestHelpers.Gripped(HandSide.L, GripZone.SleeveR);
             g.Bottom = bottom;

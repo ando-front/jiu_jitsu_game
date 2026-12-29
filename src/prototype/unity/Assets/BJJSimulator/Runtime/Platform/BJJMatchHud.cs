@@ -76,6 +76,20 @@ namespace BJJSimulator.Platform
                 GUI.Box(new Rect((Screen.width - hw) * 0.5f, Screen.height - 46f, hw, 34f), hint, _callStyle);
             }
 
+            // Submission fight: how close the hold is to a tap.
+            var sub = _mgr.Submission;
+            if (sub.Live)
+            {
+                float bw = 360f, bx = (Screen.width - bw) * 0.5f, by = Screen.height - 96f;
+                GUI.Box(new Rect(bx, by, bw, 14f), GUIContent.none, _box);
+                Color prev = GUI.color;
+                GUI.color = Color.Lerp(new Color(0.95f, 0.8f, 0.3f), new Color(0.95f, 0.25f, 0.2f), sub.Tightness);
+                GUI.DrawTexture(new Rect(bx + 2f, by + 2f, (bw - 4f) * sub.Tightness, 10f), Texture2D.whiteTexture);
+                GUI.color = prev;
+                string sh = _mgr.SubmissionHint;
+                if (sh.Length > 0) GUI.Box(new Rect(bx, by + 18f, bw, 30f), sh, _callStyle);
+            }
+
             if (Time.time < _callUntil)
             {
                 float cw = Mathf.Min(Screen.width - 40f, 620f);

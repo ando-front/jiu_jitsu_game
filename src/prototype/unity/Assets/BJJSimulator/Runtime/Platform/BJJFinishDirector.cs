@@ -42,6 +42,22 @@ namespace BJJSimulator.Platform
                 Release(life);
 
             _prevPhase = phase;
+
+            // A submission is fought over after the session ended: the label follows it.
+            if (phase == LifecyclePhase.SessionEnded && _mgr.Mode == GameMode.Match)
+            {
+                var sub = _mgr.Submission;
+                if (sub.Live)
+                {
+                    ResultLabel = TechniqueLabel(sub.Tech) + "　極めにかかる";
+                    HintLabel = _mgr.SubmissionHint;
+                }
+                else if (_mgr.Match.Over && _mgr.Match.ResultKind == MatchResultKind.Submission)
+                {
+                    ResultLabel = MatchResultLabel(_mgr.Match);
+                    HintLabel = "Space で新しい試合";
+                }
+            }
         }
 
         void OnSessionEnded(BJJSessionLifecycle life)

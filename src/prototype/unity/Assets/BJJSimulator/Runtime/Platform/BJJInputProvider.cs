@@ -54,6 +54,15 @@ namespace BJJSimulator.Platform
         // Update (BJJGameManager calls this before FixedStepOps.Advance).
         private RawHardwareSnapshot _snapshot;
 
+        // Keyboard "one move = one key" controls (protocol_layer_v1 §4). Tab
+        // switches back to the classic stick-and-trigger keyboard mapping.
+        public bool SimpleKeysEnabled = true;
+        public bool SimpleKeysActive => SimpleKeysEnabled && (Gamepad.current == null || _simpleRecent);
+        private SimpleKeysState _simple = SimpleKeysState.Initial;
+        private bool _simpleRecent = true;
+        private long _simpleLastMs = BJJConst.SentinelTimeMs;
+        private bool _tabPrev;
+
         // Keyboard activity tracking — ports the lastEventMs / anyKeyHeld
         // bookkeeping from src/prototype/web/src/input/keyboard.ts so the
         // assembler's noisy-gamepad arbitration (LayerAOps.KbRecentMs) has
@@ -224,6 +233,23 @@ namespace BJJSimulator.Platform
             // Scenario digit polling — Digit0..Digit7 read directly so they
             // stay independent of the Player action map and don't share edges
             // with the gameplay buttons.
+            // Simple keys: latch toggles and one-shots once per rendered frame.
+            var sk = new SimpleKeys();
+            if (kb != null)
+            {
+                sk.Q = kb.qKey.isPressed; sk.W = wDown; sk.E = kb.eKey.isPressed; sk.O = kb.oKey.isPressed;
+                sk.S = sDown; sk.F = kb.fKey.isPressed; sk.G = kb.gKey.isPressed; sk.C = kb.cKey.isPressed; sk.V = kb.vKey.isPressed;
+                sk.Space = kb.spaceKey.isPressed;
+                sk.Up = upDown; sk.Left = leftDown; sk.Right = rightDown;
+                bool tab = kb.tabKey.isPressed;
+                if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
+                _tabPrev = tab;
+            }
+            if (sk.Any) _simpleLastMs = nowMs;
+            _simpleRecent = !padConnected || (_simpleLastMs != BJJConst.SentinelTimeMs && nowMs - _simpleLastMs < 5000);
+            if (CurrentRole != PlayerRole.Spectate)
+                _simple = SimpleKeysOps.Update(_simple, sk, _currentGame, CurrentRole == PlayerRole.Bottom);
+
             int digitNow = 0;
             if (kb != null)
             {
@@ -272,6 +298,7 @@ namespace BJJSimulator.Platform
             _dDefState = LayerDDefenseState.Initial;
             _pendingAiBottom = null;
             _pendingAiTop    = null;
+            _simple          = SimpleKeysState.Initial;
             _kbPrev          = default;
             _kbLastEventMs   = BJJConst.SentinelTimeMs;
             // Intentionally do NOT clear _digitPrev — if ResetForTest is
@@ -300,6 +327,7 @@ namespace BJJSimulator.Platform
                 {
                     var (intent, nextB) = LayerBOps.Transform(frame, _bState);
                     _bState = nextB;
+                    if (SimpleKeysActive) intent = SimpleKeysOps.BottomIntent(_simple, _currentGame);
                     LastIntent = intent;
 
                     // Fetch fresh AI Top decision (so it's ready in ResolveCounterCommit).
@@ -314,6 +342,7 @@ namespace BJJSimulator.Platform
                 {
                     var (defense, nextBd) = LayerBDefenseOps.Transform(frame, _bDefState);
                     _bDefState = nextBd;
+                    if (SimpleKeysActive) defense = SimpleKeysOps.TopIntent(_simple, _currentGame);
                     LastDefense = defense;
 
                     var aiBottom = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Bottom);
@@ -348,6 +377,8 @@ namespace BJJSimulator.Platform
                     : null;
             }
 
+            if (SimpleKeysActive) return SimpleKeysOps.BottomCommit(_simple, game);
+
             bool windowIsOpen = game.JudgmentWindow.State == JudgmentWindowState.Open;
             var (next, confirmed) = LayerDOps.Resolve(_dState, new LayerDInputs
             {
@@ -364,12 +395,17 @@ namespace BJJSimulator.Platform
 
         public CounterTechnique? ResolveCounterCommit(InputFrame frame, GameState game, float dtMs)
         {
+            // Last provider call of a sim step: the step has now read the one-shots.
+            var simple = _simple;
+            _simple = SimpleKeysOps.ConsumeOneShots(_simple);
+
             if (CurrentRole != PlayerRole.Top)
             {
                 return _pendingAiTop?.Role == AIOutputRole.Top
                     ? _pendingAiTop.Value.ConfirmedCounter
                     : null;
             }
+            if (SimpleKeysActive) return SimpleKeysOps.TopCommit(simple, game);
 
             bool windowIsOpen = game.CounterWindow.State == CounterWindowState.Open;
             var (next, confirmed) = LayerDDefenseOps.Resolve(_dDefState, new LayerDDefenseInputs
