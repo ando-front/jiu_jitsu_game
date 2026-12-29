@@ -1894,7 +1894,9 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
 // reach for the opponent (0 = hands up in front, 1 = gripping), and a gait
 // (stride phase in radians, walk 0..1). The pair is symmetric under a half
 // turn, so either body can be the one that then shoots or pulls.
-export interface StandingSide { sleeve: number; collar: number; stride: number; walk: number }
+// `low` 0..1 = how far the stance is dropped; `frame` 0..1 = the free hand
+// stiff-arming the opponent's collarbone.
+export interface StandingSide { sleeve: number; collar: number; stride: number; walk: number; low?: number; frame?: number }
 const STAND_REST: StandingSide = { sleeve: 0, collar: 0, stride: 0, walk: 0 };
 export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = STAND_REST, b: StandingSide = STAND_REST): ScenePoses {
   const B = BOTTOM_PLACEMENT;
@@ -1905,10 +1907,11 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
   const wz = gap / 2 + 0.01;
   const uz = -gap / 2 + 0.01;
 
-  u.pelvisY = 0.86 - 0.02 * b.walk * Math.abs(Math.sin(b.stride));
+  const aLow = a.low ?? 0, bLow = b.low ?? 0;
+  u.pelvisY = 0.86 - 0.15 * bLow - 0.02 * b.walk * Math.abs(Math.sin(b.stride));
   u.pelvisZ = topZ(uz);
   u.pelvisPitch = 0;
-  u.torsoPitch = mix(0.10, 0.25, near);
+  u.torsoPitch = mix(0.10, 0.25, near) + 0.30 * bLow;
   u.headPitch = 0.3;
   for (const sx of [-1, 1]) {
     const side: "L" | "R" = sx < 0 ? "L" : "R";
@@ -1917,10 +1920,10 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
     u[legKey(side)] = legReach(u, T, side, [sx * 0.18, 0.07 + lift, uz - 0.02 + step], [sx * 0.30, 0.9, uz + 0.5]);
   }
 
-  w.pelvisY = 0.86 - 0.02 * a.walk * Math.abs(Math.sin(a.stride));
+  w.pelvisY = 0.86 - 0.15 * aLow - 0.02 * a.walk * Math.abs(Math.sin(a.stride));
   w.pelvisZ = wz;
   w.pelvisPitch = 0;
-  w.torsoPitch = mix(0.10, 0.25, near);
+  w.torsoPitch = mix(0.10, 0.25, near) + 0.30 * aLow;
   w.headPitch = -0.2;
   const px = plusXSide(w, B);
   for (const side of [px, other(px)]) {
@@ -1943,7 +1946,9 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
       ? v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.06, 0.44, 0.11]))
       : v3add(uf.shoulderL[0] < 0 ? uf.shoulderL : uf.shoulderR, [0, -0.22, 0.08]);
     const k = ease(collarHand ? a.collar : a.sleeve);
-    w[armKey(side)] = armReach(w, B, side, mix3(free, grip, k), 0.2, 0.3 + 0.6 * k);
+    const fk = collarHand ? 0 : ease(a.frame ?? 0) * (1 - k);
+    const post = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [-0.10, 0.42, 0.12]));
+    w[armKey(side)] = armReach(w, B, side, mix3(mix3(free, grip, k), post, fk), 0.2, 0.3 + 0.6 * k);
   }
   const upx = plusXSide(u, T);
   for (const side of [upx, other(upx)]) {
@@ -1954,7 +1959,9 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
       ? v3add(wf.torsoPos, m3MulV(wf.torsoRot, [0.06, 0.44, 0.11]))
       : v3add(wf.shoulderL[0] > 0 ? wf.shoulderL : wf.shoulderR, [0, -0.22, -0.08]);
     const k = ease(collarHand ? b.collar : b.sleeve);
-    u[armKey(side)] = armReach(u, T, side, mix3(free, grip, k), 0.2, 0.3 + 0.6 * k);
+    const fk = collarHand ? 0 : ease(b.frame ?? 0) * (1 - k);
+    const post = v3add(wf.torsoPos, m3MulV(wf.torsoRot, [-0.10, 0.42, 0.12]));
+    u[armKey(side)] = armReach(u, T, side, mix3(mix3(free, grip, k), post, fk), 0.2, 0.3 + 0.6 * k);
   }
   return { bottom: w, top: u };
 }

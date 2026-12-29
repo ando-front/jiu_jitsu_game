@@ -389,7 +389,9 @@ namespace BJJSimulator.Platform
         // Free standing phase (match_rules_v1 §7). Mirrors computeStandingPoses
         // in pose.ts: `gap` metres pelvis to pelvis, each side with a sleeve and
         // a collar reach (0..1) and a gait (stride radians, walk 0..1).
-        public struct StandingSide { public float Sleeve, Collar, Stride, Walk; }
+        // Low 0..1 = how far the stance is dropped; Frame 0..1 = the free hand
+        // stiff-arming the opponent's collarbone.
+        public struct StandingSide { public float Sleeve, Collar, Stride, Walk, Low, Frame; }
         public static ScenePoses ComputeStandingPoses(float tMs, float gap, StandingSide a, StandingSide b)
         {
             RigPlacement B = BottomPlacement, T = TopPlacement;
@@ -399,10 +401,10 @@ namespace BJJSimulator.Platform
             float wz = gap / 2f + 0.01f;
             float uz = -gap / 2f + 0.01f;
 
-            u.PelvisY = 0.86f - 0.02f * b.Walk * Mathf.Abs(Mathf.Sin(b.Stride));
+            u.PelvisY = 0.86f - 0.15f * b.Low - 0.02f * b.Walk * Mathf.Abs(Mathf.Sin(b.Stride));
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = 0f;
-            u.TorsoPitch = Lerp(0.10f, 0.25f, near);
+            u.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * b.Low;
             u.HeadPitch = 0.3f;
             for (int i = 0; i < 2; i++)
             {
@@ -413,10 +415,10 @@ namespace BJJSimulator.Platform
                 SetLeg(ref u, side, LegReach(u, T, side, V(sx * 0.18f, 0.07f + lift, uz - 0.02f + step), V(sx * 0.30f, 0.9f, uz + 0.5f)));
             }
 
-            w.PelvisY = 0.86f - 0.02f * a.Walk * Mathf.Abs(Mathf.Sin(a.Stride));
+            w.PelvisY = 0.86f - 0.15f * a.Low - 0.02f * a.Walk * Mathf.Abs(Mathf.Sin(a.Stride));
             w.PelvisZ = wz;
             w.PelvisPitch = 0f;
-            w.TorsoPitch = Lerp(0.10f, 0.25f, near);
+            w.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * a.Low;
             w.HeadPitch = -0.2f;
             char px = PlusXSide(w, B);
             for (int i = 0; i < 2; i++)
@@ -442,7 +444,9 @@ namespace BJJSimulator.Platform
                     ? uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
                     : (uf.ShoulderL.x < 0f ? uf.ShoulderL : uf.ShoulderR) + V(0f, -0.22f, 0.08f);
                 float k = Smooth(collarHand ? a.Collar : a.Sleeve);
-                SetArm(ref w, side, ArmReach(w, B, side, V3Lerp(free, grip, k), 0.2f, 0.3f + 0.6f * k));
+                float fk = collarHand ? 0f : Smooth(a.Frame) * (1f - k);
+                Vector3 post = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.10f, 0.42f, 0.12f));
+                SetArm(ref w, side, ArmReach(w, B, side, V3Lerp(V3Lerp(free, grip, k), post, fk), 0.2f, 0.3f + 0.6f * k));
             }
             char upx = PlusXSide(u, T);
             for (int i = 0; i < 2; i++)
@@ -455,7 +459,9 @@ namespace BJJSimulator.Platform
                     ? wf.TorsoPos + wf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
                     : (wf.ShoulderL.x > 0f ? wf.ShoulderL : wf.ShoulderR) + V(0f, -0.22f, -0.08f);
                 float k = Smooth(collarHand ? b.Collar : b.Sleeve);
-                SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(free, grip, k), 0.2f, 0.3f + 0.6f * k));
+                float fk = collarHand ? 0f : Smooth(b.Frame) * (1f - k);
+                Vector3 post = wf.TorsoPos + wf.TorsoRot.MulV(V(-0.10f, 0.42f, 0.12f));
+                SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(V3Lerp(free, grip, k), post, fk), 0.2f, 0.3f + 0.6f * k));
             }
             return new ScenePoses { Bottom = w, Top = u };
         }

@@ -57,8 +57,8 @@ namespace BJJSimulator.Platform
         {
             B(PadControl.LT, Key.Q), B(PadControl.RT, Key.W), B(PadControl.RB, Key.E),
             B(PadControl.South, Key.Space), B(PadControl.North, Key.C), B(PadControl.East, Key.X),
-            B(PadControl.DUp, Key.UpArrow), B(PadControl.DDown, Key.DownArrow),
-            B(PadControl.DLeft, Key.LeftArrow), B(PadControl.DRight, Key.RightArrow),
+            B(PadControl.LB, Key.D), B(PadControl.West, Key.S),
+            B(PadControl.DUp, Key.F), B(PadControl.DDown, Key.A), B(PadControl.DRight, Key.V),
         };
         static readonly PadBinding[] ClosedBottomPad =
         {
@@ -171,7 +171,9 @@ namespace BJJSimulator.Platform
         static readonly TouchButton[] StandingTouch =
         {
             T("袖", Key.Q), T("襟", Key.W), T("切る", Key.E),
-            T("タックル", Key.Space), T("引き込む", Key.C), T("タックルを切る", Key.X),
+            T("タックル", Key.Space), T("引き込む", Key.C), T("腰を引く", Key.X),
+            T("引き落とし", Key.S), T("足払い", Key.F), T("ロール", Key.V),
+            T("構え", Key.A), T("フレーム", Key.D),
         };
         static readonly TouchButton[] ClosedBottomTouch =
         {

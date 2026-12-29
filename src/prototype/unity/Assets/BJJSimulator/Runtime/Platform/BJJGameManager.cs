@@ -121,22 +121,44 @@ namespace BJJSimulator.Platform
                 MatchSide me = r == PlayerRole.Top ? MatchSide.Blue : MatchSide.White;
                 StandFighter I = me == MatchSide.White ? _stand.White : _stand.Blue;
                 StandFighter O = me == MatchSide.White ? _stand.Blue : _stand.White;
-                string grips = (r == PlayerRole.Spectate ? "白" : "自分") + "  袖 " + Mark(I.Sleeve) + " 襟 " + Mark(I.Collar)
-                             + "　｜　" + (r == PlayerRole.Spectate ? "青" : "相手") + "  袖 " + Mark(O.Sleeve) + " 襟 " + Mark(O.Collar)
+                string grips = (r == PlayerRole.Spectate ? "白" : "自分") + "  " + (I.Low ? "低" : "高") + "  袖 " + Mark(I.Sleeve) + " 襟 " + Mark(I.Collar) + (StandOps.FrameActive(I, O) ? " 張" : "")
+                             + "　｜　" + (r == PlayerRole.Spectate ? "青" : "相手") + "  " + (O.Low ? "低" : "高") + "  袖 " + Mark(O.Sleeve) + " 襟 " + Mark(O.Collar) + (StandOps.FrameActive(O, I) ? " 張" : "")
                              + "　｜　間合い " + _stand.Gap.ToString("F1") + " m";
                 if (r == PlayerRole.Spectate) return _stand.Phase == StandPhase.Neutral ? grips : "";
+                bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
                 if (_stand.Phase == StandPhase.ShotIncoming)
-                    return _stand.Actor != me ? (BJJVirtualKeys.LastDevice == InputDeviceKind.Touch ? "タックルを切る！" : BJJVirtualKeys.Glyph("X") + " でタックルを切る！") : "タックル！";
+                {
+                    string name = AttackLabel(_stand.Attack);
+                    if (_stand.Actor == me) return name + "！";
+                    if (_stand.Attack == StandAttack.SnapDown)
+                        return name + "が来る！　" + (touch ? "フレーム か 構え で頭を上げる" : BJJVirtualKeys.Glyph("D") + " フレーム か " + BJJVirtualKeys.Glyph("A") + " 構えを上げる");
+                    return name + "が来る！　" + (touch ? "腰を引く" : BJJVirtualKeys.Glyph("X") + " で腰を引く");
+                }
                 if (_stand.Phase != StandPhase.Neutral) return "";
                 string keys;
                 bool kbd = BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard;
-                if (_stand.Gap > StandOps.ShotRange) keys = "遠間：" + (kbd ? "矢印" : "スティック") + "で間合いを詰める（下がる・回るも自由）";
+                string sec(long ms) => (ms / 1000f).ToString("F1") + " 秒";
+                string shot = BJJVirtualKeys.Tag("Space", "タックル") + "（猶予 " + sec(StandOps.ShotWindow(I, O, _stand.Gap)) + "）";
+                string roll = _stand.Gap >= StandOps.ImanariMinGap ? "　" + BJJVirtualKeys.Tag("V", "イマナリロール") + "（" + sec(StandOps.ImanariWindow(I, O)) + "）" : "";
+                string stance = "　" + BJJVirtualKeys.Tag("A", I.Low ? "構えを上げる" : "構えを下げる") + "　" + BJJVirtualKeys.Tag("D", "フレーム");
+                if (_stand.Gap > StandOps.ShotRange) keys = "遠間：" + (kbd ? "矢印" : "スティック") + "で間合いを詰める" + stance;
                 else if (_stand.Gap > StandOps.GripRange)
-                    keys = "中間：" + BJJVirtualKeys.Tag("Space", "タックル") + "（切られる猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）　詰めれば " + BJJVirtualKeys.Tag("Q", "袖") + "・" + BJJVirtualKeys.Tag("W", "襟");
-                else keys = "近間：" + BJJVirtualKeys.Tag("Q", "袖") + "　" + BJJVirtualKeys.Tag("W", "襟") + (O.Tied ? "　" + BJJVirtualKeys.Tag("E", "握りを切る") : "") + "　" + BJJVirtualKeys.Tag("Space", "タックル") + "（猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）" + (I.Tied ? "　" + BJJVirtualKeys.Tag("C", "引き込む") : "");
+                    keys = "中間：" + shot + roll + stance;
+                else
+                {
+                    bool co = I.Collar.State == StandGripState.Held, sl = I.Sleeve.State == StandGripState.Held;
+                    keys = "近間：" + BJJVirtualKeys.Tag("Q", "袖") + "　" + BJJVirtualKeys.Tag("W", "襟")
+                         + (O.Tied ? "　" + BJJVirtualKeys.Tag("E", "切る（深い握りは下がりながら）") : "") + "　" + shot
+                         + (co ? "　" + BJJVirtualKeys.Tag("S", "引き落とし") + (O.Low ? "（" + sec(StandOps.SnapWindow(I, O)) + "）" : "（相手が高いと不発）") : "")
+                         + (co && sl ? "　" + BJJVirtualKeys.Tag("F", "足払い") + "（" + sec(StandOps.SweepWindow(I, O)) + "）" : "")
+                         + (I.Tied ? "　" + BJJVirtualKeys.Tag("C", "引き込む") : "") + roll + stance;
+                }
                 return grips + "\n" + keys;
             }
         }
+
+        public static string AttackLabel(StandAttack a) =>
+            a == StandAttack.SnapDown ? "引き落とし" : a == StandAttack.FootSweep ? "足払い" : a == StandAttack.Imanari ? "イマナリロール" : "タックル";
 
         static string Mark(StandGrip g) =>
             g.State == StandGripState.Held ? "●" : g.State == StandGripState.Reaching ? "◐" : "○";
@@ -163,11 +185,12 @@ namespace BJJSimulator.Platform
 
         static float Reach(StandGrip g, long now) =>
             g.State == StandGripState.Held ? 1f :
-            g.State == StandGripState.Reaching ? Mathf.Clamp01((now - g.SinceMs) / (float)StandOps.ReachMs) : 0f;
+            g.State == StandGripState.Reaching ? Mathf.Clamp01((now - g.SinceMs) / (float)Mathf.Max(1L, g.NeedMs)) : 0f;
 
         static BJJPose.StandingSide PoseSide(StandFighter f, long now) => new BJJPose.StandingSide
         {
             Sleeve = Reach(f.Sleeve, now), Collar = Reach(f.Collar, now), Stride = f.Stride, Walk = f.Walk,
+            Low = f.Level, Frame = f.FrameAmt,
         };
 
         // Free standing: the rig stays at the origin, the stage transform says
@@ -243,6 +266,11 @@ namespace BJJSimulator.Platform
             if (BJJVirtualKeys.Down(Key.Q)) keys |= 1;
             if (BJJVirtualKeys.Down(Key.W)) keys |= 2;
             if (BJJVirtualKeys.Down(Key.E)) keys |= 4;
+            if (BJJVirtualKeys.Down(Key.A)) keys |= 8;
+            if (BJJVirtualKeys.Down(Key.S)) keys |= 16;
+            if (BJJVirtualKeys.Down(Key.F)) keys |= 32;
+            if (BJJVirtualKeys.Down(Key.V)) keys |= 64;
+            o.Frame = BJJVirtualKeys.Down(Key.D);
             if (pad != null)
             {
                 Vector2 ls = pad.leftStick.ReadValue();
@@ -253,6 +281,7 @@ namespace BJJSimulator.Platform
             int edges = keys & ~_standKeysPrev;
             _standKeysPrev = keys;
             o.Sleeve = (edges & 1) != 0; o.Collar = (edges & 2) != 0; o.Break = (edges & 4) != 0;
+            o.Stance = (edges & 8) != 0; o.Snap = (edges & 16) != 0; o.Sweep = (edges & 32) != 0; o.Imanari = (edges & 64) != 0;
             o.Sprawl = (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None;
             o.Shoot  = (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None;
             o.Pull   = (probe.ButtonEdges & ButtonBit.BtnBreath)  != ButtonBit.None;
@@ -304,7 +333,8 @@ namespace BJJSimulator.Platform
                 {
                     StandFighter puller = _stand.Actor == MatchSide.White ? _stand.White : _stand.Blue;
                     bool sl = puller.Sleeve.State == StandGripState.Held, co = puller.Collar.State == StandGripState.Held;
-                    if (!(sl && co)) EnterOpenGuard(sl ? 1 : 0, co);
+                    if (_stand.LegEntry) EnterOpenGuardFormed(OpenGuardKind.SingleLegX);
+                    else if (!(sl && co)) EnterOpenGuard(sl ? 1 : 0, co);
                 }
             }
         }
@@ -324,13 +354,16 @@ namespace BJJSimulator.Platform
                     // athlete's pose: snap instead of easing out of it.
                     bool traded = _binder != null && _binder.Swap != (e.By == MatchSide.Blue);
                     SetSwap(e.By == MatchSide.Blue);
-                    var seq = BJJSequences.ById("double_leg");
+                    // The Imanari roll borrows the guard pull (dropping under); the snap-down
+                    // and the foot sweep borrow the double leg until they have their own.
+                    string id = e.Attack == StandAttack.Imanari ? "guard_pull" : "double_leg";
+                    var seq = BJJSequences.ById(id);
                     _player.Loop = false; _player.Speed = 2f;
-                    _player.PlayFrom(SequenceIndex("double_leg"), BJJSequences.StepStartMs(seq, 1), traded);
+                    _player.PlayFrom(SequenceIndex(id), BJJSequences.StepStartMs(seq, 1), traded);
                     break;
                 }
                 case StandEventKind.ShotStuffed:
-                    _player.Stop();
+                    if (e.Attack != StandAttack.Imanari) _player.Stop();
                     break;
                 case StandEventKind.Takedown:
                     _player.Speed = 1.5f;
@@ -371,6 +404,13 @@ namespace BJJSimulator.Platform
             _ogKeysPrev = ~0;   // keys held on entry do not fire
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
             if (_player != null) _player.Stop();
+        }
+
+        // Straight into a formed guard (an Imanari roll lands in single-leg X).
+        private void EnterOpenGuardFormed(OpenGuardKind kind)
+        {
+            EnterOpenGuard(0, false);
+            _og = OpenGuardOps.InitialFormed(NowMs(), kind);
         }
 
         // Keys follow open_guard_v1 §7. A move runs by itself once started, so
