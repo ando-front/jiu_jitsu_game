@@ -74,6 +74,14 @@ namespace BJJSimulator.Platform
                         if (evs[i].Kind == SimEventKind.TechniqueConfirmed) tech = evs[i].ConfirmedTechnique;
                     id = tech.HasValue ? SequenceIdFor(tech.Value) : null;
                     ResultLabel = tech.HasValue ? TechniqueLabel(tech.Value) + "　成功" : "技が決まった";
+                    // A submission entered from an open guard: that guard's own
+                    // sequence, picked up where the entry left the bodies.
+                    if (_mgr.FinishSequenceId != null)
+                    {
+                        id = _mgr.FinishSequenceId;
+                        fromStep = Mathf.Max(0, BJJSequences.ById(id).Steps.Length - 2);
+                        ResultLabel = TechniqueLabel(_mgr.Submission.Tech);
+                    }
                     break;
                 }
                 case LifecycleEndReason.PassSuccess:
@@ -168,6 +176,7 @@ namespace BJJSimulator.Platform
                 case Technique.Omoplata:     return "オモプラッタ";
                 case Technique.HipBump:      return "ヒップバンプスイープ";
                 case Technique.CrossCollar:  return "十字絞め";
+                case Technique.StraightAnkleLock: return "アキレス腱固め";
                 default:                     return t.ToString();
             }
         }

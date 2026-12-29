@@ -76,7 +76,8 @@ namespace BJJSimulator
         };
 
         public static bool IsSubmission(Technique t) =>
-            t == Technique.Triangle || t == Technique.Omoplata || t == Technique.CrossCollar;
+            t == Technique.Triangle || t == Technique.Omoplata || t == Technique.CrossCollar ||
+            t == Technique.StraightAnkleLock;
 
         public const int TakedownPoints = 2;
 

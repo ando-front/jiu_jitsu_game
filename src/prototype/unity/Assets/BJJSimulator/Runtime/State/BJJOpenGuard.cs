@@ -829,6 +829,7 @@ namespace BJJSimulator
             {
                 case OpenGuardTechnique.Triangle: sim = Technique.Triangle; return true;
                 case OpenGuardTechnique.Omoplata: sim = Technique.Omoplata; return true;
+                case OpenGuardTechnique.StraightAnkleLock: sim = Technique.StraightAnkleLock; return true;
                 default:                          sim = Technique.Triangle; return false;
             }
         }

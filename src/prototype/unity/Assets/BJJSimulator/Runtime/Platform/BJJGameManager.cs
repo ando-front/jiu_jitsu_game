@@ -454,7 +454,7 @@ namespace BJJSimulator.Platform
 
             _calls.Clear();
             Match = MatchOps.Step(Match, NoEvents, realDt, WhiteIsBottom, _calls);
-            Technique sub = default(Technique); bool toSub = false;
+            Technique sub = default(Technique); bool toSub = false; OpenGuardKind subGuard = OpenGuardKind.None;
             for (int i = 0; i < _ogEvents.Count; i++)
             {
                 OpenGuardEvent e = _ogEvents[i];
@@ -468,7 +468,7 @@ namespace BJJSimulator.Platform
                     case OpenGuardEventKind.TimedOut: Hold(OgNext.Stand, now - 900); break;
                     case OpenGuardEventKind.ClosedGuardRecovered: Hold(OgNext.Closed, now - 900); break;
                     case OpenGuardEventKind.SubmissionEntered:
-                        if (e.HasSimTechnique) { sub = e.Submission; toSub = true; }
+                        if (e.HasSimTechnique) { sub = e.Submission; subGuard = e.Guard; toSub = true; }
                         else Hold(OgNext.Closed, now);
                         break;
                 }
@@ -482,6 +482,10 @@ namespace BJJSimulator.Platform
                 _openGuard = false;
                 if (_rig != null) _rig.SetPoseOverride(null);
                 StartSubmission(sub);
+                // The exchange stops here and the fight over the hold begins
+                // (TickSubmission runs while the session is ended).
+                FinishSequenceId = OpenGuardFinishId(subGuard, sub);
+                Lifecycle.EndSession(LifecycleEndReason.TechniqueFinished);
             }
         }
 
@@ -577,8 +581,24 @@ namespace BJJSimulator.Platform
             }
         }
 
+        // Set when the submission came out of an open guard: the sequence the
+        // finish plays (BJJFinishDirector). Null for the closed-guard techniques.
+        public string FinishSequenceId { get; private set; }
+
+        private static string OpenGuardFinishId(OpenGuardKind guard, Technique tech)
+        {
+            switch (tech)
+            {
+                case Technique.Triangle: return guard == OpenGuardKind.Spider ? "spider_triangle" : "collar_sleeve_triangle";
+                case Technique.Omoplata: return "lasso_omoplata";
+                case Technique.StraightAnkleLock: return "single_x_ankle_lock";
+                default: return null;
+            }
+        }
+
         private void StartSubmission(Technique tech)
         {
+            FinishSequenceId = null;
             MatchSide attacker = WhiteIsBottom ? MatchSide.White : MatchSide.Blue;
             _sub = SubmissionOps.Start(tech, attacker,
                 CurrentGameState.Bottom.Stamina, CurrentGameState.Top.Stamina, NowMs());

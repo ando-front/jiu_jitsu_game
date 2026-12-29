@@ -20,6 +20,9 @@ namespace BJJSimulator
         Omoplata,
         HipBump,
         CrossCollar,
+        // Match layer only (open_guard_v1 §5): entered from single-leg X. The
+        // closed-guard sim never offers it — no judgment window, no counter.
+        StraightAnkleLock,
     }
 
     // -------------------------------------------------------------------------
