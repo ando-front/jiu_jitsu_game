@@ -57,7 +57,17 @@ namespace BJJSimulator
             => seedMs == BJJConst.SentinelTimeMs // entry time unknown → no pause
                || g.NowMs - seedMs >= ThinkDelay(seedMs, salt, minMs, maxMs);
 
-        private const long CutReactionMs = 500;
+        private const long RecoveryCycleMs = 3000, RecoveryOnMs = 1800;
+
+        // §4.3: the defender goes for each grip once, a moment after it lands. A cut
+        // that fails is not repeated on the same grip (no cut spam).
+        private static bool CutChance(GameState g, long enteredMs)
+        {
+            if (enteredMs == BJJConst.SentinelTimeMs) return true; // entry time unknown
+            long since = g.NowMs - enteredMs;
+            long d = ThinkDelay(enteredMs, 9, 1200, 2600);
+            return since >= d && since < d + 250;
+        }
 
         // How hard the AI attacker squeezes: strong when fresh, weaker as stamina
         // drains, so a tired grip (< 0.5) can be cut (state_machines §4.2).
@@ -65,6 +75,40 @@ namespace BJJSimulator
             => 0.35f + 0.5f * System.Math.Max(0f, System.Math.Min(1f, stamina));
 
         private static float AiGrip(GameState g) => AiGripStrength(g.Bottom.Stamina);
+
+        // §4.11d: a hand the defender is cutting stays loose until the AI notices and
+        // re-squeezes. Noticing later than the cut's 1500 ms resolve loses the grip.
+        private const float CutLooseGrip = 0.45f;
+        private static bool CutUnnoticed(GameState g, CutAttemptSlot slot, HandSide side)
+            => slot.Kind == CutSlotKind.InProgress && slot.TargetAttackerSide == side &&
+               g.NowMs - slot.StartedMs < ThinkDelay(slot.StartedMs, 8, 900, 1750);
+        private static float AiGripHand(GameState g, HandSide side)
+        {
+            float b = AiGrip(g);
+            return CutUnnoticed(g, g.CutAttempts.Left, side) || CutUnnoticed(g, g.CutAttempts.Right, side)
+                ? System.Math.Min(b, CutLooseGrip) : b;
+        }
+
+        // §4.11c: what the bottom AI is building towards, read off its grips.
+        private static Technique BottomPlan(GameState g)
+        {
+            GripZone l = g.Bottom.LeftHand.Target;
+            if (l == GripZone.Belt) return Technique.HipBump;
+            if (l == GripZone.CollarL || l == GripZone.CollarR) return Technique.CrossCollar;
+            return Technique.ScissorSweep;
+        }
+        private static GripZone FirstGripZone(GameState g)
+        {
+            long pick = ThinkDelay(g.NowMs, 7, 0, 10);
+            return pick < 4 ? GripZone.SleeveR : pick < 7 ? GripZone.CollarL : GripZone.Belt;
+        }
+        private static Technique PickTechnique(GameState g)
+        {
+            Technique plan = BottomPlan(g);
+            var c = g.JudgmentWindow.Candidates;
+            for (int i = 0; i < c.Length; i++) if (c[i] == plan) return plan;
+            return c[0];
+        }
 
         private static bool TechniqueCommitReady(GameState g)
             => g.JudgmentWindow.State == JudgmentWindowState.Open &&
@@ -95,7 +139,7 @@ namespace BJJSimulator
             {
                 Technique? techniqueCommit = null;
                 if (TechniqueCommitReady(game))
-                    techniqueCommit = game.JudgmentWindow.Candidates[0];
+                    techniqueCommit = PickTechnique(game);
 
                 return new AIOutput
                 {
@@ -122,7 +166,9 @@ namespace BJJSimulator
                 return CounterCommitIntent(CounterTechnique.TriangleEarlyStack, 0);
 
             // Priority 3: recover from sagittal posture break
-            if (g.Top.PostureBreak.Y >= 0.5f)
+            // The top cannot fight for posture without a break: it works in bursts
+            // (1.8 s on, 1.2 s off), which is when a deeper break can be built.
+            if (g.Top.PostureBreak.Y >= 0.5f && g.NowMs % RecoveryCycleMs < RecoveryOnMs)
                 return new DefenseIntent
                 {
                     Hip      = new TopHipIntent { WeightForward = 1f, WeightLateral = 0f },
@@ -155,7 +201,7 @@ namespace BJJSimulator
             bool cutIdleL  = g.CutAttempts.Left.Kind  == CutSlotKind.Idle;
             bool cutIdleR  = g.CutAttempts.Right.Kind == CutSlotKind.Idle;
             var  targetRs  = PickAttackerGripped(g);
-            if (targetRs.HasValue && (cutIdleL || cutIdleR))
+            if (targetRs.HasValue && cutIdleL && cutIdleR)
             {
                 HandSide defSide = cutIdleL ? HandSide.L : HandSide.R;
                 return new DefenseIntent
@@ -248,10 +294,10 @@ namespace BJJSimulator
         private static Vec2? PickAttackerGripped(GameState g)
         {
             var l = g.Bottom.LeftHand;
-            if (l.State == HandState.Gripped && l.Target != GripZone.None && g.NowMs - l.StateEnteredMs >= CutReactionMs)
+            if (l.State == HandState.Gripped && l.Target != GripZone.None && CutChance(g, l.StateEnteredMs))
                 return ZoneDirection(l.Target);
             var r = g.Bottom.RightHand;
-            if (r.State == HandState.Gripped && r.Target != GripZone.None && g.NowMs - r.StateEnteredMs >= CutReactionMs)
+            if (r.State == HandState.Gripped && r.Target != GripZone.None && CutChance(g, r.StateEnteredMs))
                 return ZoneDirection(r.Target);
             return null;
         }
@@ -280,7 +326,7 @@ namespace BJJSimulator
         {
             // Priority 1: judgment window OPEN → commit first candidate
             if (TechniqueCommitReady(g))
-                return TechniqueCommitIntent(g.JudgmentWindow.Candidates[0]);
+                return TechniqueCommitIntent(PickTechnique(g));
 
             HandState lState = g.Bottom.LeftHand.State;
             HandState rState = g.Bottom.RightHand.State;
@@ -294,8 +340,8 @@ namespace BJJSimulator
                     Hip  = HipIntent.Zero,
                     Grip = new GripIntent
                     {
-                        LHandTarget   = GripZone.SleeveR,
-                        LGripStrength = AiGrip(g),
+                        LHandTarget   = FirstGripZone(g),
+                        LGripStrength = AiGripHand(g, HandSide.L),
                         RHandTarget   = GripZone.None,
                         RGripStrength = 0f,
                     },
@@ -317,16 +363,16 @@ namespace BJJSimulator
                         ? new GripIntent
                           {
                               LHandTarget   = collar,
-                              LGripStrength = AiGrip(g),
+                              LGripStrength = AiGripHand(g, HandSide.L),
                               RHandTarget   = g.Bottom.RightHand.Target,
-                              RGripStrength = g.Bottom.RightHand.State == HandState.Gripped ? AiGrip(g) : 0f,
+                              RGripStrength = g.Bottom.RightHand.State == HandState.Gripped ? AiGripHand(g, HandSide.R) : 0f,
                           }
                         : new GripIntent
                           {
                               LHandTarget   = g.Bottom.LeftHand.Target,
-                              LGripStrength = g.Bottom.LeftHand.State == HandState.Gripped ? AiGrip(g) : 0f,
+                              LGripStrength = g.Bottom.LeftHand.State == HandState.Gripped ? AiGripHand(g, HandSide.L) : 0f,
                               RHandTarget   = collar,
-                              RGripStrength = AiGrip(g),
+                              RGripStrength = AiGripHand(g, HandSide.R),
                           },
                     Discrete = System.Array.Empty<DiscreteIntent>(),
                 };
@@ -335,16 +381,21 @@ namespace BJJSimulator
             // Priority 4: both GRIPPED, break < 0.4 → push hip forward
             float breakMag = g.Top.PostureBreak.Magnitude;
             long lastGripMs = System.Math.Max(g.Bottom.LeftHand.StateEnteredMs, g.Bottom.RightHand.StateEnteredMs);
-            if (grips == 2 && breakMag < 0.4f && Waited(g, lastGripMs, 3, 500, 1000))
+            Technique plan = BottomPlan(g);
+            bool needsBreak =
+                plan == Technique.HipBump ? true                 // keeps pushing: the bump needs a sustained push
+                : plan == Technique.CrossCollar ? breakMag < 0.55f
+                : breakMag < 0.4f;
+            if (grips == 2 && needsBreak && Waited(g, lastGripMs, 3, 500, 1000))
                 return new Intent
                 {
-                    Hip = new HipIntent { HipAngleTarget = 0f, HipPush = 0.6f, HipLateral = 0f },
+                    Hip = new HipIntent { HipAngleTarget = 0f, HipPush = plan == Technique.HipBump ? 1f : 0.6f, HipLateral = 0f },
                     Grip = new GripIntent
                     {
                         LHandTarget   = g.Bottom.LeftHand.Target,
-                        LGripStrength = AiGrip(g),
+                        LGripStrength = AiGripHand(g, HandSide.L),
                         RHandTarget   = g.Bottom.RightHand.Target,
-                        RGripStrength = AiGrip(g),
+                        RGripStrength = AiGripHand(g, HandSide.R),
                     },
                     Discrete = System.Array.Empty<DiscreteIntent>(),
                 };
@@ -362,9 +413,9 @@ namespace BJJSimulator
                     Grip = new GripIntent
                     {
                         LHandTarget   = g.Bottom.LeftHand.Target,
-                        LGripStrength = g.Bottom.LeftHand.Target  != GripZone.None ? AiGrip(g) : 0f,
+                        LGripStrength = g.Bottom.LeftHand.Target  != GripZone.None ? AiGripHand(g, HandSide.L) : 0f,
                         RHandTarget   = g.Bottom.RightHand.Target,
-                        RGripStrength = g.Bottom.RightHand.Target != GripZone.None ? AiGrip(g) : 0f,
+                        RGripStrength = g.Bottom.RightHand.Target != GripZone.None ? AiGripHand(g, HandSide.R) : 0f,
                     },
                     Discrete = new[] { new DiscreteIntent { Kind = DiscreteIntentKind.FootHookToggle, FootSide = lOff ? FootSide.L : FootSide.R } },
                 };
@@ -385,9 +436,9 @@ namespace BJJSimulator
                 {
                     LHandTarget   = g.Bottom.LeftHand.Target,
                     // A hand still on its way keeps squeezing: 0 mid-reach cancels the reach.
-                    LGripStrength = g.Bottom.LeftHand.Target  != GripZone.None ? AiGrip(g) : 0f,
+                    LGripStrength = g.Bottom.LeftHand.Target  != GripZone.None ? AiGripHand(g, HandSide.L) : 0f,
                     RHandTarget   = g.Bottom.RightHand.Target,
-                    RGripStrength = g.Bottom.RightHand.Target != GripZone.None ? AiGrip(g) : 0f,
+                    RGripStrength = g.Bottom.RightHand.Target != GripZone.None ? AiGripHand(g, HandSide.R) : 0f,
                 },
                 Discrete = System.Array.Empty<DiscreteIntent>(),
             };

@@ -93,6 +93,7 @@ describe("Top AI — priority 3 posture recovery", () => {
   it("RECOVERY_HOLD when sagittal break ≥ 0.5", () => {
     const g: GameState = Object.freeze({
       ...base(),
+      nowMs: 6000, // inside the recovery burst (first 1.8 s of each 3 s)
       top: Object.freeze({ ...initialActorState(0), postureBreak: { x: 0, y: 0.7 } }),
     });
     const out = opponentIntent(g, "Top");
@@ -107,6 +108,7 @@ describe("Top AI — priority 4 cut attempt", () => {
   it("fires CUT_ATTEMPT on attacker's GRIPPED hand", () => {
     const g: GameState = Object.freeze({
       ...base(),
+      nowMs: 1600, // the one chance at this grip: 1561–1811 ms after it landed at 0
       bottom: Object.freeze({
         ...initialActorState(0),
         leftHand: gripped("L", "SLEEVE_R"),

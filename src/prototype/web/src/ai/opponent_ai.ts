@@ -6,7 +6,7 @@
 // DefenseIntent (if playing as Top). No Layer A input emulation.
 
 import { ButtonBit } from "../input/types.js";
-import type { Intent } from "../input/intent.js";
+import type { GripZone, Intent } from "../input/intent.js";
 import type { DefenseIntent } from "../input/intent_defense.js";
 import {
   ZERO_DEFENSE_INTENT,
@@ -54,7 +54,17 @@ function waited(g: GameState, seedMs: number, salt: number, minMs: number, maxMs
   return g.nowMs - seedMs >= thinkDelay(seedMs, salt, minMs, maxMs);
 }
 
-const CUT_REACTION_MS = 500;
+const RECOVERY_CYCLE_MS = 3000;
+const RECOVERY_ON_MS = 1800;
+
+// §4.3: the defender goes for each grip once, a moment after it lands. A cut
+// that fails is not repeated on the same grip (no cut spam).
+function cutChance(g: GameState, enteredMs: number): boolean {
+  if (!Number.isFinite(enteredMs)) return true; // entry time unknown (sentinel)
+  const since = g.nowMs - enteredMs;
+  const d = thinkDelay(enteredMs, 9, 1200, 2600);
+  return since >= d && since < d + 250;
+}
 
 // How hard the AI attacker squeezes: strong when fresh, weaker as stamina
 // drains, so a tired grip (< 0.5) can be cut (state_machines §4.2).
@@ -63,6 +73,36 @@ export function aiGripStrength(stamina: number): number {
 }
 function aiGrip(g: GameState): number {
   return aiGripStrength(g.bottom.stamina);
+}
+
+// §4.11d: a hand the defender is cutting stays loose until the AI notices and
+// re-squeezes. Noticing later than the cut's 1500 ms resolve loses the grip.
+const CUT_LOOSE_GRIP = 0.45;
+function aiGripHand(g: GameState, side: "L" | "R"): number {
+  const base = aiGrip(g);
+  for (const slot of [g.cutAttempts.left, g.cutAttempts.right]) {
+    if (slot.kind === "IN_PROGRESS" && slot.targetAttackerSide === side &&
+        g.nowMs - slot.startedMs < thinkDelay(slot.startedMs, 8, 900, 1750)) {
+      return Math.min(base, CUT_LOOSE_GRIP);
+    }
+  }
+  return base;
+}
+
+// §4.11c: what the bottom AI is building towards, read off its grips.
+function bottomPlan(g: GameState): Technique {
+  const l = g.bottom.leftHand.target;
+  if (l === "BELT") return "HIP_BUMP";
+  if (l === "COLLAR_L" || l === "COLLAR_R") return "CROSS_COLLAR";
+  return "SCISSOR_SWEEP";
+}
+function firstGripZone(g: GameState): GripZone {
+  const pick = thinkDelay(g.nowMs, 7, 0, 10);
+  return pick < 4 ? "SLEEVE_R" : pick < 7 ? "COLLAR_L" : "BELT";
+}
+function pickTechnique(g: GameState): Technique {
+  const plan = bottomPlan(g);
+  return g.judgmentWindow.candidates.includes(plan) ? plan : g.judgmentWindow.candidates[0]!;
 }
 
 function techniqueCommitReady(g: GameState): boolean {
@@ -81,7 +121,7 @@ export function opponentIntent(game: GameState, role: "Bottom" | "Top"): AIOutpu
     const counterCommit = counterCommitReady(game) ? game.counterWindow.candidates[0]! : null;
     return { role: "Top", defense: topDecide(game), confirmedCounter: counterCommit };
   }
-  const techniqueCommit = techniqueCommitReady(game) ? game.judgmentWindow.candidates[0]! : null;
+  const techniqueCommit = techniqueCommitReady(game) ? pickTechnique(game) : null;
   return { role: "Bottom", intent: bottomDecide(game), confirmedTechnique: techniqueCommit };
 }
 
@@ -101,7 +141,9 @@ function topDecide(g: GameState): DefenseIntent {
     return counterCommitIntent("TRIANGLE_EARLY_STACK", 0);
   }
   // Priority 3: recover from sagittal break.
-  if (g.top.postureBreak.y >= 0.5) {
+  // The top cannot fight for posture without a break: it works in bursts
+  // (1.8 s on, 1.2 s off), which is when a deeper break can be built.
+  if (g.top.postureBreak.y >= 0.5 && Math.trunc(g.nowMs) % RECOVERY_CYCLE_MS < RECOVERY_ON_MS) {
     return Object.freeze({
       hip: { weight_forward: 1, weight_lateral: 0 },
       base: ZERO_DEFENSE_INTENT.base,
@@ -131,7 +173,7 @@ function topDecide(g: GameState): DefenseIntent {
   const cutIdleLeft = g.cutAttempts.left.kind === "IDLE";
   const cutIdleRight = g.cutAttempts.right.kind === "IDLE";
   const targetHand = pickAttackerGripped(g);
-  if (targetHand !== null && (cutIdleLeft || cutIdleRight)) {
+  if (targetHand !== null && cutIdleLeft && cutIdleRight) {
     const defenderSide = cutIdleLeft ? "L" : "R";
     return Object.freeze({
       hip: { weight_forward: 0, weight_lateral: 0 },
@@ -216,11 +258,11 @@ function counterCommitIntent(
 
 function pickAttackerGripped(g: GameState): { rs: { x: number; y: number } } | null {
   const l = g.bottom.leftHand;
-  if (l.state === "GRIPPED" && l.target !== null && g.nowMs - l.stateEnteredMs >= CUT_REACTION_MS) {
+  if (l.state === "GRIPPED" && l.target !== null && cutChance(g, l.stateEnteredMs)) {
     return { rs: zoneDirection(l.target) };
   }
   const r = g.bottom.rightHand;
-  if (r.state === "GRIPPED" && r.target !== null && g.nowMs - r.stateEnteredMs >= CUT_REACTION_MS) {
+  if (r.state === "GRIPPED" && r.target !== null && cutChance(g, r.stateEnteredMs)) {
     return { rs: zoneDirection(r.target) };
   }
   return null;
@@ -249,7 +291,7 @@ function zoneDirection(zone: string): { x: number; y: number } {
 function bottomDecide(g: GameState): Intent {
   // Priority 1: judgment window OPEN → commit first candidate.
   if (techniqueCommitReady(g)) {
-    return techniqueCommitIntent(g.judgmentWindow.candidates[0]!);
+    return techniqueCommitIntent(pickTechnique(g));
   }
   const lState = g.bottom.leftHand.state;
   const rState = g.bottom.rightHand.state;
@@ -262,8 +304,8 @@ function bottomDecide(g: GameState): Intent {
     return Object.freeze({
       hip: { hip_angle_target: 0, hip_push: 0, hip_lateral: 0 },
       grip: {
-        l_hand_target: "SLEEVE_R",
-        l_grip_strength: aiGrip(g),
+        l_hand_target: firstGripZone(g),
+        l_grip_strength: aiGripHand(g, "L"),
         r_hand_target: null,
         r_grip_strength: 0,
       },
@@ -285,15 +327,15 @@ function bottomDecide(g: GameState): Intent {
       grip: useLeft
         ? {
             l_hand_target: collarZone,
-            l_grip_strength: aiGrip(g),
+            l_grip_strength: aiGripHand(g, "L"),
             r_hand_target: g.bottom.rightHand.target,
-            r_grip_strength: g.bottom.rightHand.state === "GRIPPED" ? aiGrip(g) : 0,
+            r_grip_strength: g.bottom.rightHand.state === "GRIPPED" ? aiGripHand(g, "R") : 0,
           }
         : {
             l_hand_target: g.bottom.leftHand.target,
-            l_grip_strength: g.bottom.leftHand.state === "GRIPPED" ? aiGrip(g) : 0,
+            l_grip_strength: g.bottom.leftHand.state === "GRIPPED" ? aiGripHand(g, "L") : 0,
             r_hand_target: collarZone,
-            r_grip_strength: aiGrip(g),
+            r_grip_strength: aiGripHand(g, "R"),
           },
       discrete: [],
     });
@@ -302,14 +344,19 @@ function bottomDecide(g: GameState): Intent {
   // Priority 4: both GRIPPED and break < 0.4 → push hip forward to build break.
   const breakMag = Math.hypot(g.top.postureBreak.x, g.top.postureBreak.y);
   const lastGripMs = Math.max(g.bottom.leftHand.stateEnteredMs, g.bottom.rightHand.stateEnteredMs);
-  if (bottomGripsCount === 2 && breakMag < 0.4 && waited(g, lastGripMs, 3, 500, 1000)) {
+  const plan = bottomPlan(g);
+  const needsBreak =
+    plan === "HIP_BUMP" ? true                       // keeps pushing: the bump needs a sustained push
+    : plan === "CROSS_COLLAR" ? breakMag < 0.55
+    : breakMag < 0.4;
+  if (bottomGripsCount === 2 && needsBreak && waited(g, lastGripMs, 3, 500, 1000)) {
     return Object.freeze({
-      hip: { hip_angle_target: 0, hip_push: 0.6, hip_lateral: 0 },
+      hip: { hip_angle_target: 0, hip_push: plan === "HIP_BUMP" ? 1 : 0.6, hip_lateral: 0 },
       grip: {
         l_hand_target: g.bottom.leftHand.target,
-        l_grip_strength: aiGrip(g),
+        l_grip_strength: aiGripHand(g, "L"),
         r_hand_target: g.bottom.rightHand.target,
-        r_grip_strength: aiGrip(g),
+        r_grip_strength: aiGripHand(g, "R"),
       },
       discrete: [],
     });
@@ -324,9 +371,9 @@ function bottomDecide(g: GameState): Intent {
       hip: { hip_angle_target: 0, hip_push: 0, hip_lateral: 0 },
       grip: {
         l_hand_target: g.bottom.leftHand.target,
-        l_grip_strength: g.bottom.leftHand.target !== null ? aiGrip(g) : 0,
+        l_grip_strength: g.bottom.leftHand.target !== null ? aiGripHand(g, "L") : 0,
         r_hand_target: g.bottom.rightHand.target,
-        r_grip_strength: g.bottom.rightHand.target !== null ? aiGrip(g) : 0,
+        r_grip_strength: g.bottom.rightHand.target !== null ? aiGripHand(g, "R") : 0,
       },
       discrete: [{ kind: "FOOT_HOOK_TOGGLE", side: offFoot.side }],
     });
@@ -351,9 +398,9 @@ function bottomDecide(g: GameState): Intent {
     hip: { hip_angle_target: 0, hip_push: 0, hip_lateral: 0 },
     grip: {
       l_hand_target: g.bottom.leftHand.target,
-      l_grip_strength: g.bottom.leftHand.target !== null ? aiGrip(g) : 0,
+      l_grip_strength: g.bottom.leftHand.target !== null ? aiGripHand(g, "L") : 0,
       r_hand_target: g.bottom.rightHand.target,
-      r_grip_strength: g.bottom.rightHand.target !== null ? aiGrip(g) : 0,
+      r_grip_strength: g.bottom.rightHand.target !== null ? aiGripHand(g, "R") : 0,
     },
     discrete: [],
   });

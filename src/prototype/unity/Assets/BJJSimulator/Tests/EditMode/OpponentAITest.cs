@@ -145,6 +145,7 @@ namespace BJJSimulator.Tests
         public void RecoveryHoldWhenSagittalBreakAtLeastHalf()
         {
             var g = OpponentAITestHelpers.Base();
+            g.NowMs = 6000; // inside the recovery burst (first 1.8 s of each 3 s)
             var top = GameStateOps.InitialActorState(0);
             top.PostureBreak = new Vec2(0f, 0.7f);
             g.Top = top;
@@ -168,6 +169,7 @@ namespace BJJSimulator.Tests
         public void FiresCutAttemptOnAttackersGrippedHand()
         {
             var g = OpponentAITestHelpers.Base();
+            g.NowMs = 1600; // the one chance at this grip: 1561–1811 ms after it landed at 0
             var bottom = GameStateOps.InitialActorState(0);
             bottom.LeftHand = OpponentAITestHelpers.Gripped(HandSide.L, GripZone.SleeveR);
             g.Bottom = bottom;
