@@ -285,6 +285,39 @@ namespace BJJSimulator.Platform
             },
             new SequenceData
             {
+                Id = "butterfly_sweep", Label = "バタフライスイープ", Role = "下", Kind = "スイープ", From = "バタフライガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "バタフライガード。座って両足の甲を相手の内ももに掛ける。片腕は脇を差して背中に回し、反対の手で袖を握る。頭は差した側の胸につける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "袖を握った側の肩へ倒れ込み、その腕を自分の脇に引きつけて相手が手をつけないようにする。差した側の足の甲で相手の内ももを跳ね上げる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手が袖を取られた側へ横倒しになる。跳ね上げた脚で押し切り、相手を追って体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "両膝をついて相手の胸の前に入り、肩と腰を押さえて上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "collar_sleeve_triangle", Label = "片襟片袖ガードから三角絞め", Role = "下", Kind = "絞め・関節", From = "片襟片袖ガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "片襟片袖ガード。片手で襟を深く握り、反対の手で袖を握る。袖側の足を相手の二頭筋に、もう片足を腰に当てる。襟を引いて相手の頭を下げさせる。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "袖を自分の胸へ引きつけ、腰に当てていた脚を相手の肩の外から首の後ろへ回す。二頭筋の足は腰へ下ろす。襟の手は頭の後ろへ移す。", MoveMs = 1100f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "腰に当てた足で角度を作り、首の後ろに回した足首へ反対の膝裏をかぶせにいく。", MoveMs = 1000f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "膝裏で足首をロックし、両手で頭を引きつける。三角絞めの形。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "rdlr_sweep", Label = "リバースデラヒーバスイープ", Role = "下", Kind = "スイープ", From = "リバースデラヒーバガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "リバースデラヒーバガード。内側の脚を相手の両脚の間から前脚の膝裏に掛け、膝を外へ向ける。外側の足は同じ脚の腰に当て、同じ側の手で足首を握る。反対の手は膝の内側。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "腰を相手の前脚の下へ滑り込ませ、膝裏のフックを引き上げながら腰の足で押す。足首を握られた相手は足を引けず、後ろへ傾く。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手が尻もちをつく。足首を放さずに、空いた手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "相手側の膝をつき、反対の足を立てて片膝立ちで前へ出る。握った脚を腰の高さで抱えて上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
                 Id = "side_to_mount", Label = "サイドコントロールからマウント", Role = "上", Kind = "ポジション移行", From = "サイドコントロール",
                 Steps = new[]
                 {

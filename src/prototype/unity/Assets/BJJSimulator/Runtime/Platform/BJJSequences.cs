@@ -259,6 +259,9 @@ namespace BJJSimulator.Platform
             ["lasso_pass"] = Walk((t, s) => BJJPose.ComputeLassoGuardPoses(t, 0f, 0f, s), 0f, 0.25f, 0.5f, 0.75f, 1f),
             ["dlr_sweep"] = Walk((t, s) => BJJPose.ComputeDlrGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
             ["dlr_pass"] = Walk((t, s) => BJJPose.ComputeDlrGuardPoses(t, 0f, s), 0f, 0.25f, 0.5f, 0.75f, 1f),
+            ["butterfly_sweep"] = Walk((t, s) => BJJPose.ComputeButterflyGuardPoses(t, s), 0f, 0.3f, 0.65f, 1f),
+            ["collar_sleeve_triangle"] = Walk((t, s) => BJJPose.ComputeCollarSleeveGuardPoses(t, s), 0f, 0.45f, 0.75f, 1f),
+            ["rdlr_sweep"] = Walk((t, s) => BJJPose.ComputeReverseDlrGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
             ["upa"] = Walk((t, s) => BJJPose.ComputeUpaPoses(t, s), 0f, 0.3f, 0.52f, 0.75f, 1f),
             ["guard_pass"] = new[]
             {
