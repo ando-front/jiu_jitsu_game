@@ -1429,7 +1429,7 @@ namespace BJJSimulator.Platform
         void Update()
         {
             // Menu: the on-screen button or M.
-            bool mNow = Keyboard.current != null && Keyboard.current[Key.M].isPressed;
+            bool mNow = (Keyboard.current != null && Keyboard.current[Key.M].isPressed) || BJJVirtualKeys.PadMenu;
             if (_menuAsked || (mNow && !_menuKeyPrev)) { _menuAsked = false; ReturnToMenu(); }
             _menuKeyPrev = mNow;
 

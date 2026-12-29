@@ -224,8 +224,8 @@ namespace BJJSimulator.Platform
                 _lblOverlay.text = phase switch
                 {
                     LifecyclePhase.Prompt       => PromptText(),
-                    LifecyclePhase.Paused       => BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard ? "一時停止\n\nEsc で再開"
-                                                 : BJJVirtualKeys.LastDevice == InputDeviceKind.Gamepad ? "一時停止\n\nStart で再開" : "一時停止\n\n「再開」で戻る",
+                    LifecyclePhase.Paused       => BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard ? "一時停止\n\nEsc で再開　M でメニューへ"
+                                                 : BJJVirtualKeys.LastDevice == InputDeviceKind.Gamepad ? "一時停止\n\nStart で再開　Select（Back）でメニューへ" : "一時停止\n\n「再開」で戻る　左上の「メニュー」で開始画面へ",
                     LifecyclePhase.Tutorial     => "TUTORIAL\n\n(see docs)\n\nHで戻る",
                     LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel + "\n" + _finish.HintLabel : $"終了: {_mgr.Lifecycle.EndReason}\n{BJJVirtualKeys.ConfirmWord} でもう一度"),
                     _                           => "",

@@ -42,6 +42,8 @@ namespace BJJSimulator.Platform
         // True while the on-screen controls are drawn: HUDs keep clear of them.
         public static bool TouchVisible;
         public static InputContext Context { get; private set; } = InputContext.None;
+        // Select held on the pause screen.
+        public static bool PadMenu { get; private set; }
         // Analog movement from the on-screen stick (screen-relative, −1..1).
         public static Vector2 TouchMove;
 
@@ -160,8 +162,13 @@ namespace BJJSimulator.Platform
             var kb = Keyboard.current;
             if (kb != null && kb.anyKey.wasPressedThisFrame) LastDevice = InputDeviceKind.Keyboard;
             var pad = Gamepad.current;
+            PadMenu = false;
             if (pad == null) return;
-            if (pad.selectButton.isPressed) _pad.Add(Key.Tab);
+            // Start pauses through the same key the keyboard uses, whichever device the provider is reading.
+            if (pad.startButton.isPressed) _pad.Add(Key.Escape);
+            // While paused, Select is "back to the menu" (BJJGameManager); elsewhere it is Tab.
+            PadMenu = ctx == InputContext.Paused && pad.selectButton.isPressed;
+            if (pad.selectButton.isPressed && ctx != InputContext.Paused) _pad.Add(Key.Tab);
             bool analog = !simple && (ctx == InputContext.ClosedBottom || ctx == InputContext.ClosedTop);
             PadBinding[] table = PadTable(ctx);
             bool any = pad.leftStick.ReadValue().sqrMagnitude > 0.25f || pad.selectButton.isPressed || pad.startButton.isPressed;
