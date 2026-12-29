@@ -238,9 +238,9 @@ namespace BJJSimulator.Platform
             if (kb != null)
             {
                 sk.Q = kb.qKey.isPressed; sk.W = wDown; sk.E = kb.eKey.isPressed; sk.O = kb.oKey.isPressed;
-                sk.S = sDown; sk.F = kb.fKey.isPressed; sk.G = kb.gKey.isPressed; sk.C = kb.cKey.isPressed; sk.V = kb.vKey.isPressed;
+                sk.S = sDown; sk.A = aDown; sk.F = kb.fKey.isPressed; sk.G = kb.gKey.isPressed; sk.C = kb.cKey.isPressed; sk.V = kb.vKey.isPressed;
                 sk.Space = kb.spaceKey.isPressed;
-                sk.Up = upDown; sk.Left = leftDown; sk.Right = rightDown;
+                sk.Up = upDown; sk.Down = downDown; sk.Left = leftDown; sk.Right = rightDown;
                 bool tab = kb.tabKey.isPressed;
                 if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
                 _tabPrev = tab;

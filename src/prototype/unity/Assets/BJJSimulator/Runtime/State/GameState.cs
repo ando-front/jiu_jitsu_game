@@ -750,7 +750,7 @@ namespace BJJSimulator
         // -----------------------------------------------------------------------
 
         // After a successful counter the attacker's judgment window stays shut this long.
-        public const long CounteredCooldownMs = 4500;
+        public const long CounteredCooldownMs = 5500;
 
         static ActorState TickBottomActor(
             ActorState prev,

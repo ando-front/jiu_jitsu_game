@@ -9,9 +9,9 @@ namespace BJJSimulator
     // Keys held this frame.
     public struct SimpleKeys
     {
-        public bool Q, W, E, O, S, F, G, C, V, Space, Up, Left, Right;
+        public bool Q, W, E, O, S, A, F, G, C, V, Space, Up, Down, Left, Right;
 
-        public bool Any => Q || W || E || O || S || F || G || C || V || Space || Up || Left || Right;
+        public bool Any => Q || W || E || O || S || A || F || G || C || V || Space || Up || Down || Left || Right;
     }
 
     public struct SimpleKeysState
@@ -38,6 +38,7 @@ namespace BJJSimulator
         // stronger move, so each step takes long enough for the other side to answer.
         public const float PushStrength = 0.6f;
         public const float GripStrength = 0.85f;
+        public const float HipTurn      = 1.2f;   // rad; the omoplata needs ≥ π/3
 
         static GripZone Toggle(GripZone current, GripZone pressed) => current == pressed ? GripZone.None : pressed;
 
@@ -121,8 +122,10 @@ namespace BJJSimulator
             {
                 Hip = new HipIntent
                 {
-                    HipAngleTarget = 0f,
-                    HipPush        = k.Up ? PushStrength : 0f,
+                    // Cutting the hips sideways also turns them (the omoplata needs the turn).
+                    HipAngleTarget = ((k.Right ? 1f : 0f) - (k.Left ? 1f : 0f)) * HipTurn,
+                    // Up drives forward; Down pulls the sleeve in (arm extraction, state_machines §4.1).
+                    HipPush        = k.Up ? PushStrength : k.Down ? -PushStrength : 0f,
                     HipLateral     = (k.Right ? 1f : 0f) - (k.Left ? 1f : 0f),
                 },
                 Grip = new GripIntent
@@ -168,12 +171,25 @@ namespace BJJSimulator
             return new DefenseIntent
             {
                 // S = posture up (fast, but opens the hip bump); W = base out (slow, safe).
-                Hip = new TopHipIntent { WeightForward = k.S ? 1f : k.W ? 0.6f : 0f, WeightLateral = 0f },
+                // A = square up: weight against the hip turn, away from the sleeve-side break (omoplata).
+                Hip = new TopHipIntent { WeightForward = k.S ? 1f : k.W ? 0.6f : 0f, WeightLateral = k.A ? SquareUpSide(g) : 0f },
                 Base = st.PassMode
                     ? new TopBaseIntent { LHandTarget = BaseZone.BicepL, LBasePressure = 0.7f, RHandTarget = BaseZone.KneeR, RBasePressure = 0.7f }
                     : TopBaseIntent.Zero,
                 Discrete = discrete.ToArray(),
             };
+        }
+
+        static bool IsSleeveGrip(HandFSM h) =>
+            h.State == HandState.Gripped && (h.Target == GripZone.SleeveL || h.Target == GripZone.SleeveR);
+
+        // Which way squaring up leans: against the side the omoplata needs the break on.
+        public static float SquareUpSide(GameState g)
+        {
+            if (IsSleeveGrip(g.Bottom.LeftHand))  return -1f;
+            if (IsSleeveGrip(g.Bottom.RightHand)) return  1f;
+            float x = g.Top.PostureBreak.X;
+            return x < 0f ? -1f : x > 0f ? 1f : 0f;
         }
 
         public static CounterTechnique? TopCommit(SimpleKeysState st, GameState g)

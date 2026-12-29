@@ -43,7 +43,7 @@ namespace BJJSimulator
                 Attacker  = attacker,
                 Tightness = StartTightness,
                 AiAttack  = (0.5f + 0.5f * h1) * (0.6f + 0.4f * Clamp01(attackerStamina)),
-                AiDefend  = (0.5f + 0.5f * h2) * (0.6f + 0.4f * Clamp01(defenderStamina)),
+                AiDefend  = (0.6f + 0.4f * h2) * (0.6f + 0.4f * Clamp01(defenderStamina)),
             };
         }
 

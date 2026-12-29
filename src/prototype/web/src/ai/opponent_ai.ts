@@ -63,7 +63,8 @@ function cutChance(g: GameState, enteredMs: number): boolean {
   if (!Number.isFinite(enteredMs)) return true; // entry time unknown (sentinel)
   const since = g.nowMs - enteredMs;
   const d = thinkDelay(enteredMs, 9, 400, 1100);
-  return since >= d && since < d + 250;
+  // A second go once the first cut has run its 1.5 s.
+  return (since >= d && since < d + 250) || (since >= d + 1700 && since < d + 1950);
 }
 
 // How hard the AI attacker squeezes: strong when fresh, weaker as stamina
@@ -94,6 +95,13 @@ function bottomPlan(g: GameState): Technique {
   const l = g.bottom.leftHand.target;
   if (l === "BELT") return "HIP_BUMP";
   if (l === "COLLAR_L" || l === "COLLAR_R") return "CROSS_COLLAR";
+  // §4.11c v1.3: off the sleeve there are three attacks; the pick holds as long as the grip does.
+  const since = g.bottom.leftHand.stateEnteredMs;
+  if ((l === "SLEEVE_L" || l === "SLEEVE_R") && g.bottom.leftHand.state === "GRIPPED" && Number.isFinite(since)) {
+    // (÷ 7: the grip time trails the reach time that picked the zone, so the raw digits repeat.)
+    const pick = thinkDelay(Math.trunc(since / 7), 17, 0, 10);
+    return pick < 5 ? "SCISSOR_SWEEP" : pick < 8 ? "TRIANGLE" : "OMOPLATA";
+  }
   return "SCISSOR_SWEEP";
 }
 function firstGripZone(g: GameState): GripZone {
@@ -106,13 +114,29 @@ function pickTechnique(g: GameState): Technique {
 }
 
 function techniqueCommitReady(g: GameState): boolean {
-  return g.judgmentWindow.state === "OPEN" && g.judgmentWindow.candidates.length > 0 &&
-    waited(g, g.judgmentWindow.stateEnteredMs, 4, 350, 900);
+  if (g.judgmentWindow.state !== "OPEN" || g.judgmentWindow.candidates.length === 0) return false;
+  // The triangle is opened by the attacker's own move (the foot), so it is ready for it.
+  if (bottomPlan(g) === "TRIANGLE" && g.judgmentWindow.candidates.includes("TRIANGLE")) {
+    return waited(g, g.judgmentWindow.stateEnteredMs, 4, 150, 450);
+  }
+  return waited(g, g.judgmentWindow.stateEnteredMs, 4, 350, 900);
 }
 
 function counterCommitReady(g: GameState): boolean {
   return g.counterWindow.state === "OPEN" && g.counterWindow.candidates.length > 0 &&
-    waited(g, g.counterWindow.stateEnteredMs, 5, 150, 700);
+    (readTheAttack(g)
+      ? waited(g, g.counterWindow.stateEnteredMs, 5, 80, 350)
+      : waited(g, g.counterWindow.stateEnteredMs, 5, 150, 700));
+}
+
+// opponent_ai §4.1b: a grip that sat there for 1.2 s before the window opened
+// told the top what was coming — it is ready, and counters sooner.
+function readTheAttack(g: GameState): boolean {
+  const seen = (h: GameState["bottom"]["leftHand"]) =>
+    h.state === "GRIPPED" && g.counterWindow.stateEnteredMs - h.stateEnteredMs >= 1200;
+  // Even a telegraphed attack is read only half the time.
+  if (thinkDelay(g.counterWindow.stateEnteredMs, 14, 0, 10) >= 5) return false;
+  return seen(g.bottom.leftHand) || seen(g.bottom.rightHand);
 }
 
 // Main entry.
@@ -129,12 +153,27 @@ export function opponentIntent(game: GameState, role: "Bottom" | "Top"): AIOutpu
 // no posturing up) under whatever else it is doing, so a break has to be worked
 // for and each step leaves time for an answer.
 export const GUARDED_BASE_WEIGHT = 0.5;
-function guarded(g: GameState, d: DefenseIntent): DefenseIntent {
+function guarded(g: GameState, d0: DefenseIntent): DefenseIntent {
+  const d = squaredUp(g, d0);
   const gripped = g.bottom.leftHand.state === "GRIPPED" || g.bottom.rightHand.state === "GRIPPED";
   if (gripped && g.guard === "CLOSED" && d.hip.weight_forward === 0 && g.top.stamina >= 0.2) {
     return Object.freeze({ ...d, hip: { weight_forward: GUARDED_BASE_WEIGHT, weight_lateral: d.hip.weight_lateral } });
   }
   return d;
+}
+
+// §4.11c v1.3: with a foot off and a sleeve held, the top squares up against the
+// hip turn (the omoplata needs the lateral break on the sleeve side) — but misses
+// it in 4 of every 10 three-second slots.
+function squaredUp(g: GameState, d: DefenseIntent): DefenseIntent {
+  const footOff = g.bottom.leftFoot.state === "UNLOCKED" || g.bottom.rightFoot.state === "UNLOCKED";
+  const isSleeve = (h: GameState["bottom"]["leftHand"]) =>
+    h.state === "GRIPPED" && (h.target === "SLEEVE_L" || h.target === "SLEEVE_R");
+  const side = isSleeve(g.bottom.leftHand) ? -1 : isSleeve(g.bottom.rightHand) ? 1 : 0;
+  if (!footOff || side === 0 || g.guard !== "CLOSED" || d.hip.weight_lateral !== 0) return d;
+  if (g.top.postureBreak.x * side < -0.1) return d;                 // already on the far side
+  if (thinkDelay(Math.trunc(Math.trunc(g.nowMs) / RECOVERY_CYCLE_MS), 18, 0, 10) >= 6) return d;
+  return Object.freeze({ ...d, hip: { weight_forward: d.hip.weight_forward, weight_lateral: side } });
 }
 
 // -- TOP side (defender) -----------------------------------------------------
@@ -148,7 +187,8 @@ function topDecide(g: GameState): DefenseIntent {
   // so the pattern accumulates before commit window.
   if (
     g.judgmentWindow.state === "OPEN" &&
-    g.judgmentWindow.candidates.includes("TRIANGLE")
+    g.judgmentWindow.candidates.includes("TRIANGLE") &&
+    waited(g, g.judgmentWindow.stateEnteredMs, 5, 150, 700)
   ) {
     return counterCommitIntent("TRIANGLE_EARLY_STACK", 0);
   }
@@ -177,8 +217,11 @@ function topDecide(g: GameState): DefenseIntent {
   // commit to the pass. The base is held for the whole 5 s window.
   const footUnlocked =
     g.bottom.leftFoot.state === "UNLOCKED" || g.bottom.rightFoot.state === "UNLOCKED";
+  // It takes a moment to see the foot come off (§4.11c v1.3).
+  const offFootMs = g.bottom.leftFoot.state === "UNLOCKED"
+    ? g.bottom.leftFoot.stateEnteredMs : g.bottom.rightFoot.stateEnteredMs;
   if (g.guard === "CLOSED" && g.top.stamina >= 0.2 &&
-      (g.passAttempt.kind === "IN_PROGRESS" || footUnlocked)) {
+      (g.passAttempt.kind === "IN_PROGRESS" || (footUnlocked && waited(g, offFootMs, 16, 400, 1000)))) {
     return Object.freeze({
       hip: { weight_forward: 0, weight_lateral: 0 },
       base: {
@@ -205,7 +248,8 @@ function topDecide(g: GameState): DefenseIntent {
     });
   }
   // Priority 5: arm_extracted → apply bicep base on that side.
-  if (g.top.armExtractedLeft || g.top.armExtractedRight) {
+  if ((g.top.armExtractedLeft || g.top.armExtractedRight) &&
+      waited(g, g.top.armExtractedLeft ? g.topArmExtracted.leftSetAtMs : g.topArmExtracted.rightSetAtMs, 15, 600, 1400)) {
     const side = g.top.armExtractedLeft ? "BICEP_L" : "BICEP_R";
     return Object.freeze({
       hip: { weight_forward: 0, weight_lateral: 0 },
@@ -374,7 +418,26 @@ function bottomDecide(g: GameState): Intent {
     // edge before the commit lands.
     : plan === "CROSS_COLLAR" ? breakMag < 0.65
     : breakMag < 0.5;
-  if (bottomGripsCount === 2 && needsBreak && waited(g, lastGripMs, 3, 500, 1000)) {
+  // §4.11c v1.3: the two open-guard attacks off the sleeve.
+  const feetLocked = g.bottom.leftFoot.state === "LOCKED" && g.bottom.rightFoot.state === "LOCKED";
+  const armOut = g.top.armExtractedLeft || g.top.armExtractedRight;
+  if (bottomGripsCount === 2 && waited(g, lastGripMs, 3, 500, 1000) &&
+      ((plan === "TRIANGLE" && (feetLocked || armOut)) || plan === "OMOPLATA")) {
+    const openGuard = feetLocked && (plan === "OMOPLATA" || armOut);
+    return Object.freeze({
+      hip: plan === "TRIANGLE"
+        ? { hip_angle_target: 0, hip_push: -0.6, hip_lateral: 0 }      // pull the sleeve
+        : { hip_angle_target: -1.2, hip_push: 1, hip_lateral: -1 },    // turn the hips, drive forward
+      grip: {
+        l_hand_target: g.bottom.leftHand.target,
+        l_grip_strength: aiGripHand(g, "L"),
+        r_hand_target: g.bottom.rightHand.target,
+        r_grip_strength: aiGripHand(g, "R"),
+      },
+      discrete: openGuard ? [{ kind: "FOOT_HOOK_TOGGLE", side: "L" }] : [],
+    });
+  }
+  if (bottomGripsCount === 2 && needsBreak && plan !== "TRIANGLE" && waited(g, lastGripMs, 3, 500, 1000)) {
     return Object.freeze({
       hip: { hip_angle_target: 0, hip_push: plan === "HIP_BUMP" ? 1 : 0.6, hip_lateral: 0 },
       grip: {

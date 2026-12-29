@@ -20,6 +20,10 @@ has not caught up. **Before touching `src/prototype/unity/`, read
 order, the golden data to check against, and the traps. The review workflow and grounding rules
 are in [docs/design/pose_review_workflow_v1.md](docs/design/pose_review_workflow_v1.md).
 
+**Several sessions work in parallel.** Before changing anything, read
+[docs/design/parallel_workstreams_v1.md](docs/design/parallel_workstreams_v1.md): it says which lane
+owns which files, that only lane A may use the Unity Editor, and how to branch and merge.
+
 ## Milestones
 
 - **M0 paper prototype** (青帯3/3 + 白帯2/3) — coding blockers cleared; physical session materials in [docs/m0_paper_prototype/](docs/m0_paper_prototype/) (technique cards, GM quickref, session log, interview sheet, README). Actual session execution is a human task.

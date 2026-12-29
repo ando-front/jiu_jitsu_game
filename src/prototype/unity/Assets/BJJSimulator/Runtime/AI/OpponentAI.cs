@@ -63,8 +63,25 @@ namespace BJJSimulator
         // no posturing up) under whatever else it is doing, so a break has to be
         // worked for and each step leaves time for an answer.
         public const float GuardedBaseWeight = 0.5f;
+        // §4.11c v1.3: with a foot off and a sleeve held, the top squares up against the
+        // hip turn (the omoplata needs the lateral break on the sleeve side) — but
+        // misses it in 4 of every 10 three-second slots.
+        private static bool IsSleeveGrip(HandFSM h)
+            => h.State == HandState.Gripped && (h.Target == GripZone.SleeveL || h.Target == GripZone.SleeveR);
+        private static DefenseIntent SquaredUp(GameState g, DefenseIntent d)
+        {
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            float side = IsSleeveGrip(g.Bottom.LeftHand) ? -1f : IsSleeveGrip(g.Bottom.RightHand) ? 1f : 0f;
+            if (!footOff || side == 0f || g.Guard != GuardState.Closed || d.Hip.WeightLateral != 0f) return d;
+            if (g.Top.PostureBreak.X * side < -0.1f) return d;        // already on the far side
+            if (ThinkDelay(g.NowMs / RecoveryCycleMs, 18, 0, 10) >= 6) return d;
+            d.Hip = new TopHipIntent { WeightForward = d.Hip.WeightForward, WeightLateral = side };
+            return d;
+        }
+
         private static DefenseIntent Guarded(GameState g, DefenseIntent d)
         {
+            d = SquaredUp(g, d);
             bool gripped = g.Bottom.LeftHand.State == HandState.Gripped || g.Bottom.RightHand.State == HandState.Gripped;
             if (gripped && g.Guard == GuardState.Closed && d.Hip.WeightForward == 0f && g.Top.Stamina >= 0.2f)
                 d.Hip = new TopHipIntent { WeightForward = GuardedBaseWeight, WeightLateral = d.Hip.WeightLateral };
@@ -78,7 +95,8 @@ namespace BJJSimulator
             if (enteredMs == BJJConst.SentinelTimeMs) return true; // entry time unknown
             long since = g.NowMs - enteredMs;
             long d = ThinkDelay(enteredMs, 9, 400, 1100);
-            return since >= d && since < d + 250;
+            // A second go once the first cut has run its 1.5 s.
+            return (since >= d && since < d + 250) || (since >= d + 1700 && since < d + 1950);
         }
 
         // How hard the AI attacker squeezes: strong when fresh, weaker as stamina
@@ -107,6 +125,15 @@ namespace BJJSimulator
             GripZone l = g.Bottom.LeftHand.Target;
             if (l == GripZone.Belt) return Technique.HipBump;
             if (l == GripZone.CollarL || l == GripZone.CollarR) return Technique.CrossCollar;
+            // §4.11c v1.3: off the sleeve there are three attacks; the pick holds as long as the grip does.
+            long since = g.Bottom.LeftHand.StateEnteredMs;
+            if ((l == GripZone.SleeveL || l == GripZone.SleeveR) && g.Bottom.LeftHand.State == HandState.Gripped &&
+                since != BJJConst.SentinelTimeMs)
+            {
+                // (÷ 7: the grip time trails the reach time that picked the zone, so the raw digits repeat.)
+                long pick = ThinkDelay(since / 7, 17, 0, 10);
+                return pick < 5 ? Technique.ScissorSweep : pick < 8 ? Technique.Triangle : Technique.Omoplata;
+            }
             return Technique.ScissorSweep;
         }
         private static GripZone FirstGripZone(GameState g)
@@ -123,14 +150,29 @@ namespace BJJSimulator
         }
 
         private static bool TechniqueCommitReady(GameState g)
-            => g.JudgmentWindow.State == JudgmentWindowState.Open &&
-               g.JudgmentWindow.Candidates.Length > 0 &&
-               Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 350, 900);
+        {
+            if (g.JudgmentWindow.State != JudgmentWindowState.Open || g.JudgmentWindow.Candidates.Length == 0) return false;
+            // The triangle is opened by the attacker's own move (the foot), so it is ready for it.
+            if (BottomPlan(g) == Technique.Triangle && System.Array.IndexOf(g.JudgmentWindow.Candidates, Technique.Triangle) >= 0)
+                return Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 150, 450);
+            return Waited(g, g.JudgmentWindow.StateEnteredMs, 4, 350, 900);
+        }
 
         private static bool CounterCommitReady(GameState g)
             => g.CounterWindow.State == CounterWindowState.Open &&
                g.CounterWindow.Candidates.Length > 0 &&
-               Waited(g, g.CounterWindow.StateEnteredMs, 5, 150, 700);
+               (ReadTheAttack(g)
+                   ? Waited(g, g.CounterWindow.StateEnteredMs, 5, 80, 350)
+                   : Waited(g, g.CounterWindow.StateEnteredMs, 5, 150, 700));
+
+        // opponent_ai §4.1b: a grip that sat there for 1.2 s before the window opened
+        // told the top what was coming — it is ready, and counters sooner.
+        private static bool Seen(GameState g, HandFSM h)
+            => h.State == HandState.Gripped && g.CounterWindow.StateEnteredMs - h.StateEnteredMs >= 1200;
+        private static bool ReadTheAttack(GameState g)
+            // Even a telegraphed attack is read only half the time.
+            => ThinkDelay(g.CounterWindow.StateEnteredMs, 14, 0, 10) < 5 &&
+               (Seen(g, g.Bottom.LeftHand) || Seen(g, g.Bottom.RightHand));
 
         public static AIOutput OpponentIntentFor(GameState game, AIOutputRole role)
         {
@@ -174,7 +216,8 @@ namespace BJJSimulator
 
             // Priority 2: attacker TRIANGLE lit → feed stack to accumulate
             if (g.JudgmentWindow.State == JudgmentWindowState.Open &&
-                System.Array.IndexOf(g.JudgmentWindow.Candidates, Technique.Triangle) >= 0)
+                System.Array.IndexOf(g.JudgmentWindow.Candidates, Technique.Triangle) >= 0 &&
+                Waited(g, g.JudgmentWindow.StateEnteredMs, 5, 150, 700))
                 return CounterCommitIntent(CounterTechnique.TriangleEarlyStack, 0);
 
             // Priority 3: recover from sagittal posture break
@@ -205,8 +248,11 @@ namespace BJJSimulator
             // and commit to the pass. The base is held for the whole 5 s window.
             bool footUnlocked = g.Bottom.LeftFoot.State  == FootState.Unlocked ||
                                 g.Bottom.RightFoot.State == FootState.Unlocked;
+            // It takes a moment to see the foot come off (§4.11c v1.3).
+            long offFootMs = g.Bottom.LeftFoot.State == FootState.Unlocked
+                ? g.Bottom.LeftFoot.StateEnteredMs : g.Bottom.RightFoot.StateEnteredMs;
             if (g.Guard == GuardState.Closed && g.Top.Stamina >= 0.2f &&
-                (g.PassAttempt.Kind == PassAttemptKind.InProgress || footUnlocked))
+                (g.PassAttempt.Kind == PassAttemptKind.InProgress || (footUnlocked && Waited(g, offFootMs, 16, 400, 1000))))
                 return new DefenseIntent
                 {
                     Hip  = TopHipIntent.Zero,
@@ -245,7 +291,8 @@ namespace BJJSimulator
             }
 
             // Priority 5: arm extracted → apply bicep base on that side
-            if (g.Top.ArmExtractedLeft || g.Top.ArmExtractedRight)
+            if ((g.Top.ArmExtractedLeft || g.Top.ArmExtractedRight) &&
+                Waited(g, g.Top.ArmExtractedLeft ? g.TopArmExtracted.LeftSetAtMs : g.TopArmExtracted.RightSetAtMs, 15, 600, 1400))
             {
                 BaseZone side = g.Top.ArmExtractedLeft ? BaseZone.BicepL : BaseZone.BicepR;
                 return new DefenseIntent
@@ -412,7 +459,31 @@ namespace BJJSimulator
                 // the edge before the commit lands.
                 : plan == Technique.CrossCollar ? breakMag < 0.65f
                 : breakMag < 0.5f;
-            if (grips == 2 && needsBreak && Waited(g, lastGripMs, 3, 500, 1000))
+            // §4.11c v1.3: the two open-guard attacks off the sleeve.
+            bool feetLocked = g.Bottom.LeftFoot.State == FootState.Locked && g.Bottom.RightFoot.State == FootState.Locked;
+            bool armOut = g.Top.ArmExtractedLeft || g.Top.ArmExtractedRight;
+            if (grips == 2 && Waited(g, lastGripMs, 3, 500, 1000) &&
+                ((plan == Technique.Triangle && (feetLocked || armOut)) || plan == Technique.Omoplata))
+            {
+                bool openGuard = feetLocked && (plan == Technique.Omoplata || armOut);
+                return new Intent
+                {
+                    Hip = plan == Technique.Triangle
+                        ? new HipIntent { HipAngleTarget = 0f, HipPush = -0.6f, HipLateral = 0f }       // pull the sleeve
+                        : new HipIntent { HipAngleTarget = -1.2f, HipPush = 1f, HipLateral = -1f },     // turn the hips, drive forward
+                    Grip = new GripIntent
+                    {
+                        LHandTarget   = g.Bottom.LeftHand.Target,
+                        LGripStrength = AiGripHand(g, HandSide.L),
+                        RHandTarget   = g.Bottom.RightHand.Target,
+                        RGripStrength = AiGripHand(g, HandSide.R),
+                    },
+                    Discrete = openGuard
+                        ? new[] { new DiscreteIntent { Kind = DiscreteIntentKind.FootHookToggle, FootSide = FootSide.L } }
+                        : System.Array.Empty<DiscreteIntent>(),
+                };
+            }
+            if (grips == 2 && needsBreak && plan != Technique.Triangle && Waited(g, lastGripMs, 3, 500, 1000))
                 return new Intent
                 {
                     Hip = new HipIntent { HipAngleTarget = 0f, HipPush = plan == Technique.HipBump ? 1f : 0.6f, HipLateral = 0f },

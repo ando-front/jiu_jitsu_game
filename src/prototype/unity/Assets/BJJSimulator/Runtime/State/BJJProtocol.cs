@@ -64,6 +64,9 @@ namespace BJJSimulator
             var l = g.Bottom.LeftHand; var r = g.Bottom.RightHand;
             float mag = g.Top.PostureBreak.Magnitude, y = g.Top.PostureBreak.Y;
             bool pushing = g.Sustained.HipPushMs >= 300f;
+            bool armOut  = g.Top.ArmExtractedLeft || g.Top.ArmExtractedRight;
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            bool tri = WindowOffers(g, Technique.Triangle), omo = WindowOffers(g, Technique.Omoplata);
 
             return new[]
             {
@@ -86,6 +89,22 @@ namespace BJJSimulator
                     Step("腰を押し続ける", "↑", pushing),
                     Step("相手が上体を起こすのを待つ", "", y >= 0.7f || WindowOffers(g, Technique.HipBump)),
                     Step("仕掛ける", "Space", WindowOffers(g, Technique.HipBump)),
+                }},
+                new ProtoLine { Name = "三角絞め", Steps = new[]
+                {
+                    Step("左手で袖をつかむ", "Q", Holds(l, IsSleeve)),
+                    Step("右手で襟をつかむ", "O", Holds(r, IsCollar)),
+                    Step("腰を引いて腕を引き出す（1.5 秒）", "↓", armOut || tri),
+                    Step("引いたまま足を開く", "F", (armOut && footOff) || tri),
+                    Step("仕掛ける", "Space", tri),
+                }},
+                new ProtoLine { Name = "オモプラッタ", Steps = new[]
+                {
+                    Step("左手で袖をつかむ", "Q", Holds(l, IsSleeve)),
+                    Step("右手で襟をつかむ", "O", Holds(r, IsCollar)),
+                    Step("足を開く", "F", footOff || omo),
+                    Step("腰を左に切りながら押す", "←+↑", omo || (footOff && y >= 0.6f && g.Top.PostureBreak.X < 0f)),
+                    Step("仕掛ける", "Space", omo),
                 }},
             };
         }
@@ -125,6 +144,11 @@ namespace BJJSimulator
             if (g.CounterWindow.State == CounterWindowState.Open)
                 a.Add(new ProtoAnswer { Label = "カウンター！", Key = "Space", Warn = "" });
 
+            if (g.TopArmExtracted.LeftSustainMs >= 300f || g.TopArmExtracted.RightSustainMs >= 300f ||
+                g.Top.ArmExtractedLeft || g.Top.ArmExtractedRight)
+                a.Add(new ProtoAnswer { Label = "袖を引かれている。上体を起こして腕を戻す", Key = "S",
+                                        Warn = "腕が出たまま足を開かれると三角絞め。相手が押しに切り替えたらヒップバンプ" });
+
             AddCut(a, g, g.Bottom.LeftHand, HandSide.L, "Q");
             AddCut(a, g, g.Bottom.RightHand, HandSide.R, "E");
 
@@ -137,8 +161,10 @@ namespace BJJSimulator
             }
 
             bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            if (footOff && (Holds(g.Bottom.LeftHand, IsSleeve) || Holds(g.Bottom.RightHand, IsSleeve)))
+                a.Add(new ProtoAnswer { Label = "正対して横崩しを戻す", Key = "A", Warn = "腰を切られたままだとオモプラッタ" });
             if (footOff && g.PassAttempt.Kind != PassAttemptKind.InProgress && g.CounterWindow.State != CounterWindowState.Open)
-                a.Add(new ProtoAnswer { Label = "パスを仕掛ける", Key = "Space", Warn = "" });
+                a.Add(new ProtoAnswer { Label = "パスを仕掛ける", Key = "Space", Warn = "抑え切る前に横へ崩されるとオモプラッタ" });
             return a.ToArray();
         }
 

@@ -125,7 +125,7 @@ export type GuardState = "CLOSED" | "OPEN" | "SIDE_CONTROL";
 export type SweepState = "NONE" | "IN_PROGRESS" | "COMPLETED";
 
 // After a successful counter the attacker's judgment window stays shut this long.
-export const COUNTERED_COOLDOWN_MS = 4500;
+export const COUNTERED_COOLDOWN_MS = 5500;
 
 // A guard pass scores once the passer has held both of the guard player's
 // feet unlocked (guard fully open) for this long.
