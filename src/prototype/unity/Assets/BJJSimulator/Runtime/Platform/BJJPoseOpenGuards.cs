@@ -131,7 +131,7 @@ namespace BJJSimulator.Platform
             w.PelvisRoll = 0.12f * s;
             w.TorsoPitch = Lerp(0.35f, 0.20f, s);
             w.HeadPitch = Lerp(0.35f, 0.5f, s);
-            Vector3 nape = (uf.ShoulderL + uf.ShoulderR) * 0.5f + uf.TorsoRot.MulV(V(0f, 0.06f, -0.09f));
+            Vector3 nape = (uf.ShoulderL + uf.ShoulderR) * 0.5f + uf.TorsoRot.MulV(V(0f, 0.18f, 0.015f));
             w.LegR = LegReach(w, B, 'R',
                 Keyed3(s, HalfStops, SoleOn(uf.BicepL), uf.ShoulderL + V(-0.10f, 0.20f, 0.04f), nape + V(0.22f, 0.04f, -0.06f)),
                 Keyed3(s, HalfStops, V(-0.50f, 0.60f, 0.10f), V(-0.50f, 0.80f, 0.10f), nape + V(-0.14f, 0.05f, -0.07f)),
@@ -599,7 +599,7 @@ namespace BJJSimulator.Platform
             w.PelvisRoll = 0.12f * s;
             w.TorsoPitch = Lerp(0.70f, 0.20f, s);
             w.HeadPitch = Lerp(0.35f, 0.5f, s);
-            Vector3 nape = (uf.ShoulderL + uf.ShoulderR) * 0.5f + uf.TorsoRot.MulV(V(0f, 0.06f, -0.09f));
+            Vector3 nape = (uf.ShoulderL + uf.ShoulderR) * 0.5f + uf.TorsoRot.MulV(V(0f, 0.18f, 0.015f));
             Vector3 farHip = HipWorld(uf, -1f) + V(-0.01f, 0.08f, 0.13f);
             w.LegR = LegReach(w, B, 'R',
                 Keyed3(s, HalfStops, farHip, uf.ShoulderL + V(-0.10f, 0.20f, 0.04f), nape + V(0.22f, 0.04f, -0.06f)),

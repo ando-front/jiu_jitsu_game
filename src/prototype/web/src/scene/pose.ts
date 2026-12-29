@@ -1072,25 +1072,25 @@ export function computeFinishPoses(kind: FinishKind, tMs: number, stage: FinishS
       // one arm in, one arm out.
       const lock = clamp01(stage.lock ?? 1);
       const tight = clamp01(stage.tight ?? 0);
-      bottom.pelvisY = mix(0.27, 0.34, lock) + tight * 0.04 + squeeze * 0.012 * lock;
-      bottom.pelvisPitch = -Math.PI / 2 - mix(0.28, 0.45, lock) - tight * 0.06;
+      bottom.pelvisY = mix(0.27, 0.255, lock) + tight * 0.04 + squeeze * 0.012 * lock;
+      bottom.pelvisPitch = -Math.PI / 2 - mix(0.28, 0.40, lock) - tight * 0.06;
       bottom.pelvisYaw = 0.04;
       bottom.pelvisRoll = mix(0.12, 0.30, lock);
       bottom.torsoPitch = 0.15 + tight * 0.10;
-      top.pelvisY = mix(0.42, 0.40, lock);
-      top.pelvisZ = topZ(mix(-0.60, -0.68, lock));
-      top.pelvisPitch = mix(0.45, 0.65, lock);
-      top.torsoPitch = mix(0.52, 0.68, lock) + tight * 0.10;
+      top.pelvisY = mix(0.42, 0.445, lock);
+      top.pelvisZ = topZ(mix(-0.60, -0.72, lock));
+      top.pelvisPitch = mix(0.45, 0.72, lock);
+      top.torsoPitch = mix(0.52, 0.80, lock) + tight * 0.10;
       top.headPitch = 0.30;
       top.torsoTremor = 0.2 + lock * 0.25 + tight * 0.2;
       Object.assign(top, kneelUnder(top, 0.20));
       const tf = computeBodyFrames(top, T);
       // Back of the neck.
-      const nape = v3add(v3scale(v3add(tf.shoulderL, tf.shoulderR), 0.5), m3MulV(tf.torsoRot, [0, 0.06, -0.09]));
+      const nape = v3add(v3scale(v3add(tf.shoulderL, tf.shoulderR), 0.5), m3MulV(tf.torsoRot, [0, 0.18, 0.015]));
       // Choking leg: thigh up the side of the neck (the arm-out side), shin
       // lying across the nape, foot ending behind the far shoulder.
-      const chokeKnee = v3add(nape, [-0.14, 0.05, -0.07]);
-      const chokeAnkle = v3add(nape, [0.25, 0.03, -0.07]);
+      const chokeKnee = v3add(nape, [-0.14, 0.07, -0.07]);
+      const chokeAnkle = v3add(nape, [0.24, -0.015, -0.01]);
       bottom.legR = legReach(bottom, B, "R", chokeAnkle, chokeKnee, 0.4);
       // Locking leg: before the lock its foot is still on the opponent's
       // hip, pushing; then it swings outside the trapped shoulder and the
@@ -1190,9 +1190,9 @@ export function computeFinishPoses(kind: FinishKind, tMs: number, stage: FinishS
         legAim(top, T, upper, [s * 0.22, 0.30, 0.04], [s * -0.02, 0.22, -0.20]);
       top[lower === "L" ? "armL" : "armR"] = armReach(top, T, lower, [s * 0.95, 0.04, -0.05], 0.2, 0);
       top[upper === "L" ? "armL" : "armR"] = armReach(top, T, upper, [s * 0.55, 0.05, 0.25], 0.2, 0);
-      bottom.pelvisX = s * 0.05;
+      bottom.pelvisX = s * 0.005;
       bottom.pelvisY = 0.15;
-      bottom.pelvisZ = -0.05;
+      bottom.pelvisZ = 0.04;
       bottom.pelvisPitch = -Math.PI / 2 + ramp(0.30, 1.00);
       bottom.pelvisYaw = -s * 0.55;
       bottom.torsoPitch = 0.25;
@@ -1201,7 +1201,7 @@ export function computeFinishPoses(kind: FinishKind, tMs: number, stage: FinishS
       const near: "L" | "R" = s > 0 ? "L" : "R";
       const far: "L" | "R" = s > 0 ? "R" : "L";
       bottom[near === "L" ? "legL" : "legR"] =
-        legAim(bottom, B, near, [s * 0.36, 0.20, -0.22], [s * 0.20, 0.08, 0.05]);
+        legAim(bottom, B, near, [s * ramp(0.505, 0.53), ramp(0.35, 0.38), ramp(-0.07, 0.05)], [s * 0.35, 0.13, 0.20]);
       bottom[far === "L" ? "legL" : "legR"] =
         legReach(bottom, B, far, [-s * 0.28, 0.05, -0.42], [-s * 0.35, 0.45, -0.25]);
       const tf = computeBodyFrames(top, T);
@@ -2724,7 +2724,7 @@ function spiderTrianglePoses(tMs: number, tri: number): ScenePoses {
   w.pelvisRoll = 0.12 * s;
   w.torsoPitch = mix(0.35, 0.20, s);
   w.headPitch = mix(0.35, 0.5, s);
-  const nape = v3add(v3scale(v3add(uf.shoulderL, uf.shoulderR), 0.5), m3MulV(uf.torsoRot, [0, 0.06, -0.09]));
+  const nape = v3add(v3scale(v3add(uf.shoulderL, uf.shoulderR), 0.5), m3MulV(uf.torsoRot, [0, 0.18, 0.015]));
   // Off the bicep, up outside the shoulder, then the shin across the nape.
   w.legR = legReach(w, B, "R",
     keyed3(s, [0, 0.5, 1], [soleOn(uf.bicepL), v3add(uf.shoulderL, [-0.10, 0.20, 0.04]), v3add(nape, [0.22, 0.04, -0.06])]),
@@ -3260,7 +3260,7 @@ export function computeCollarSleeveGuardPoses(tMs: number, tri = 0, pass = 0): S
   w.pelvisRoll = 0.12 * s;
   w.torsoPitch = mix(0.70, 0.20, s);
   w.headPitch = mix(0.35, 0.5, s);
-  const nape = v3add(v3scale(v3add(uf.shoulderL, uf.shoulderR), 0.5), m3MulV(uf.torsoRot, [0, 0.06, -0.09]));
+  const nape = v3add(v3scale(v3add(uf.shoulderL, uf.shoulderR), 0.5), m3MulV(uf.torsoRot, [0, 0.18, 0.015]));
   const farHip = v3add(hipWorld(uf, -1), [-0.01, 0.08, 0.13]);
   w.legR = legReach(w, B, "R",
     keyed3(s, [0, 0.5, 1], [farHip, v3add(uf.shoulderL, [-0.10, 0.20, 0.04]), v3add(nape, [0.22, 0.04, -0.06])]),

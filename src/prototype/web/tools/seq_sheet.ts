@@ -67,7 +67,12 @@ if (!out || !genName || stageArgs.length === 0) throw new Error("usage: seq_shee
 // (white's and blue's sides alike; a 6th..9th value sets blue's separately).
 const standGen = (t: number, gap = 0.72, sleeve = 0, collar = 0, low = 0, frame = 0, s2 = sleeve, c2 = collar, l2 = low, f2 = frame): ScenePoses =>
   pose.computeStandingPoses(t, gap, { sleeve, collar, stride: 0, walk: 0, low, frame }, { sleeve: s2, collar: c2, stride: 0, walk: 0, low: l2, frame: f2 });
-const gen = genName === "stand" ? standGen : (pose as unknown as Record<string, (t: number, ...s: number[]) => ScenePoses>)[genName];
+// "finish:KIND" is a finish tableau: a stage is its `phase`.
+const finishGen = (t: number, phase = 1): ScenePoses =>
+  pose.computeFinishPoses(genName.slice(7) as pose.FinishKind, t, { phase });
+const gen = genName === "stand" ? standGen
+  : genName.startsWith("finish:") ? finishGen
+  : (pose as unknown as Record<string, (t: number, ...s: number[]) => ScenePoses>)[genName];
 if (typeof gen !== "function") throw new Error(`no generator ${genName} in pose.ts`);
 
 const png = new PNG({ width: CELL * stageArgs.length, height: CELL * VIEWS.length });
