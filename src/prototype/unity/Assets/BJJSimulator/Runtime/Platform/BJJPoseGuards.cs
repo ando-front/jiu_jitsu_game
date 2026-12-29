@@ -204,8 +204,10 @@ namespace BJJSimulator.Platform
 
         // Imanari roll: a rolling entry from standing onto the opponent's lead (+x) leg.
         // 0 = standing just outside the lead foot, out of grip range; 0.18 = angle step
-        // outside that foot and level change, the inside arm scooping the knee; 0.38 = the
-        // outside hand posted on the mat, head tucked outside the foot, hips driving up and
+        // outside that foot and level change, the same-side (+x) arm going underhand behind
+        // that knee, where it stays; 0.38 = the other hand posted on the mat, the hooking
+        // arm's shoulder tucked outside the foot (the roll goes round the outside of the
+        // leg, over that shoulder), hips driving up and
         // over (0.48: the legs still trail behind); 0.58 = inverted on the shoulder beside
         // the leg, back to the opponent, the legs coming over the top; 0.80 = landing on the back under the knee, the outside leg across
         // the hip and the inside leg behind the knee; 1 = the single-leg X the game goes on
@@ -242,11 +244,11 @@ namespace BJJSimulator.Platform
 
             float theta = Keyed(a, K, 0f, 0.35f, 1.75f, 2.50f, 3.25f, 4.15f, Mathf.PI * 1.5f - 0.15f);
             w.PelvisPitch = -2f * Mathf.PI + theta;
-            w.PelvisX = Keyed(a, K, 0.32f, 0.34f, 0.34f, 0.30f, 0.26f, 0.12f, 0.04f);
+            w.PelvisX = Keyed(a, K, 0.36f, 0.46f, 0.56f, 0.52f, 0.44f, 0.16f, 0.04f);
             w.PelvisY = Keyed(a, K, 0.86f, 0.58f, 0.60f, 0.67f, 0.74f, 0.40f, 0.18f);
             w.PelvisZ = Keyed(a, K, 1.05f, 0.90f, 0.74f, 0.42f, 0.10f, -0.04f, -0.12f) + dz.z;
-            w.PelvisRoll = Keyed(a, K, 0f, 0.10f, 0.30f, 0.35f, 0.40f, 0.15f, 0f);
-            w.PelvisYaw = Keyed(a, K, 0f, -0.20f, -0.30f, -0.25f, -0.20f, 0f, 0f);
+            w.PelvisRoll = Keyed(a, K, 0f, -0.10f, -0.30f, -0.35f, -0.40f, -0.15f, 0f);
+            w.PelvisYaw = Keyed(a, K, 0f, 0.20f, 0.30f, 0.25f, 0.20f, 0f, 0f);
             w.TorsoPitch = Keyed(a, K, 0.15f, 0.55f, 0.95f, 0.975f, 1.00f, 0.60f, 0.30f);
             w.HeadPitch = Keyed(a, K, 0.20f, 0.30f, 1.00f, 1.00f, 1.00f, 0.60f, 0.35f);
 
@@ -256,21 +258,23 @@ namespace BJJSimulator.Platform
             Vector3 hipFront = uf.PelvisPos + uf.PelvisRot.MulV(V(0.15f, -0.08f, 0.10f));
             Vector3 insideKnee = uf.KneeR + V(-0.07f, 0.0f, -0.06f);
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, V(0.40f, 0.07f, 0.90f), V(0.46f, 0.07f, 0.62f), V(0.46f, 0.08f, 0.62f), V(0.46f, 0.12f, 0.64f), V(0.36f, 1.05f, 0.55f), hipFront, hipFront) + dz,
-                Keyed3(a, K, V(0.48f, 0.5f, 0.6f), V(0.55f, 0.5f, 0.3f), V(0.60f, 0.4f, 0.2f), V(0.65f, 0.5f, 0.4f), V(0.70f, 1.0f, 0.2f), V(0.70f, 0.55f, 0.0f), V(0.70f, 0.45f, 0.0f)),
+                Keyed3(a, K, V(0.44f, 0.07f, 0.90f), V(0.60f, 0.07f, 0.64f), V(0.64f, 0.08f, 0.64f), V(0.62f, 0.45f, 0.72f), V(0.50f, 0.95f, 0.55f), hipFront, hipFront) + dz,
+                Keyed3(a, K, V(0.52f, 0.5f, 0.6f), V(0.70f, 0.5f, 0.3f), V(0.78f, 0.4f, 0.2f), V(0.80f, 0.7f, 0.5f), V(0.78f, 0.95f, 0.3f), V(0.70f, 0.55f, 0.0f), V(0.70f, 0.45f, 0.0f)),
                 Keyed(a, K, 0f, 0f, 0.3f, 0.3f, 0.3f, 0.2f, 0.2f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, V(0.20f, 0.07f, 1.20f), V(0.22f, 0.07f, 1.22f), V(0.24f, 0.50f, 1.15f), V(0.16f, 0.95f, 0.85f), V(0.10f, 1.05f, 0.50f), insideKnee + V(0f, 0.12f, 0.06f), insideKnee) + dz,
-                Keyed3(a, K, V(0.22f, 0.5f, 0.9f), V(0.22f, 0.06f, 0.95f), V(0.20f, 0.5f, 0.8f), V(0.00f, 0.7f, 0.6f), V(-0.20f, 0.9f, 0.5f), V(-0.35f, 0.6f, 0.1f), V(-0.35f, 0.5f, 0.1f)),
+                Keyed3(a, K, V(0.24f, 0.07f, 1.20f), V(0.34f, 0.07f, 1.22f), V(0.42f, 0.50f, 1.15f), V(0.36f, 0.95f, 0.85f), V(0.24f, 1.05f, 0.50f), insideKnee + V(0f, 0.12f, 0.06f), insideKnee) + dz,
+                Keyed3(a, K, V(0.26f, 0.5f, 0.9f), V(0.34f, 0.06f, 0.95f), V(0.38f, 0.5f, 0.8f), V(0.20f, 0.7f, 0.6f), V(0.00f, 0.9f, 0.5f), V(-0.35f, 0.6f, 0.1f), V(-0.35f, 0.5f, 0.1f)),
                 Keyed(a, K, 0f, 0.6f, 0.4f, 0.4f, 0.4f, 0.8f, 0.9f));
 
-            // Arms. The inside arm scoops the inside of the lead knee and stays there; the
-            // outside hand posts on the mat for the roll, then wraps the ankle.
+            // Arms. The +x arm (same side as the leg) goes underhand behind the lead knee and
+            // never lets the leg go: it ends wrapped round the ankle. The other hand posts on
+            // the mat for the roll, then frames on the knee.
             Vector3 kneeIn = uf.KneeR + V(-0.05f, 0.06f, 0.08f);
-            w.ArmR = ArmReach(w, B, 'R',
-                Keyed3(a, K, V(0.14f, 1.08f, 0.80f + far), kneeIn + V(0f, 0.10f, 0.30f), kneeIn, kneeIn, kneeIn, kneeIn, kneeIn), 0.2f, 0.85f);
+            Vector3 hook = uf.KneeR + V(-0.04f, -0.06f, -0.07f);
             w.ArmL = ArmReach(w, B, 'L',
-                Keyed3(a, K, V(0.42f, 1.08f, 0.76f), V(0.54f, 0.30f, 0.58f), V(0.54f, 0.03f, 0.52f), V(0.51f, 0.03f, 0.51f), V(0.48f, 0.03f, 0.50f), trapped + V(0.06f, 0.08f, 0.04f), trapped + V(0.04f, 0.05f, 0.02f)) + dz, 0.25f, 0.95f);
+                Keyed3(a, K, V(0.50f, 1.08f, 0.76f + far), hook + V(0.04f, 0.10f, 0.25f), hook, hook, hook, trapped + V(0.06f, 0.08f, 0.04f), trapped + V(0.04f, 0.05f, 0.02f)), 0.25f, 0.95f);
+            w.ArmR = ArmReach(w, B, 'R',
+                Keyed3(a, K, V(0.22f, 1.08f, 0.80f) + dz, V(0.20f, 0.30f, 0.60f) + dz, V(0.16f, 0.03f, 0.52f) + dz, V(0.16f, 0.03f, 0.51f) + dz, V(0.14f, 0.03f, 0.50f), kneeIn, kneeIn), 0.2f, 0.5f);
             LiftClear(ref w, B);
             w = LerpBodyPose(w, end.Bottom, Smooth((a - 0.8f) / 0.2f) * (1f - m));
             return new ScenePoses { Bottom = w, Top = u };

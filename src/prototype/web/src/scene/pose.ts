@@ -2235,8 +2235,10 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
 const SINGLEX_STOPS = [0, 0.4, 0.75, 1] as const;
 // Imanari roll: a rolling entry from standing onto the opponent's lead (+x) leg.
 // 0 = standing just outside the lead foot, out of grip range; 0.18 = angle step
-// outside that foot and level change, the inside arm scooping the knee; 0.38 = the
-// outside hand posted on the mat, head tucked outside the foot, hips driving up and
+// outside that foot and level change, the same-side (+x) arm going underhand behind
+// that knee, where it stays; 0.38 = the other hand posted on the mat, the hooking
+// arm's shoulder tucked outside the foot (the roll goes round the outside of the
+// leg, over that shoulder), hips driving up and
 // over (0.48: the legs still trail behind); 0.58 = inverted on the shoulder beside
 // the leg, back to the opponent, the legs coming over the top; 0.80 = landing on the back under the knee, the outside leg across
 // the hip and the inside leg behind the knee; 1 = the single-leg X the game goes on
@@ -2274,11 +2276,11 @@ export function computeImanariRollPoses(tMs: number, roll = 0, gap = 1.30, miss 
 
   const theta = keyed(a, K, [0, 0.35, 1.75, 2.50, 3.25, 4.15, Math.PI * 1.5 - 0.15]);
   w.pelvisPitch = -2 * Math.PI + theta;
-  w.pelvisX = keyed(a, K, [0.32, 0.34, 0.34, 0.30, 0.26, 0.12, 0.04]);
+  w.pelvisX = keyed(a, K, [0.36, 0.46, 0.56, 0.52, 0.44, 0.16, 0.04]);
   w.pelvisY = keyed(a, K, [0.86, 0.58, 0.60, 0.67, 0.74, 0.40, 0.18]);
   w.pelvisZ = keyed(a, K, [1.05, 0.90, 0.74, 0.42, 0.10, -0.04, -0.12]) + dz[2];
-  w.pelvisRoll = keyed(a, K, [0, 0.10, 0.30, 0.35, 0.40, 0.15, 0]);
-  w.pelvisYaw = keyed(a, K, [0, -0.20, -0.30, -0.25, -0.20, 0, 0]);
+  w.pelvisRoll = keyed(a, K, [0, -0.10, -0.30, -0.35, -0.40, -0.15, 0]);
+  w.pelvisYaw = keyed(a, K, [0, 0.20, 0.30, 0.25, 0.20, 0, 0]);
   w.torsoPitch = keyed(a, K, [0.15, 0.55, 0.95, 0.975, 1.00, 0.60, 0.30]);
   w.headPitch = keyed(a, K, [0.20, 0.30, 1.00, 1.00, 1.00, 0.60, 0.35]);
 
@@ -2288,21 +2290,23 @@ export function computeImanariRollPoses(tMs: number, roll = 0, gap = 1.30, miss 
   const hipFront = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.15, -0.08, 0.10]));
   const insideKnee = v3add(uf.kneeR, [-0.07, 0.0, -0.06]);
   w.legL = legReach(w, B, "L",
-    v3add(keyed3(a, K, [[0.40, 0.07, 0.90], [0.46, 0.07, 0.62], [0.46, 0.08, 0.62], [0.46, 0.12, 0.64], [0.36, 1.05, 0.55], hipFront, hipFront]), dz),
-    keyed3(a, K, [[0.48, 0.5, 0.6], [0.55, 0.5, 0.3], [0.60, 0.4, 0.2], [0.65, 0.5, 0.4], [0.70, 1.0, 0.2], [0.70, 0.55, 0.0], [0.70, 0.45, 0.0]]),
+    v3add(keyed3(a, K, [[0.44, 0.07, 0.90], [0.60, 0.07, 0.64], [0.64, 0.08, 0.64], [0.62, 0.45, 0.72], [0.50, 0.95, 0.55], hipFront, hipFront]), dz),
+    keyed3(a, K, [[0.52, 0.5, 0.6], [0.70, 0.5, 0.3], [0.78, 0.4, 0.2], [0.80, 0.7, 0.5], [0.78, 0.95, 0.3], [0.70, 0.55, 0.0], [0.70, 0.45, 0.0]]),
     keyed(a, K, [0, 0, 0.3, 0.3, 0.3, 0.2, 0.2]));
   w.legR = legReach(w, B, "R",
-    v3add(keyed3(a, K, [[0.20, 0.07, 1.20], [0.22, 0.07, 1.22], [0.24, 0.50, 1.15], [0.16, 0.95, 0.85], [0.10, 1.05, 0.50], v3add(insideKnee, [0, 0.12, 0.06]), insideKnee]), dz),
-    keyed3(a, K, [[0.22, 0.5, 0.9], [0.22, 0.06, 0.95], [0.20, 0.5, 0.8], [0.00, 0.7, 0.6], [-0.20, 0.9, 0.5], [-0.35, 0.6, 0.1], [-0.35, 0.5, 0.1]]),
+    v3add(keyed3(a, K, [[0.24, 0.07, 1.20], [0.34, 0.07, 1.22], [0.42, 0.50, 1.15], [0.36, 0.95, 0.85], [0.24, 1.05, 0.50], v3add(insideKnee, [0, 0.12, 0.06]), insideKnee]), dz),
+    keyed3(a, K, [[0.26, 0.5, 0.9], [0.34, 0.06, 0.95], [0.38, 0.5, 0.8], [0.20, 0.7, 0.6], [0.00, 0.9, 0.5], [-0.35, 0.6, 0.1], [-0.35, 0.5, 0.1]]),
     keyed(a, K, [0, 0.6, 0.4, 0.4, 0.4, 0.8, 0.9]));
 
-  // Arms. The inside arm scoops the inside of the lead knee and stays there; the
-  // outside hand posts on the mat for the roll, then wraps the ankle.
+  // Arms. The +x arm (same side as the leg) goes underhand behind the lead knee and
+  // never lets the leg go: it ends wrapped round the ankle. The other hand posts on
+  // the mat for the roll, then frames on the knee.
   const kneeIn = v3add(uf.kneeR, [-0.05, 0.06, 0.08]);
-  w.armR = armReach(w, B, "R",
-    keyed3(a, K, [[0.14, 1.08, 0.80 + far], v3add(kneeIn, [0, 0.10, 0.30]), kneeIn, kneeIn, kneeIn, kneeIn, kneeIn]), 0.2, 0.85);
+  const hook = v3add(uf.kneeR, [-0.04, -0.06, -0.07]);
   w.armL = armReach(w, B, "L",
-    v3add(keyed3(a, K, [[0.42, 1.08, 0.76], [0.54, 0.30, 0.58], [0.54, 0.03, 0.52], [0.51, 0.03, 0.51], [0.48, 0.03, 0.50], v3add(trapped, [0.06, 0.08, 0.04]), v3add(trapped, [0.04, 0.05, 0.02])]), dz), 0.25, 0.95);
+    keyed3(a, K, [[0.50, 1.08, 0.76 + far], v3add(hook, [0.04, 0.10, 0.25]), hook, hook, hook, v3add(trapped, [0.06, 0.08, 0.04]), v3add(trapped, [0.04, 0.05, 0.02])]), 0.25, 0.95);
+  w.armR = armReach(w, B, "R",
+    keyed3(a, K, [v3add([0.22, 1.08, 0.80], dz), v3add([0.20, 0.30, 0.60], dz), v3add([0.16, 0.03, 0.52], dz), v3add([0.16, 0.03, 0.51], dz), [0.14, 0.03, 0.50], kneeIn, kneeIn]), 0.2, 0.5);
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
   return { bottom: lerpBodyPose(w, end.bottom, ease((a - 0.8) / 0.2) * (1 - m)), top: u };
