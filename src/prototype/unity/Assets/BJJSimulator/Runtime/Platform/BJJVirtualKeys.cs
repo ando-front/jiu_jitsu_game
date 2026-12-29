@@ -40,6 +40,8 @@ namespace BJJSimulator.Platform
         static readonly HashSet<Key> _assist = new HashSet<Key>();
         // Easy mode is on: the on-screen controls get the おまかせ button.
         public static bool AssistOffered;
+        // The human's open guard is being passed: OpenBottom shows the retention answers instead.
+        public static bool Retaining;
         public static void SetAssist(Key? k, List<Key> held)
         {
             _assist.Clear();
@@ -103,22 +105,31 @@ namespace BJJSimulator.Platform
             B(PadControl.DLeft, Key.Q), B(PadControl.DUp, Key.W), B(PadControl.DRight, Key.E), B(PadControl.DDown, Key.R),
             B(PadControl.West, Key.F), B(PadControl.RB, Key.C),
             B(PadControl.South, Key.Space), B(PadControl.East, Key.V), B(PadControl.North, Key.B),
-            B(PadControl.LSUp, Key.UpArrow),
+            B(PadControl.LSUp, Key.UpArrow), B(PadControl.LB, Key.N),
         };
         static readonly PadBinding[] OpenTopPad =
         {
             B(PadControl.West, Key.X), B(PadControl.RB, Key.F), B(PadControl.South, Key.Space),
             B(PadControl.LSUp, Key.W), B(PadControl.LSDown, Key.S), B(PadControl.North, Key.V),
+            B(PadControl.DRight, Key.N),
+        };
+        // The guard is being passed: the six retention answers (open_guard_v1 §12).
+        static readonly PadBinding[] OpenRetainPad =
+        {
+            B(PadControl.DLeft, Key.A), B(PadControl.DDown, Key.S), B(PadControl.DRight, Key.D),
+            B(PadControl.DUp, Key.Z), B(PadControl.East, Key.X), B(PadControl.North, Key.G),
         };
         static readonly PadBinding[] PinBottomPad =
         {
             B(PadControl.South, Key.Space), B(PadControl.West, Key.V), B(PadControl.North, Key.B), B(PadControl.East, Key.X),
+            B(PadControl.DRight, Key.N),
         };
         static readonly PadBinding[] PinTopPad =
         {
             B(PadControl.South, Key.Space), B(PadControl.West, Key.V), B(PadControl.North, Key.B),
             B(PadControl.RB, Key.F), B(PadControl.LB, Key.C),
             B(PadControl.DUp, Key.W), B(PadControl.DDown, Key.S), B(PadControl.DRight, Key.R),
+            B(PadControl.East, Key.N),
         };
         static readonly PadBinding[] SubAttackPad =
         {
@@ -139,7 +150,7 @@ namespace BJJSimulator.Platform
                 case InputContext.Standing:     return StandingPad;
                 case InputContext.ClosedBottom: return ClosedBottomPad;
                 case InputContext.ClosedTop:    return ClosedTopPad;
-                case InputContext.OpenBottom:   return OpenBottomPad;
+                case InputContext.OpenBottom:   return Retaining ? OpenRetainPad : OpenBottomPad;
                 case InputContext.OpenTop:      return OpenTopPad;
                 case InputContext.PinBottom:    return PinBottomPad;
                 case InputContext.PinTop:       return PinTopPad;
@@ -245,22 +256,29 @@ namespace BJJSimulator.Platform
             T("袖", Key.Q), T("襟", Key.W), T("足首", Key.E),
             T("脇", Key.R), T("ガード", Key.F), T("乗り換え", Key.C),
             T("技1", Key.Space), T("技2", Key.V), T("技3", Key.B),
-            T("立つ", Key.UpArrow),
+            T("立つ", Key.UpArrow), T("技を選ぶ", Key.N),
+        };
+        static readonly TouchButton[] OpenRetainTouch =
+        {
+            T("フレーム", Key.A), T("エビ", Key.S), T("膝シールド", Key.D),
+            T("足を戻す", Key.Z), T("インバート", Key.X), T("握りを切る", Key.G),
         };
         static readonly TouchButton[] OpenTopTouch =
         {
             T("切る", Key.X), T("外す", Key.F), T("パス", Key.Space),
             T("ベース", Key.W), T("起こす", Key.S), T("別のパス", Key.V),
+            T("技を選ぶ", Key.N),
         };
         static readonly TouchButton[] PinBottomTouch =
         {
-            T("返し1", Key.Space), T("返し2", Key.V), T("返し3", Key.B), T("守る", Key.X),
+            T("返し1", Key.Space), T("返し2", Key.V), T("返し3", Key.B),
+            T("守る", Key.X), T("技を選ぶ", Key.N),
         };
         static readonly TouchButton[] PinTopTouch =
         {
             T("進める", Key.F), T("進める2", Key.C), T("手を着く", Key.W),
             T("極め1", Key.Space), T("極め2", Key.V), T("極め3", Key.B),
-            T("腰を落とす", Key.S), T("足を絡める", Key.R),
+            T("腰を落とす", Key.S), T("足を絡める", Key.R), T("技を選ぶ", Key.N),
         };
         static readonly TouchButton[] PromptTouch = { T("開始", Key.Space) };
         static readonly TouchButton[] PausedTouch = { T("再開", Key.Escape) };
@@ -286,7 +304,7 @@ namespace BJJSimulator.Platform
                 case InputContext.Standing:         return StandingTouch;
                 case InputContext.ClosedBottom:     return ClosedBottomTouch;
                 case InputContext.ClosedTop:        return ClosedTopTouch;
-                case InputContext.OpenBottom:       return OpenBottomTouch;
+                case InputContext.OpenBottom:       return Retaining ? OpenRetainTouch : OpenBottomTouch;
                 case InputContext.OpenTop:          return OpenTopTouch;
                 case InputContext.PinBottom:        return PinBottomTouch;
                 case InputContext.PinTop:           return PinTopTouch;
@@ -323,6 +341,7 @@ namespace BJJSimulator.Platform
             { "Q", Key.Q }, { "W", Key.W }, { "E", Key.E }, { "R", Key.R }, { "O", Key.O }, { "S", Key.S },
             { "A", Key.A }, { "D", Key.D }, { "F", Key.F }, { "G", Key.G }, { "C", Key.C }, { "V", Key.V },
             { "B", Key.B }, { "X", Key.X }, { "T", Key.T }, { "N", Key.N }, { "M", Key.M }, { "H", Key.H },
+            { "Z", Key.Z },
         };
 
         static string PadName(PadControl c)
@@ -358,13 +377,19 @@ namespace BJJSimulator.Platform
                 string[] dirs = { "スティック↑", "スティック↓", "スティック←", "スティック→" };
                 for (int i = 0; i < parts.Length; i++)
                 {
-                    Key k;
-                    if (!Names.TryGetValue(parts[i], out k)) continue;
-                    for (int j = 0; j < buttons.Length; j++)
-                        if (buttons[j].Key == k) { parts[i] = buttons[j].Label; break; }
-                    if (stick != null)
-                        for (int j = 0; j < 4; j++)
-                            if (stick[j] == k) { parts[i] = dirs[j]; break; }
+                    // "→+↑": two at once.
+                    string[] both = parts[i].Split('+');
+                    for (int b = 0; b < both.Length; b++)
+                    {
+                        Key k;
+                        if (!Names.TryGetValue(both[b], out k)) continue;
+                        for (int j = 0; j < buttons.Length; j++)
+                            if (buttons[j].Key == k) { both[b] = buttons[j].Label; break; }
+                        if (stick != null)
+                            for (int j = 0; j < 4; j++)
+                                if (stick[j] == k) { both[b] = dirs[j]; break; }
+                    }
+                    parts[i] = string.Join(" と ", both);
                 }
                 return string.Join(" / ", parts);
             }

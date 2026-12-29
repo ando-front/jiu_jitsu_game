@@ -2091,6 +2091,7 @@ namespace BJJSimulator.Platform
 
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
+            BJJVirtualKeys.Retaining = Mode == GameMode.Match && _openGuard && OpenGuardOps.Passing(_og) && _og.Kind == OpenGuardKind.None;
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
             UpdateAssist();
 

@@ -86,6 +86,7 @@ namespace BJJSimulator.Platform
             _rects.Add(new Rect(left - 14f - aw, H - Margin - ah, aw, ah));
         }
         BJJVirtualKeys.TouchButton[] _withAssist, _withAssistFor;
+        bool _swallow, _heldButton;
 
         void Update()
         {
@@ -118,14 +119,28 @@ namespace BJJSimulator.Platform
             BJJVirtualKeys.TouchVisible = Visible;
             if (!Visible) { BJJVirtualKeys.SetTouch(_held, Vector2.zero, false); return; }
 
+            BJJVirtualKeys.TouchButton[] before = _buttons;
+            bool hadButton = _heldButton;
             Layout(_mgr.CurrentInputContext);
+            // The buttons changed under a finger that was already down: it must lift first,
+            // or the hold would press whatever the new table put at that spot.
+            if (_buttons != before && hadButton) _swallow = true;
+            if (_pointers.Count == 0) _swallow = false;
+            _heldButton = false;
             Vector2 c = StickCentre;
             for (int i = 0; i < _pointers.Count; i++)
             {
                 Vector2 p = _pointers[i];
                 bool onButton = false;
                 for (int b = 0; b < _rects.Count; b++)
-                    if (_rects[b].Contains(p)) { _held.Add(_buttons[b].Key); onButton = true; }
+                    if (_rects[b].Contains(p))
+                    {
+                        // おまかせ is meant to be held through every change.
+                        bool assistKey = _buttons[b].Key == Key.Enter;
+                        if (!_swallow || assistKey) _held.Add(_buttons[b].Key);
+                        if (!assistKey) _heldButton = true;
+                        onButton = true;
+                    }
                 if (onButton || _stick == null) continue;
                 // Anywhere in the lower-left third steers the stick.
                 if (p.x < BJJGui.Width * 0.36f && p.y > BJJGui.Height * 0.38f)
