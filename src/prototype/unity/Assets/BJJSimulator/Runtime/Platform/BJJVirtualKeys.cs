@@ -408,8 +408,11 @@ namespace BJJSimulator.Platform
         public static bool ForceMobile;   // editor testing
         public static bool Mobile => Application.isMobilePlatform || ForceMobile;
         public static float VirtualHeight => Mobile ? 470f : 720f;
+        // A phone held upright is narrower than the HUDs and the button block are laid
+        // out for: shrink until MinMobileWidth fits instead of pushing them off-screen.
+        public const float MinMobileWidth = 760f;
         public static float Scale => Mobile
-            ? Screen.height / VirtualHeight
+            ? Mathf.Min(Screen.height / VirtualHeight, Screen.width / MinMobileWidth)
             : Mathf.Max(1f, Screen.height / VirtualHeight);
         public static float Width => Screen.width / Scale;
         public static float Height => Screen.height / Scale;
