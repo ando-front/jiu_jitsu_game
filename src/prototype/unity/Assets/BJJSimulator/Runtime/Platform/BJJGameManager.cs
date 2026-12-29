@@ -129,7 +129,7 @@ namespace BJJSimulator.Platform
         public bool WhiteIsBottom { get; private set; } = true;
         public bool Standing => Mode == GameMode.Match && _standing;
 
-        private enum NextStart { Standing, GroundSame, GroundFlipped }
+        private enum NextStart { Standing, GroundSame, GroundFlipped, Pin }
         private NextStart _next = NextStart.Standing;
         private bool _standing;
         private StandState _stand;
@@ -151,6 +151,8 @@ namespace BJJSimulator.Platform
         {
             if (Mode != GameMode.Match) return "";
             if (_standing) return "（立ち）";
+            if (_pinActive)
+                return (side == MatchSide.White) == WhiteIsBottom ? "（下）" : "（" + (_pin.Position == PinPosition.SideControl ? "サイド" : _pin.Position == PinPosition.KneeOnBelly ? "ニーオン" : PinOps.PositionName(_pin.Position)) + "）";
             if (_openGuard)
             {
                 if ((side == MatchSide.White) != WhiteIsBottom) return "（上）";
@@ -213,6 +215,7 @@ namespace BJJSimulator.Platform
 
         public string NextStartLabel =>
             _next == NextStart.Standing ? "立ち技から再開します" :
+            _next == NextStart.Pin ? "抑え込みから再開します" :
             _next == NextStart.GroundFlipped ? "上下が入れ替わって再開します" : "クローズドガードから再開します";
 
         private void SetSwap(bool swap)
@@ -434,7 +437,7 @@ namespace BJJSimulator.Platform
         // Open-guard exchange (open_guard_v1)
         // ---------------------------------------------------------------------
 
-        private enum OgNext { None, Flip, Stand, Closed }
+        private enum OgNext { None, Flip, Stand, Closed, Pin, Back }
         private bool _openGuard;
         private OpenGuardState _og;
         private OgNext _ogNext;
@@ -480,11 +483,25 @@ namespace BJJSimulator.Platform
             if (BJJVirtualKeys.Down(Key.UpArrow)) k |= 1 << 9;
             if (BJJVirtualKeys.Down(Key.X)) k |= 1 << 10;
             if (BJJVirtualKeys.Down(Key.S)) k |= 1 << 11;
+            if (BJJVirtualKeys.Down(Key.A)) k |= 1 << 12;
+            if (BJJVirtualKeys.Down(Key.D)) k |= 1 << 13;
+            if (BJJVirtualKeys.Down(Key.Z)) k |= 1 << 14;
+            if (BJJVirtualKeys.Down(Key.G)) k |= 1 << 15;
             return k;
         }
 
         private OpenGuardBottomAction HumanOpenBottom(int e, long now)
         {
+            // While being passed, the retention answers (open_guard_v1 §12): read the pass, pick the answer.
+            if (OpenGuardOps.Passing(_og))
+            {
+                if ((e & 1 << 12) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.Frame);
+                if ((e & 1 << 11) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.HipEscape);
+                if ((e & 1 << 13) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.KneeShield);
+                if ((e & 1 << 14) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.LegPummel);
+                if ((e & 1 << 10) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.Invert);
+                if ((e & 1 << 15) != 0) return OpenGuardBottomAction.Retain(OpenGuardRetention.GripBreak);
+            }
             if ((e & 1 << 0) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Sleeve);
             if ((e & 1 << 1) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Collar);
             if ((e & 1 << 2) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Ankle);
@@ -508,6 +525,7 @@ namespace BJJSimulator.Platform
             if ((e & 1 << 10) != 0) return OpenGuardTopAction.Strip;
             if ((e & 1 << 4) != 0) return OpenGuardTopAction.Clear;
             if ((e & 1 << 6) != 0) return OpenGuardTopAction.Pass;
+            if ((e & 1 << 7) != 0) return OpenGuardTopAction.PassAlt;
             if ((e & 1 << 1) != 0) return OpenGuardTopAction.Base;
             if ((e & 1 << 11) != 0) return OpenGuardTopAction.Posture;
             return OpenGuardTopAction.None;
@@ -523,6 +541,12 @@ namespace BJJSimulator.Platform
                 OgNext next = _ogNext;
                 _ogNext = OgNext.None;
                 if (next == OgNext.Stand) EnterStanding();
+                else if (next == OgNext.Pin) { EnterGround(WhiteIsBottom); EnterPin(PinPosition.SideControl, 0); }
+                else if (next == OgNext.Back)
+                {
+                    // The guard player took the back: they are the one on top of the pin now, and already have the 4.
+                    EnterGround(!WhiteIsBottom); EnterPin(PinPosition.Back, PinOps.ScoreBit(PinPosition.Back));
+                }
                 else EnterGround(next == OgNext.Flip ? !WhiteIsBottom : WhiteIsBottom);
                 Call(new RefCall { Kind = RefCallKind.Combate });
                 return;
@@ -554,8 +578,8 @@ namespace BJJSimulator.Platform
                 switch (e.Kind)
                 {
                     case OpenGuardEventKind.Swept: Hold(OgNext.Flip, now); break;
-                    case OpenGuardEventKind.BackTaken:
-                    case OpenGuardEventKind.Passed: Hold(OgNext.Stand, now); break;
+                    case OpenGuardEventKind.BackTaken: Hold(OgNext.Back, now); break;
+                    case OpenGuardEventKind.Passed: Hold(OgNext.Pin, now); break;
                     case OpenGuardEventKind.StoodUp:
                     case OpenGuardEventKind.TimedOut: Hold(OgNext.Stand, now - 900); break;
                     case OpenGuardEventKind.ClosedGuardRecovered: Hold(OgNext.Closed, now - 900); break;
@@ -585,7 +609,7 @@ namespace BJJSimulator.Platform
         {
             _ogNext = next;
             _ogNextAtMs = now + 1200;
-            if (next != OgNext.Closed) Call(new RefCall { Kind = RefCallKind.Parou });
+            if (next == OgNext.Stand || next == OgNext.Flip) Call(new RefCall { Kind = RefCallKind.Parou });
         }
 
         // The picture for the exchange: the guard's pose, driven by how far the
@@ -689,12 +713,12 @@ namespace BJJSimulator.Platform
             }
         }
 
-        private void StartSubmission(Technique tech)
+        private void StartSubmission(Technique tech, bool attackerIsTop = false)
         {
             FinishSequenceId = null;
-            MatchSide attacker = WhiteIsBottom ? MatchSide.White : MatchSide.Blue;
-            _sub = SubmissionOps.Start(tech, attacker,
-                CurrentGameState.Bottom.Stamina, CurrentGameState.Top.Stamina, NowMs());
+            MatchSide attacker = WhiteIsBottom != attackerIsTop ? MatchSide.White : MatchSide.Blue;
+            float sb = CurrentGameState.Bottom.Stamina, st = CurrentGameState.Top.Stamina;
+            _sub = SubmissionOps.Start(tech, attacker, attackerIsTop ? st : sb, attackerIsTop ? sb : st, NowMs());
             _mashAttack = _mashDefend = 0f;
             _subSeqStartMs = -1f;
             _next = NextStart.GroundSame;
@@ -733,6 +757,160 @@ namespace BJJSimulator.Platform
                 Match = MatchOps.NearSubmission(Match, _sub.Attacker, _calls);
             for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
             if (_sub.Result == SubmissionResult.Escaped) Lifecycle.RestartSession();
+        }
+
+        // ---------------------------------------------------------------------
+        // Pins after a pass (pin_positions_v1): side control, knee on belly,
+        // mount, back, turtle. The top advances for points or goes for a
+        // submission; the bottom bridges out (upa), recovers guard or stands.
+        // ---------------------------------------------------------------------
+
+        private bool _pinActive;
+        private PinState _pin;
+        private int _pinKeysPrev;
+        private enum PinNext { None, Stand, Flip, Closed, Half, Open }
+        private PinNext _pinNext;
+        private long _pinNextAtMs;
+        private PinPosition _pinResume = PinPosition.SideControl;
+        private int _pinResumeMask;
+        private readonly System.Collections.Generic.List<PinEvent> _pinEvents = new System.Collections.Generic.List<PinEvent>(4);
+
+        public bool PinActive => Mode == GameMode.Match && _pinActive;
+        public PinState Pin => _pin;
+        public long PinClockMs => NowMs();
+
+        private void EnterPin(PinPosition position, int scoredMask)
+        {
+            _pinActive = true; _pinNext = PinNext.None; _openGuard = false; _standing = false;
+            _pin = PinOps.Initial(NowMs(), position, CurrentGameState.Top.Stamina, CurrentGameState.Bottom.Stamina, scoredMask);
+            _pinKeysPrev = ~0;
+            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+            if (_player != null) _player.Stop();
+        }
+
+        private void HoldPin(PinNext next, long now)
+        {
+            _pinNext = next; _pinNextAtMs = now + 1200;
+            if (next == PinNext.Stand) Call(new RefCall { Kind = RefCallKind.Parou });
+        }
+
+        private void TickPin(float realDt, long now)
+        {
+            if (_pinNext != PinNext.None)
+            {
+                ShowPin(now);
+                if (now < _pinNextAtMs) return;
+                PinNext next = _pinNext;
+                _pinNext = PinNext.None; _pinActive = false;
+                if (next == PinNext.Stand) EnterStanding();
+                else
+                {
+                    EnterGround(next == PinNext.Flip ? !WhiteIsBottom : WhiteIsBottom);
+                    if (next == PinNext.Half) EnterOpenGuardFormed(OpenGuardKind.HalfGuard);
+                    else if (next == PinNext.Open) EnterOpenGuard(0, false);
+                }
+                Call(new RefCall { Kind = RefCallKind.Combate });
+                return;
+            }
+
+            PlayerRole human = Lifecycle.SelectedRole;
+            bool humanBottom = (human == PlayerRole.Bottom) == WhiteIsBottom && human != PlayerRole.Spectate;
+            bool humanTop = human != PlayerRole.Spectate && !humanBottom;
+            float skill = Provider != null ? Provider.AiSkill : 0.5f;
+            int keys = 0;
+            if (BJJVirtualKeys.Down(Key.Space)) keys |= 1;
+            if (BJJVirtualKeys.Down(Key.V)) keys |= 2;
+            if (BJJVirtualKeys.Down(Key.B)) keys |= 4;
+            if (BJJVirtualKeys.Down(Key.X)) keys |= 8;
+            if (BJJVirtualKeys.Down(Key.F)) keys |= 16;
+            if (BJJVirtualKeys.Down(Key.C)) keys |= 32;
+            if (BJJVirtualKeys.Down(Key.W)) keys |= 64;
+            if (BJJVirtualKeys.Down(Key.S)) keys |= 128;
+            if (BJJVirtualKeys.Down(Key.R)) keys |= 256;
+            int e = keys & ~_pinKeysPrev;
+            _pinKeysPrev = keys;
+
+            PinBottomAction b = PinOps.BottomAi(_pin, now, skill);
+            PinTopAction t = PinOps.TopAi(_pin, now, skill);
+            if (humanBottom)
+            {
+                b = (e & 1) != 0 ? PinBottomAction.Escape(0) : (e & 2) != 0 ? PinBottomAction.Escape(1)
+                  : (e & 4) != 0 ? PinBottomAction.Escape(2) : (keys & 8) != 0 ? PinBottomAction.Defend : PinBottomAction.None;
+                if (!PinOps.CanBottom(_pin, b, now)) b = PinBottomAction.None;
+            }
+            if (humanTop)
+            {
+                t = (e & 16) != 0 ? PinTopAction.Advance(0) : (e & 32) != 0 ? PinTopAction.Advance(1)
+                  : (e & 1) != 0 ? PinTopAction.Submit(0) : (e & 2) != 0 ? PinTopAction.Submit(1) : (e & 4) != 0 ? PinTopAction.Submit(2)
+                  : (e & 64) != 0 ? PinTopAction.Post : (e & 128) != 0 ? PinTopAction.Tight : (e & 256) != 0 ? PinTopAction.Grapevine
+                  : PinTopAction.None;
+                if (!PinOps.CanTop(_pin, t, now)) t = PinTopAction.None;
+            }
+
+            PinPosition before = _pin.Position;
+            _pinEvents.Clear();
+            _pin = PinOps.Step(_pin, b, t, now, _pinEvents);
+            ShowPin(now);
+
+            _calls.Clear();
+            Match = MatchOps.Step(Match, NoEvents, realDt, WhiteIsBottom, _calls);
+            bool toSub = false; Technique sub = default(Technique); string subSeq = null;
+            for (int i = 0; i < _pinEvents.Count; i++)
+            {
+                PinEvent ev = _pinEvents[i];
+                Match = PinScoring.Apply(Match, ev, WhiteIsBottom, _calls);
+                switch (ev.Kind)
+                {
+                    case PinEventKind.Reversed: HoldPin(PinNext.Flip, now); break;
+                    case PinEventKind.GuardRecovered:
+                        HoldPin(ev.Guard == PinGuard.Half ? PinNext.Half : ev.Guard == PinGuard.Open ? PinNext.Open : PinNext.Closed, now);
+                        break;
+                    case PinEventKind.StoodUp:
+                    case PinEventKind.TimedOut: HoldPin(PinNext.Stand, now); break;
+                    case PinEventKind.SubmissionEntered:
+                        if (PinOps.SimTechnique(ev.Sub, out Technique tech)) { toSub = true; sub = tech; subSeq = ev.SequenceId; }
+                        break;
+                }
+            }
+            for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
+            if (Match.Over) { _pinActive = false; Lifecycle.EndSession(LifecycleEndReason.MatchDecided); return; }
+            if (toSub)
+            {
+                // The top is the attacker here. If the hold is escaped the pin resumes where it was.
+                _pinResume = before; _pinResumeMask = _pin.ScoredMask;
+                _pinActive = false;
+                StartSubmission(sub, true);
+                _next = NextStart.Pin;
+                if (!string.IsNullOrEmpty(subSeq) && BJJSequences.ById(subSeq).Id == subSeq) FinishSequenceId = subSeq;
+                Lifecycle.EndSession(LifecycleEndReason.TechniqueFinished);
+            }
+        }
+
+        // The picture: a technique sequence scrubbed by how far the move has come,
+        // or the still of the position.
+        private void ShowPin(long now)
+        {
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            if (_rig == null) return;
+            PinView v = PinOps.View(_pin, now);
+            string id = null; float u = 0f;
+            if (v.Escape != PinEscape.None && !string.IsNullOrEmpty(v.EscapeSequenceId)) { id = v.EscapeSequenceId; u = v.EscapeProgress; }
+            else if (v.TopMove == PinTopAct.Advance && !string.IsNullOrEmpty(v.TopSequenceId)) { id = v.TopSequenceId; u = v.TopProgress; }
+            else if (v.TopMove == PinTopAct.Submit && !string.IsNullOrEmpty(v.TopSequenceId)) { id = v.TopSequenceId; u = v.TopProgress * 0.5f; }
+            if (id == null || BJJSequences.ById(id).Id != id)
+            {
+                switch (v.Position)
+                {
+                    case PinPosition.KneeOnBelly: id = "side_to_knee_on_belly"; u = 1f; break;
+                    case PinPosition.Mount:       id = "side_to_mount"; u = 1f; break;
+                    case PinPosition.Back:        id = "rear_naked_choke"; u = 0f; break;
+                    case PinPosition.Turtle:      id = "turtle_back_take"; u = 0f; break;
+                    default:                      id = "side_to_mount"; u = 0f; break;
+                }
+            }
+            TechniqueSequence seq = BJJSequences.ById(id);
+            ScenePoses poses = BJJSequences.Sample(seq, Mathf.Clamp01(u) * seq.DurationMs, Time.time * 1000f).Poses;
+            _rig.SetPoseOverride(poses, false);
         }
 
         private void Call(RefCall c) { if (Mode == GameMode.Match && OnRefCall != null) OnRefCall(c); }
@@ -801,6 +979,8 @@ namespace BJJSimulator.Platform
                 }
                 if (role == PlayerRole.Spectate) return InputContext.None;
                 if (Mode == GameMode.Match && _standing) return InputContext.Standing;
+                if (Mode == GameMode.Match && _pinActive)
+                    return (role == PlayerRole.Bottom) == WhiteIsBottom ? InputContext.PinBottom : InputContext.PinTop;
                 if (Mode == GameMode.Match && _openGuard)
                     return (role == PlayerRole.Bottom) == WhiteIsBottom ? InputContext.OpenBottom : InputContext.OpenTop;
                 return EffectiveRole() == PlayerRole.Bottom ? InputContext.ClosedBottom : InputContext.ClosedTop;
@@ -902,6 +1082,11 @@ namespace BJJSimulator.Platform
                         TickStanding(realDt, probe, now);
                         return;
                     }
+                    if (Mode == GameMode.Match && _pinActive)
+                    {
+                        TickPin(realDt, now);
+                        return;
+                    }
                     if (Mode == GameMode.Match && _openGuard)
                     {
                         TickOpenGuard(realDt, now);
@@ -943,8 +1128,10 @@ namespace BJJSimulator.Platform
                             exchangeEnded = true;
                             // A sweep puts the sweeper on top; after a pass or an
                             // opened guard the sim has nowhere to go, so they stand up.
-                            _next = ev.SessionEndReason == SessionEndReason.TechniqueFinished
-                                ? NextStart.GroundFlipped : NextStart.Standing;
+                            // A pass leaves the passer in side control: the pin exchange follows.
+                            _next = ev.SessionEndReason == SessionEndReason.TechniqueFinished ? NextStart.GroundFlipped
+                                  : ev.SessionEndReason == SessionEndReason.PassSuccess ? NextStart.Pin : NextStart.Standing;
+                            if (_next == NextStart.Pin) { _pinResume = PinPosition.SideControl; _pinResumeMask = 0; }
                             break;
                         }
                     }
@@ -987,6 +1174,7 @@ namespace BJJSimulator.Platform
             if (Match.Over || Mode != GameMode.Match) { StartMatch(); return; }
             if (_next == NextStart.Standing) EnterStanding();
             else if (_next == NextStart.GroundFlipped) EnterGround(!WhiteIsBottom);
+            else if (_next == NextStart.Pin) { EnterGround(WhiteIsBottom); EnterPin(_pinResume, _pinResumeMask); }
             Call(new RefCall { Kind = RefCallKind.Combate });
         }
 

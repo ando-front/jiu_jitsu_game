@@ -177,7 +177,7 @@ namespace BJJSimulator.Platform
                 case Technique.HipBump:      return "ヒップバンプスイープ";
                 case Technique.CrossCollar:  return "十字絞め";
                 case Technique.StraightAnkleLock: return "アキレス腱固め";
-                default:                     return t.ToString();
+                default:                     return SubmissionOps.TechniqueName(t);
             }
         }
     }

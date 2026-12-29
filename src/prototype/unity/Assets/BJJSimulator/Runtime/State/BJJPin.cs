@@ -684,6 +684,10 @@ namespace BJJSimulator
             switch (t)
             {
                 case PinSubmission.MountCrossChoke: sim = Technique.CrossCollar; return true;
+                case PinSubmission.Americana:          sim = Technique.Americana; return true;
+                case PinSubmission.Armbar:             sim = Technique.ArmBar; return true;
+                case PinSubmission.RearNakedChoke:     sim = Technique.RearNakedChoke; return true;
+                case PinSubmission.SlidingCollarChoke: sim = Technique.BowAndArrow; return true;
                 default:                            sim = Technique.CrossCollar; return false;
             }
         }

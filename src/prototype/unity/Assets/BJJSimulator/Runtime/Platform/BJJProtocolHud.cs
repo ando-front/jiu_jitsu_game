@@ -37,10 +37,14 @@ namespace BJJSimulator.Platform
             bool og = _mgr.OpenGuardActive;
             OpenGuardState ogs = _mgr.OpenGuard;
             long ogNow = (long)(Time.time * 1000f);
-            ProtoLine[] bottom = og ? OpenGuardOps.BottomLines(ogs, ogNow) : ProtocolOps.BottomLines(g);
-            ProtoLine[] top = og ? OpenGuardOps.TopLines(ogs, ogNow) : ProtocolOps.TopLines(g);
-            ProtoAnswer[] topAnswers = og ? OpenGuardOps.TopAnswers(ogs, ogNow) : ProtocolOps.TopAnswers(g);
-            ProtoAnswer[] bottomAnswers = og ? OpenGuardOps.BottomAnswers(ogs, ogNow) : ProtocolOps.BottomAnswers(g);
+            // So has the pin exchange after a pass (pin_positions_v1).
+            bool pin = _mgr.PinActive;
+            PinState ps = _mgr.Pin;
+            long pinNow = _mgr.PinClockMs;
+            ProtoLine[] bottom = pin ? PinOps.BottomLines(ps, pinNow) : og ? OpenGuardOps.BottomLines(ogs, ogNow) : ProtocolOps.BottomLines(g);
+            ProtoLine[] top = pin ? PinOps.TopLines(ps, pinNow) : og ? OpenGuardOps.TopLines(ogs, ogNow) : ProtocolOps.TopLines(g);
+            ProtoAnswer[] topAnswers = pin ? PinOps.TopAnswers(ps, pinNow) : og ? OpenGuardOps.TopAnswers(ogs, ogNow) : ProtocolOps.TopAnswers(g);
+            ProtoAnswer[] bottomAnswers = pin ? PinOps.BottomAnswers(ps, pinNow) : og ? OpenGuardOps.BottomAnswers(ogs, ogNow) : ProtocolOps.BottomAnswers(g);
             const float w = 330f, y0 = 84f;
             float xl = 12f, xr = BJJGui.Width - w - 12f;
 

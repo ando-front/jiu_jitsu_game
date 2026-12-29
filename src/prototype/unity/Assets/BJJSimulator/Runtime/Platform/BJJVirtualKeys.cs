@@ -14,7 +14,7 @@ namespace BJJSimulator.Platform
 {
     public enum InputContext
     {
-        None, Prompt, Paused, Standing, ClosedBottom, ClosedTop, OpenBottom, OpenTop,
+        None, Prompt, Paused, Standing, ClosedBottom, ClosedTop, OpenBottom, OpenTop, PinBottom, PinTop,
         SubmissionAttack, SubmissionDefend, Ended,
     }
 
@@ -83,7 +83,17 @@ namespace BJJSimulator.Platform
         static readonly PadBinding[] OpenTopPad =
         {
             B(PadControl.West, Key.X), B(PadControl.RB, Key.F), B(PadControl.South, Key.Space),
-            B(PadControl.LSUp, Key.W), B(PadControl.LSDown, Key.S),
+            B(PadControl.LSUp, Key.W), B(PadControl.LSDown, Key.S), B(PadControl.North, Key.V),
+        };
+        static readonly PadBinding[] PinBottomPad =
+        {
+            B(PadControl.South, Key.Space), B(PadControl.West, Key.V), B(PadControl.North, Key.B), B(PadControl.East, Key.X),
+        };
+        static readonly PadBinding[] PinTopPad =
+        {
+            B(PadControl.South, Key.Space), B(PadControl.West, Key.V), B(PadControl.North, Key.B),
+            B(PadControl.RB, Key.F), B(PadControl.LB, Key.C),
+            B(PadControl.DUp, Key.W), B(PadControl.DDown, Key.S), B(PadControl.DRight, Key.R),
         };
         static readonly PadBinding[] ConfirmPad = { B(PadControl.South, Key.Space), B(PadControl.East, Key.X) };
         static readonly PadBinding[] NoPad = new PadBinding[0];
@@ -97,6 +107,8 @@ namespace BJJSimulator.Platform
                 case InputContext.ClosedTop:    return ClosedTopPad;
                 case InputContext.OpenBottom:   return OpenBottomPad;
                 case InputContext.OpenTop:      return OpenTopPad;
+                case InputContext.PinBottom:    return PinBottomPad;
+                case InputContext.PinTop:       return PinTopPad;
                 case InputContext.None:         return NoPad;
                 default:                        return ConfirmPad;
             }
@@ -196,7 +208,17 @@ namespace BJJSimulator.Platform
         static readonly TouchButton[] OpenTopTouch =
         {
             T("切る", Key.X), T("外す", Key.F), T("パス", Key.Space),
-            T("ベース", Key.W), T("起こす", Key.S),
+            T("ベース", Key.W), T("起こす", Key.S), T("別のパス", Key.V),
+        };
+        static readonly TouchButton[] PinBottomTouch =
+        {
+            T("返し1", Key.Space), T("返し2", Key.V), T("返し3", Key.B), T("守る", Key.X),
+        };
+        static readonly TouchButton[] PinTopTouch =
+        {
+            T("進める", Key.F), T("進める2", Key.C), T("手を着く", Key.W),
+            T("極め1", Key.Space), T("極め2", Key.V), T("極め3", Key.B),
+            T("腰を落とす", Key.S), T("足を絡める", Key.R),
         };
         static readonly TouchButton[] PromptTouch = { T("開始", Key.Space) };
         static readonly TouchButton[] PausedTouch = { T("再開", Key.Escape) };
@@ -214,6 +236,8 @@ namespace BJJSimulator.Platform
                 case InputContext.ClosedTop:        return ClosedTopTouch;
                 case InputContext.OpenBottom:       return OpenBottomTouch;
                 case InputContext.OpenTop:          return OpenTopTouch;
+                case InputContext.PinBottom:        return PinBottomTouch;
+                case InputContext.PinTop:           return PinTopTouch;
                 case InputContext.Prompt:           return PromptTouch;
                 case InputContext.Paused:           return PausedTouch;
                 case InputContext.SubmissionAttack: return AttackTouch;
