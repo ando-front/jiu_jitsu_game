@@ -9,6 +9,11 @@
 // Guards are data: OpenGuardTable.All holds, per guard, the grips it needs, its
 // techniques, the guards it can change to and the top's way through it. Step
 // only reads the table; a new guard is a new row (open_guard_v1 §9).
+//
+// v1.1 (open_guard_v1 §12): the pass runs in three stages and the bottom
+// answers with guard-retention moves. Which move works depends on the pass and
+// the stage (OpenGuardPassTable); the top can change to its other pass when the
+// answer is read.
 
 using System.Collections.Generic;
 
@@ -23,11 +28,17 @@ namespace BJJSimulator
     // What the bottom's hands can hold. At most two at a time.
     public enum OpenGuardGrip { Sleeve, Collar, Ankle, Underhook }
 
-    public enum OpenGuardBottomAct { None, Grip, Enter, Attack, StandUp }
-    public enum OpenGuardTopAction { None, Strip, Clear, Pass, Base, Posture }
+    public enum OpenGuardBottomAct { None, Grip, Enter, Attack, StandUp, Retain }
+    // PassAlt: the guard's second pass (§12.4). The move in progress is recorded as Pass either way.
+    public enum OpenGuardTopAction { None, Strip, Clear, Pass, Base, Posture, PassAlt }
     public enum OpenGuardStance { Neutral, Based, Postured }
     public enum OpenGuardResult { Sweep, BackTake, Submission, CloseGuard }
     public enum OpenGuardRole { Bottom, Top }
+
+    // Guard retention: the bottom's answers to a pass in progress (§12.2).
+    public enum OpenGuardRetention { None, Frame, HipEscape, KneeShield, LegPummel, Invert, GripBreak }
+    // What an answer does against a given pass at a given stage (§12.1).
+    public enum OpenGuardRetentionEffect { Miss, Stall, Strong }
 
     public enum OpenGuardTechnique
     {
@@ -40,6 +51,8 @@ namespace BJJSimulator
         ButterflySweep, ReverseDeLaRivaSweep, HalfGuardSweep, XGuardSweep, SingleLegXSweep,
         StraightAnkleLock,
         SmashPass, HalfGuardPass, BackStepPass,
+        LegDragPass, StackPass,
+        BullfighterPass = ToreandoPass,   // the same pass under its other name (toreando / bullhorn)
     }
 
     public enum OpenGuardEventKind
@@ -51,6 +64,9 @@ namespace BJJSimulator
         PassStarted, Passed,
         Stuffed,                             // By = whose technique was stopped
         ClosedGuardRecovered, StoodUp, TimedOut,
+        // §12: the staged pass and the retention answers.
+        PassAdvanced, PassSwitched,
+        RetentionStarted, PassPushedBack, PassStalled, RetentionMissed,
     }
 
     public struct OpenGuardEvent
@@ -61,7 +77,9 @@ namespace BJJSimulator
         public OpenGuardTechnique Technique;        // None where no technique is involved
         public bool               HasSimTechnique;  // SubmissionEntered: Submission below is valid
         public BJJSimulator.Technique Submission;    // for SubmissionOps.Start
-        public float              Progress;         // Stuffed: how far the technique had come (0..1)
+        public float              Progress;         // Stuffed: how far the technique had come (0..1; a pass: the furthest it got)
+        public OpenGuardRetention Retention;        // the retention answer involved (None otherwise)
+        public int                Stage;            // pass events: the stage of the pass now (1..3; 0 otherwise)
     }
 
     // One move of the bottom athlete. Grip says which grip, Target which guard,
@@ -72,12 +90,14 @@ namespace BJJSimulator
         public OpenGuardGrip      Grip;
         public OpenGuardKind      Target;
         public int                Tech;
+        public OpenGuardRetention Retention;   // Act == Retain: which answer
 
         public static OpenGuardBottomAction None => new OpenGuardBottomAction { Act = OpenGuardBottomAct.None };
         public static OpenGuardBottomAction Take(OpenGuardGrip grip) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Grip, Grip = grip };
         public static OpenGuardBottomAction Enter(OpenGuardKind target) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Enter, Target = target };
         public static OpenGuardBottomAction Attack(int tech) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Attack, Tech = tech };
         public static OpenGuardBottomAction StandUp => new OpenGuardBottomAction { Act = OpenGuardBottomAct.StandUp };
+        public static OpenGuardBottomAction Retain(OpenGuardRetention move) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Retain, Retention = move };
     }
 
     // ---------------------------------------------------------------------
@@ -118,7 +138,8 @@ namespace BJJSimulator
         public long               ClearMs;
         public OpenGuardTechnique Pass;
         public string             PassName;
-        public long               PassMs;
+        public long               PassMs;           // v1.1: the base the three stages are measured against (§12.3)
+        public OpenGuardTechnique AltPass;          // the second pass on offer (§12.4)
     }
 
     public static class OpenGuardTable
@@ -143,7 +164,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.Lasso, OpenGuardKind.CollarSleeve },
                 Strippable = true, ClearNeedsStrip = true, StripFirst = OpenGuardGrip.Sleeve,
                 StripLabel = "袖を切る", ClearLabel = "足を落とす", ClearMs = 600,
-                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1200,
+                Pass = OpenGuardTechnique.ToreandoPass, PassName = "ブルファイターパス", PassMs = 1200, AltPass = OpenGuardTechnique.LegDragPass,
             },
             new OpenGuardSpec
             {
@@ -158,7 +179,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.CollarSleeve, OpenGuardKind.DeLaRiva },
                 Strippable = false, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Sleeve,
                 StripLabel = "", ClearLabel = "肘を回して腕を抜く", ClearMs = 1100,
-                Pass = OpenGuardTechnique.PressurePass, PassName = "プレッシャーパス", PassMs = 1350,
+                Pass = OpenGuardTechnique.PressurePass, PassName = "プレッシャーパス", PassMs = 1250, AltPass = OpenGuardTechnique.KneeSlicePass,
             },
             new OpenGuardSpec
             {
@@ -172,7 +193,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.ReverseDeLaRiva, OpenGuardKind.XGuard, OpenGuardKind.SingleLegX, OpenGuardKind.Spider, OpenGuardKind.Lasso },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "膝を外に向けてフックを外す", ClearMs = 1000,
-                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1300,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1300, AltPass = OpenGuardTechnique.LegDragPass,
             },
             new OpenGuardSpec
             {
@@ -185,7 +206,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.XGuard, OpenGuardKind.HalfGuard },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Underhook,
                 StripLabel = "脇差しを外す", ClearLabel = "腰を引いてフックを潰す", ClearMs = 1000,
-                Pass = OpenGuardTechnique.SmashPass, PassName = "スマッシュパス", PassMs = 1300,
+                Pass = OpenGuardTechnique.SmashPass, PassName = "スマッシュパス", PassMs = 1400, AltPass = OpenGuardTechnique.ToreandoPass,
             },
             new OpenGuardSpec
             {
@@ -199,7 +220,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.Lasso },
                 Strippable = true, ClearNeedsStrip = true, StripFirst = OpenGuardGrip.Sleeve,
                 StripLabel = "袖を切る", ClearLabel = "腰の足を払う", ClearMs = 600,
-                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1300,
+                Pass = OpenGuardTechnique.ToreandoPass, PassName = "ブルファイターパス", PassMs = 1300, AltPass = OpenGuardTechnique.StackPass,
             },
             new OpenGuardSpec
             {
@@ -212,7 +233,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.DeLaRiva, OpenGuardKind.SingleLegX },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "膝を内に入れて潰す", ClearMs = 1000,
-                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1150,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1250, AltPass = OpenGuardTechnique.SmashPass,
             },
             new OpenGuardSpec
             {
@@ -226,7 +247,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.Butterfly },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Underhook,
                 StripLabel = "脇差しを外す", ClearLabel = "クロスフェイスで潰す", ClearMs = 1000,
-                Pass = OpenGuardTechnique.HalfGuardPass, PassName = "ハーフガードパス", PassMs = 1200,
+                Pass = OpenGuardTechnique.HalfGuardPass, PassName = "ハーフガードパス", PassMs = 1150, AltPass = OpenGuardTechnique.KneeSlicePass,
             },
             new OpenGuardSpec
             {
@@ -239,7 +260,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.SingleLegX },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "足を抜いてバックステップ", ClearMs = 1000,
-                Pass = OpenGuardTechnique.BackStepPass, PassName = "バックステップパス", PassMs = 1200,
+                Pass = OpenGuardTechnique.BackStepPass, PassName = "バックステップパス", PassMs = 1250, AltPass = OpenGuardTechnique.LegDragPass,
             },
             new OpenGuardSpec
             {
@@ -253,7 +274,7 @@ namespace BJJSimulator
                 Switches = new[] { OpenGuardKind.XGuard },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "膝を抜く", ClearMs = 1000,
-                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1250,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1250, AltPass = OpenGuardTechnique.BackStepPass,
             },
         };
 
@@ -261,6 +282,111 @@ namespace BJJSimulator
         public static OpenGuardSpec Of(OpenGuardKind kind)
         {
             for (int i = 0; i < All.Length; i++) if (All[i].Kind == kind) return All[i];
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Passes and retention answers (open_guard_v1 §12.2, §12.3). Read-only data.
+    // ---------------------------------------------------------------------
+
+    public sealed class OpenGuardPassSpec
+    {
+        public OpenGuardTechnique   Tech;
+        public string               Name;
+        public int[]                StagePct;    // length of each stage, % of the guard's PassMs
+        public string[]             StageLabel;  // what the top is doing in each stage
+        public OpenGuardRetention[] Strong;      // per stage: the answer that pushes the pass back
+        public OpenGuardRetention[] Stall;       // per stage: the answer that buys time (None: there is none)
+    }
+
+    public sealed class OpenGuardRetentionSpec
+    {
+        public OpenGuardRetention Move;
+        public string             Name;
+        public long               Ms;
+        public float              Cost;          // stamina
+        public bool               NeedsHand;     // needs a free hand (at most one grip held)
+        public string             Key;
+    }
+
+    public static class OpenGuardPassTable
+    {
+        public const int Stages = 3;   // past the legs -> controlling the hips -> chest to chest
+
+        static OpenGuardPassSpec P(OpenGuardTechnique tech, string name, int pct1, int pct2, int pct3,
+                                   string label1, OpenGuardRetention strong1, OpenGuardRetention stall1,
+                                   string label2, OpenGuardRetention strong2, OpenGuardRetention stall2,
+                                   string label3, OpenGuardRetention strong3)
+            => new OpenGuardPassSpec
+            {
+                Tech = tech, Name = name,
+                StagePct = new[] { pct1, pct2, pct3 },
+                StageLabel = new[] { label1, label2, label3 },
+                Strong = new[] { strong1, strong2, strong3 },
+                Stall = new[] { stall1, stall2, OpenGuardRetention.None },
+            };
+
+        static OpenGuardRetentionSpec M(OpenGuardRetention move, string name, long ms, float cost, bool needsHand, string key)
+            => new OpenGuardRetentionSpec { Move = move, Name = name, Ms = ms, Cost = cost, NeedsHand = needsHand, Key = key };
+
+        public static readonly OpenGuardPassSpec[] All =
+        {
+            P(OpenGuardTechnique.ToreandoPass, "ブルファイターパス", 45, 55, 45,
+              "両膝・裾を持って脚をさばく", OpenGuardRetention.GripBreak,  OpenGuardRetention.LegPummel,
+              "横へ回り込む",               OpenGuardRetention.LegPummel,  OpenGuardRetention.HipEscape,
+              "胸を合わせる",               OpenGuardRetention.HipEscape),
+            P(OpenGuardTechnique.LegDragPass, "レッグドラッグ", 50, 50, 45,
+              "脚を横へ流す",               OpenGuardRetention.LegPummel,  OpenGuardRetention.GripBreak,
+              "腰を横に向けさせる",         OpenGuardRetention.HipEscape,  OpenGuardRetention.Frame,
+              "背中側から胸を合わせる",     OpenGuardRetention.Frame),
+            P(OpenGuardTechnique.KneeSlicePass, "ニースライスパス", 55, 50, 40,
+              "膝を太腿に割り入れる",       OpenGuardRetention.KneeShield, OpenGuardRetention.LegPummel,
+              "膝を滑らせて腰を越える",     OpenGuardRetention.Frame,      OpenGuardRetention.HipEscape,
+              "脇を差して胸を合わせる",     OpenGuardRetention.HipEscape),
+            P(OpenGuardTechnique.SmashPass, "スマッシュパス", 60, 50, 35,
+              "両膝をまとめて横へ倒す",     OpenGuardRetention.Frame,      OpenGuardRetention.KneeShield,
+              "腰に体重を乗せる",           OpenGuardRetention.HipEscape,  OpenGuardRetention.Frame,
+              "胸を合わせる",               OpenGuardRetention.Invert),
+            P(OpenGuardTechnique.PressurePass, "プレッシャーパス", 60, 50, 35,
+              "脚を抱えて体重をかける",     OpenGuardRetention.KneeShield, OpenGuardRetention.Frame,
+              "腰を潰して越える",           OpenGuardRetention.HipEscape,  OpenGuardRetention.Frame,
+              "肩で顔を押さえる",           OpenGuardRetention.Frame),
+            P(OpenGuardTechnique.HalfGuardPass, "ハーフガードパス", 55, 50, 40,
+              "挟まれた膝を抜きにかかる",   OpenGuardRetention.KneeShield, OpenGuardRetention.Frame,
+              "クロスフェイスで腰を止める", OpenGuardRetention.Frame,      OpenGuardRetention.HipEscape,
+              "膝を抜いて胸を合わせる",     OpenGuardRetention.HipEscape),
+            P(OpenGuardTechnique.BackStepPass, "バックステップパス", 50, 55, 40,
+              "足を抜いて背を向けて回る",   OpenGuardRetention.LegPummel,  OpenGuardRetention.Invert,
+              "腰の横に着く",               OpenGuardRetention.Invert,     OpenGuardRetention.HipEscape,
+              "胸を合わせる",               OpenGuardRetention.Frame),
+            P(OpenGuardTechnique.StackPass, "スタックパス", 55, 55, 35,
+              "両脚を担ぐ",                 OpenGuardRetention.Frame,      OpenGuardRetention.GripBreak,
+              "腰を浮かせて畳む",           OpenGuardRetention.Invert,     OpenGuardRetention.HipEscape,
+              "脚を横へ流して胸を合わせる", OpenGuardRetention.HipEscape),
+        };
+
+        public static readonly OpenGuardRetentionSpec[] Moves =
+        {
+            M(OpenGuardRetention.Frame,      "フレーム",         300, 0.03f, true,  "A"),
+            M(OpenGuardRetention.HipEscape,  "ヒップエスケープ", 450, 0.06f, false, "S"),
+            M(OpenGuardRetention.KneeShield, "ニーシールド",     400, 0.04f, false, "D"),
+            M(OpenGuardRetention.LegPummel,  "足を戻す",         450, 0.05f, false, "Z"),
+            M(OpenGuardRetention.Invert,     "インバート",       600, 0.09f, false, "X"),
+            M(OpenGuardRetention.GripBreak,  "握りを切る",       350, 0.03f, true,  "G"),
+        };
+
+        // null for a technique that is not a pass.
+        public static OpenGuardPassSpec Of(OpenGuardTechnique tech)
+        {
+            for (int i = 0; i < All.Length; i++) if (All[i].Tech == tech) return All[i];
+            return null;
+        }
+
+        // null for OpenGuardRetention.None.
+        public static OpenGuardRetentionSpec Move(OpenGuardRetention move)
+        {
+            for (int i = 0; i < Moves.Length; i++) if (Moves[i].Move == move) return Moves[i];
             return null;
         }
     }
@@ -298,6 +424,21 @@ namespace BJJSimulator
         public long StanceSinceMs;
         public long TopBusyUntilMs;
         public long TopReadyMs;
+
+        // The pass in progress (§12). TMove is Pass; PassTech says which one.
+        public int   PassStage;          // 0: no pass; 1..3
+        public long  PassStageStartMs, PassStageDurMs;
+        public long  PassReadMs;         // when the pass was started / last changed (what the bottom has to read)
+        public float PassPeak;           // the furthest this pass has got (0..1 over the three stages)
+        public bool  PassStalled;        // a stalling answer has been used in this stage
+        public bool  PassSwitched;       // the pass has been changed in this stage
+
+        // The retention answer in progress (BMove == Retain).
+        public OpenGuardRetention BRetain;
+        public bool               BEasy;   // issued through Enter (§12.8): slower
+
+        // 0..1. Only the pass / retention fight spends it (§12.5).
+        public float BottomStamina, TopStamina;
     }
 
     // What the renderer needs: which guard, which technique, how far along.
@@ -316,6 +457,13 @@ namespace BJJSimulator
         public OpenGuardStance    Stance;
         public int                Sleeves;
         public bool               Collar, Ankle, Underhook;
+
+        // §12
+        public int                PassStage;          // 0: no pass; 1..3
+        public float              PassStageProgress;  // 0..1 of that stage
+        public OpenGuardRetention Retention;          // the answer in progress (None otherwise)
+        public float              RetentionProgress;
+        public float              BottomStamina, TopStamina;
     }
 
     public static class OpenGuardOps
@@ -327,7 +475,7 @@ namespace BJJSimulator
         public const long StandUpMs           = 1200;
         public const long FastPct             = 75;     // technique time against busy hands / the wrong stance
         public const long StripMs             = 700;
-        public const long DefaultPassMs       = 1300;   // passing before any guard stood
+        public const long DefaultPassMs       = 1150;   // passing before any guard stood
         public const long StanceSetMs         = 350;
         public const long StanceCancelExtraMs = 250;    // dropping a strip / clear / pass to take a stance
         public const long ClearStunMs         = 600;    // after the feet are cleared
@@ -337,6 +485,19 @@ namespace BJJSimulator
         public const long EntryTopDelayMs     = 600;    // the top needs a moment when the exchange starts
         public const int  BackTakePoints      = 4;
         public const float NearPassProgress   = 0.5f;   // a stopped pass earns an advantage from here on
+
+        // -- Pass stages and retention (open_guard_v1 §12.6). Per-pass numbers are in OpenGuardPassTable. --
+        public const long  PassStretchPct     = 110;    // scales every stage (balance knob)
+        public const long  StallMs            = 350;    // what a stalling answer buys
+        public const long  MissLockMs         = 300;    // after an answer that does not fit
+        public const long  PushBackExtraMs    = 250;    // the top resettles after being pushed back a stage
+        public const long  SwitchKeepPct      = 60;     // the stage restarts at this share of its length when the pass is changed
+        public const long  GripDragPct        = 10;     // each grip the bottom holds lengthens a stage by this
+        public const long  TiredPct           = 40;     // how much longer things take at zero stamina
+        public const float PassStartCost      = 0.05f;
+        public const float PassSwitchCost     = 0.04f;
+        public const long  AutoRetainExtraMs  = 200;    // an answer issued through Enter
+        public const OpenGuardKind DefaultRecoverKind = OpenGuardKind.DeLaRiva;   // recovered before any guard had stood
 
         // -----------------------------------------------------------------
         // Start
@@ -359,7 +520,18 @@ namespace BJJSimulator
                 PassTech = OpenGuardTechnique.None,
                 Stance = OpenGuardStance.Neutral, StanceSinceMs = nowMs,
                 TopBusyUntilMs = nowMs + EntryTopDelayMs, TopReadyMs = nowMs + EntryTopDelayMs,
+                PassStage = 0, PassStageStartMs = nowMs, PassReadMs = nowMs,
+                BRetain = OpenGuardRetention.None,
+                BottomStamina = 1f, TopStamina = 1f,
             };
+        }
+
+        // Hand over the stamina of the two athletes (0..1). Without this both start full.
+        public static OpenGuardState WithStamina(OpenGuardState s, float bottom, float top)
+        {
+            s.BottomStamina = Clamp01(bottom);
+            s.TopStamina = Clamp01(top);
+            return s;
         }
 
         // Start with a guard already standing (pulled straight into it).
@@ -454,6 +626,7 @@ namespace BJJSimulator
         {
             OpenGuardSpec sp = OpenGuardTable.Of(target);
             if (sp == null || target == s.Kind || Locked(s, target, nowMs)) return 0;
+            if (Passing(s) && s.PassStage >= 2) return 0;   // past the legs: only retention answers work (§12.1)
             if (s.Kind == OpenGuardKind.None && sp.FromScratch && Satisfies(s, sp)) return 1;
             OpenGuardSpec src = OpenGuardTable.Of(s.Kind != OpenGuardKind.None ? s.Kind : s.LastKind);
             if (src != null && TotalGrips(s) >= 1 && Contains(src.Switches, target)) return 2;
@@ -483,8 +656,11 @@ namespace BJJSimulator
         public static bool CanBottom(OpenGuardState s, OpenGuardBottomAction a, long nowMs)
         {
             if (s.Over || BottomBusy(s, nowMs)) return false;
+            bool easy;
+            a = Resolve(s, a, nowMs, out easy);
             switch (a.Act)
             {
+                case OpenGuardBottomAct.Retain:  return RetainOk(s, a.Retention);
                 case OpenGuardBottomAct.Grip:    return GripOk(s, a.Grip);
                 case OpenGuardBottomAct.Enter:   return EnterMode(s, a.Target, nowMs) != 0;
                 case OpenGuardBottomAct.Attack:  return TechOk(s, a.Tech);
@@ -501,7 +677,13 @@ namespace BJJSimulator
             {
                 case OpenGuardTopAction.Strip:   return StripOk(s);
                 case OpenGuardTopAction.Clear:   return ClearOk(s);
-                case OpenGuardTopAction.Pass:    return s.Kind == OpenGuardKind.None;
+                case OpenGuardTopAction.Pass:
+                case OpenGuardTopAction.PassAlt:
+                    // A pass in progress can be changed to the other one, once per stage, before the chest is down.
+                    if (s.TMove == OpenGuardTopAction.Pass)
+                        return s.PassStage >= 1 && s.PassStage < OpenGuardPassTable.Stages && !s.PassSwitched
+                               && s.PassTech != (a == OpenGuardTopAction.PassAlt ? AltPass(s) : PrimaryPass(s));
+                    return s.Kind == OpenGuardKind.None;
                 case OpenGuardTopAction.Base:    return !(s.TMove == OpenGuardTopAction.None && s.Stance == OpenGuardStance.Based);
                 case OpenGuardTopAction.Posture: return !(s.TMove == OpenGuardTopAction.None && s.Stance == OpenGuardStance.Postured);
                 default:                         return false;
@@ -515,7 +697,144 @@ namespace BJJSimulator
             if (s.Over || BottomBusy(s, nowMs)) return list.ToArray();
             for (int i = 0; i < OpenGuardTable.All.Length; i++)
                 if (EnterMode(s, OpenGuardTable.All[i].Kind, nowMs) != 0) list.Add(OpenGuardTable.All[i].Kind);
+            // §12.8: with a pass on and no guard to rebuild, Enter stands for the answer
+            // that fits; offer the guard that answer would recover.
+            if (list.Count == 0 && Passing(s))
+            {
+                OpenGuardRetention r = AutoRetention(s);
+                if (r != OpenGuardRetention.None) list.Add(RecoverKind(s, r));
+            }
             return list.ToArray();
+        }
+
+        // -----------------------------------------------------------------
+        // Pass stages and retention (open_guard_v1 §12)
+        // -----------------------------------------------------------------
+
+        static float Clamp01(float v) => v < 0f ? 0f : v > 1f ? 1f : v;
+
+        public static bool Passing(OpenGuardState s) => s.TMove == OpenGuardTopAction.Pass && s.PassStage >= 1;
+
+        // The two passes on offer against the guard that last stood (§12.4).
+        public static OpenGuardTechnique PrimaryPass(OpenGuardState s)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
+            return sp != null ? sp.Pass : OpenGuardTechnique.ToreandoPass;
+        }
+
+        public static OpenGuardTechnique AltPass(OpenGuardState s)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
+            return sp != null ? sp.AltPass : OpenGuardTechnique.LegDragPass;
+        }
+
+        // Everything takes longer on low stamina.
+        static long Tired(long ms, float stamina)
+        {
+            long lack = (long)((1f - Clamp01(stamina)) * 100f + 0.5f);
+            return ms * (100 + TiredPct * lack / 100) / 100;
+        }
+
+        static long StageMs(OpenGuardState s, OpenGuardTechnique pass, int stage)
+        {
+            OpenGuardPassSpec p = OpenGuardPassTable.Of(pass);
+            OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
+            long ms = (sp != null ? sp.PassMs : DefaultPassMs) * p.StagePct[stage - 1] / 100 * PassStretchPct / 100;
+            ms = ms * (100 + GripDragPct * TotalGrips(s)) / 100;
+            return Tired(ms, s.TopStamina);
+        }
+
+        // What this answer does against this pass at this stage.
+        public static OpenGuardRetentionEffect EffectOf(OpenGuardTechnique pass, int stage, OpenGuardRetention move)
+        {
+            OpenGuardPassSpec p = OpenGuardPassTable.Of(pass);
+            if (p == null || stage < 1 || stage > OpenGuardPassTable.Stages || move == OpenGuardRetention.None)
+                return OpenGuardRetentionEffect.Miss;
+            if (p.Strong[stage - 1] == move) return OpenGuardRetentionEffect.Strong;
+            if (p.Stall[stage - 1] == move) return OpenGuardRetentionEffect.Stall;
+            return OpenGuardRetentionEffect.Miss;
+        }
+
+        // The guard that stands when this answer stops the pass.
+        public static OpenGuardKind RecoverKind(OpenGuardState s, OpenGuardRetention move)
+        {
+            if (move == OpenGuardRetention.KneeShield) return OpenGuardKind.HalfGuard;
+            if (move == OpenGuardRetention.Invert) return OpenGuardKind.ReverseDeLaRiva;
+            return s.LastKind != OpenGuardKind.None ? s.LastKind : DefaultRecoverKind;
+        }
+
+        static long RetainMs(OpenGuardState s, OpenGuardRetention move, bool easy)
+            => Tired(OpenGuardPassTable.Move(move).Ms, s.BottomStamina) + (easy ? AutoRetainExtraMs : 0);
+
+        static bool RetainOk(OpenGuardState s, OpenGuardRetention move)
+        {
+            OpenGuardRetentionSpec m = OpenGuardPassTable.Move(move);
+            if (m == null || !Passing(s) || s.Kind != OpenGuardKind.None) return false;
+            if (s.BottomStamina < m.Cost) return false;
+            return !m.NeedsHand || TotalGrips(s) <= 1;
+        }
+
+        // The answer that fits the pass and the stage right now (None if it cannot be made).
+        static OpenGuardRetention AutoRetention(OpenGuardState s)
+        {
+            if (!Passing(s)) return OpenGuardRetention.None;
+            OpenGuardPassSpec p = OpenGuardPassTable.Of(s.PassTech);
+            OpenGuardRetention strong = p.Strong[s.PassStage - 1], stall = p.Stall[s.PassStage - 1];
+            if (RetainOk(s, strong)) return strong;
+            if (stall != OpenGuardRetention.None && !s.PassStalled && RetainOk(s, stall)) return stall;
+            return OpenGuardRetention.None;
+        }
+
+        // §12.8: while a pass is on and the guard cannot be rebuilt, Enter means the answer that fits.
+        static OpenGuardBottomAction Resolve(OpenGuardState s, OpenGuardBottomAction a, long nowMs, out bool easy)
+        {
+            easy = false;
+            if (a.Act == OpenGuardBottomAct.Enter && Passing(s) && EnterMode(s, a.Target, nowMs) == 0)
+            {
+                OpenGuardRetention r = AutoRetention(s);
+                if (r != OpenGuardRetention.None) { easy = true; return OpenGuardBottomAction.Retain(r); }
+            }
+            return a;
+        }
+
+        // 0..1 over the three stages.
+        static float PassOverall(OpenGuardState s, long nowMs)
+        {
+            if (!Passing(s)) return 0f;
+            return (s.PassStage - 1 + Fraction(s.PassStageStartMs, s.PassStageDurMs, nowMs)) / OpenGuardPassTable.Stages;
+        }
+
+        static void SetStage(ref OpenGuardState s, int stage, long nowMs, long pct)
+        {
+            s.PassStage = stage;
+            s.PassStageStartMs = nowMs;
+            s.PassStageDurMs = StageMs(s, s.PassTech, stage) * pct / 100;
+            s.PassStalled = false;
+        }
+
+        // The pass is stopped by a guard standing in front of it.
+        static void StuffPass(ref OpenGuardState s, long nowMs, List<OpenGuardEvent> events, OpenGuardRetention move)
+        {
+            events.Add(new OpenGuardEvent
+            {
+                Kind = OpenGuardEventKind.Stuffed, By = OpenGuardRole.Top, Guard = s.Kind,
+                Technique = s.PassTech, Progress = s.PassPeak, Retention = move, Stage = s.PassStage,
+            });
+            EndTop(ref s, nowMs);
+            s.TopBusyUntilMs = nowMs + PassStuffedLockMs;
+        }
+
+        // The stage the pass will be in at a later time if nothing stops it (4: already through).
+        static int StageAt(OpenGuardState s, long atMs)
+        {
+            int stage = s.PassStage;
+            long end = s.PassStageStartMs + s.PassStageDurMs;
+            while (atMs >= end && stage <= OpenGuardPassTable.Stages)
+            {
+                stage++;
+                if (stage <= OpenGuardPassTable.Stages) end += StageMs(s, s.PassTech, stage);
+            }
+            return stage;
         }
 
         // -----------------------------------------------------------------
@@ -554,9 +873,11 @@ namespace BJJSimulator
                 case OpenGuardTopAction.Strip: return StripMs;
                 case OpenGuardTopAction.Clear: return OpenGuardTable.Of(s.Kind).ClearMs;
                 case OpenGuardTopAction.Pass:
+                case OpenGuardTopAction.PassAlt:
                 {
-                    OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
-                    return sp != null ? sp.PassMs : DefaultPassMs;
+                    // The three stages, if nothing pushes the pass back.
+                    OpenGuardTechnique pass = a == OpenGuardTopAction.PassAlt ? AltPass(s) : PrimaryPass(s);
+                    return StageMs(s, pass, 1) + StageMs(s, pass, 2) + StageMs(s, pass, 3);
                 }
                 case OpenGuardTopAction.Base:
                 case OpenGuardTopAction.Posture:
@@ -565,18 +886,12 @@ namespace BJJSimulator
             }
         }
 
-        static OpenGuardTechnique PassTechniqueOf(OpenGuardState s)
-        {
-            OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
-            return sp != null ? sp.Pass : OpenGuardTechnique.ToreandoPass;
-        }
-
         // -----------------------------------------------------------------
         // Step
         // -----------------------------------------------------------------
 
         static void EndBottom(ref OpenGuardState s, long nowMs) { s.BMove = OpenGuardBottomAct.None; s.BottomReadyMs = nowMs; }
-        static void EndTop(ref OpenGuardState s, long nowMs)    { s.TMove = OpenGuardTopAction.None; s.TopReadyMs = nowMs; }
+        static void EndTop(ref OpenGuardState s, long nowMs)    { s.TMove = OpenGuardTopAction.None; s.TopReadyMs = nowMs; s.PassStage = 0; }
 
         static bool SameMove(OpenGuardState s, OpenGuardBottomAction a)
         {
@@ -586,6 +901,7 @@ namespace BJJSimulator
                 case OpenGuardBottomAct.Grip:   return s.BGrip == a.Grip;
                 case OpenGuardBottomAct.Enter:  return s.BTarget == a.Target;
                 case OpenGuardBottomAct.Attack: return s.BTech == a.Tech;
+                case OpenGuardBottomAct.Retain: return s.BRetain == a.Retention;
                 default:                        return true;
             }
         }
@@ -622,6 +938,7 @@ namespace BJJSimulator
                 case OpenGuardBottomAct.Enter:   return EnterMode(s, s.BTarget, nowMs) != 0;
                 case OpenGuardBottomAct.Attack:  return TechOk(s, s.BTech);
                 case OpenGuardBottomAct.StandUp: return s.Kind == OpenGuardKind.None;
+                case OpenGuardBottomAct.Retain:  return Passing(s) && s.Kind == OpenGuardKind.None;
                 default:                         return true;
             }
         }
@@ -646,28 +963,65 @@ namespace BJJSimulator
                 return s;
             }
 
-            // 1. The top starts a move.
-            if (top != OpenGuardTopAction.None && top != s.TMove && CanTop(s, top, nowMs))
+            if (Passing(s))
+            {
+                float reached = PassOverall(s, nowMs);
+                if (reached > s.PassPeak) s.PassPeak = reached;
+            }
+
+            // 1. The top starts a move, or changes the pass in progress to its other pass.
+            bool wantsPass = top == OpenGuardTopAction.Pass || top == OpenGuardTopAction.PassAlt;
+            if (wantsPass && s.TMove == OpenGuardTopAction.Pass)
+            {
+                if (CanTop(s, top, nowMs))
+                {
+                    s.PassTech = top == OpenGuardTopAction.PassAlt ? AltPass(s) : PrimaryPass(s);
+                    s.TopStamina = Clamp01(s.TopStamina - PassSwitchCost);
+                    SetStage(ref s, s.PassStage, nowMs, SwitchKeepPct);
+                    s.PassSwitched = true;
+                    s.PassReadMs = nowMs;
+                    events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassSwitched, By = OpenGuardRole.Top,
+                                                    Guard = s.LastKind, Technique = s.PassTech, Stage = s.PassStage });
+                }
+            }
+            else if (top != OpenGuardTopAction.None && top != s.TMove && CanTop(s, top, nowMs))
             {
                 long dur = TopDuration(s, top);
-                if (top == OpenGuardTopAction.Pass) s.PassTech = PassTechniqueOf(s);
-                s.TMove = top; s.TMoveStartMs = nowMs; s.TMoveDurMs = dur;
+                s.PassStage = 0;   // whatever replaces a pass ends it
+                s.TMove = wantsPass ? OpenGuardTopAction.Pass : top; s.TMoveStartMs = nowMs; s.TMoveDurMs = dur;
                 s.Stance = OpenGuardStance.Neutral; s.StanceSinceMs = nowMs;
-                if (top == OpenGuardTopAction.Pass)
+                if (wantsPass)
                 {
+                    s.PassTech = top == OpenGuardTopAction.PassAlt ? AltPass(s) : PrimaryPass(s);
+                    s.TopStamina = Clamp01(s.TopStamina - PassStartCost);
+                    SetStage(ref s, 1, nowMs, 100);
+                    s.PassSwitched = false;
+                    s.PassReadMs = nowMs;
+                    s.PassPeak = 0f;
                     events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassStarted, By = OpenGuardRole.Top,
-                                                    Guard = s.LastKind, Technique = s.PassTech });
+                                                    Guard = s.LastKind, Technique = s.PassTech, Stage = 1 });
                     // Standing up does not work against someone coming in to pass.
                     if (s.BMove == OpenGuardBottomAct.StandUp) EndBottom(ref s, nowMs);
                 }
             }
 
             // 2. The bottom starts a move.
+            bool easy;
+            bottom = Resolve(s, bottom, nowMs, out easy);
             if (bottom.Act != OpenGuardBottomAct.None && CanBottom(s, bottom, nowMs) && !SameMove(s, bottom))
             {
-                long dur = BottomDuration(s, bottom, nowMs);
+                long dur = bottom.Act == OpenGuardBottomAct.Retain ? RetainMs(s, bottom.Retention, easy)
+                                                                   : BottomDuration(s, bottom, nowMs);
                 s.BMove = bottom.Act; s.BGrip = bottom.Grip; s.BTarget = bottom.Target; s.BTech = bottom.Tech;
+                s.BRetain = bottom.Retention; s.BEasy = easy;
                 s.BMoveStartMs = nowMs; s.BMoveDurMs = dur;
+                if (bottom.Act == OpenGuardBottomAct.Retain)
+                {
+                    s.BottomStamina = Clamp01(s.BottomStamina - OpenGuardPassTable.Move(bottom.Retention).Cost);
+                    events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.RetentionStarted, By = OpenGuardRole.Bottom,
+                                                    Guard = s.LastKind, Technique = s.PassTech,
+                                                    Retention = bottom.Retention, Stage = s.PassStage });
+                }
                 if (bottom.Act == OpenGuardBottomAct.Attack)
                 {
                     OpenGuardTech t = OpenGuardTable.Of(s.Kind).Techs[bottom.Tech];
@@ -722,13 +1076,7 @@ namespace BJJSimulator
                         if (s.TMove == OpenGuardTopAction.Pass)
                         {
                             // Guard recovered in front of the pass.
-                            events.Add(new OpenGuardEvent
-                            {
-                                Kind = OpenGuardEventKind.Stuffed, By = OpenGuardRole.Top, Guard = sp.Kind,
-                                Technique = s.PassTech, Progress = Fraction(s.TMoveStartMs, s.TMoveDurMs, nowMs),
-                            });
-                            EndTop(ref s, nowMs);
-                            s.TopBusyUntilMs = nowMs + PassStuffedLockMs;
+                            StuffPass(ref s, nowMs, events, OpenGuardRetention.None);
                         }
                         else if (s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear)
                         {
@@ -773,11 +1121,80 @@ namespace BJJSimulator
                         s.Over = true;
                         events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.StoodUp, By = OpenGuardRole.Bottom, Guard = s.Kind });
                         return s;
+
+                    case OpenGuardBottomAct.Retain:
+                    {
+                        // The answer is judged against the pass and the stage as they are now.
+                        OpenGuardRetention move = s.BRetain;
+                        EndBottom(ref s, nowMs);
+                        if (!Passing(s)) break;
+                        OpenGuardRetentionEffect effect = EffectOf(s.PassTech, s.PassStage, move);
+                        if (effect == OpenGuardRetentionEffect.Strong && s.PassStage == 1)
+                        {
+                            // Pushed all the way out: the guard stands again.
+                            OpenGuardSpec sp = OpenGuardTable.Of(RecoverKind(s, move));
+                            TakeGrips(ref s, sp);
+                            s.Kind = sp.Kind; s.LastKind = sp.Kind;
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.GuardFormed, By = OpenGuardRole.Bottom,
+                                                            Guard = sp.Kind, Retention = move });
+                            StuffPass(ref s, nowMs, events, move);
+                        }
+                        else if (effect == OpenGuardRetentionEffect.Strong)
+                        {
+                            SetStage(ref s, s.PassStage - 1, nowMs, 100);
+                            s.PassStageDurMs += PushBackExtraMs;
+                            s.PassSwitched = false;
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassPushedBack, By = OpenGuardRole.Bottom,
+                                                            Guard = s.LastKind, Technique = s.PassTech, Retention = move,
+                                                            Stage = s.PassStage, Progress = PassOverall(s, nowMs) });
+                        }
+                        else if (effect == OpenGuardRetentionEffect.Stall && !s.PassStalled)
+                        {
+                            s.PassStageDurMs += StallMs;
+                            s.PassStalled = true;
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassStalled, By = OpenGuardRole.Bottom,
+                                                            Guard = s.LastKind, Technique = s.PassTech, Retention = move,
+                                                            Stage = s.PassStage, Progress = PassOverall(s, nowMs) });
+                        }
+                        else
+                        {
+                            s.BottomBusyUntilMs = nowMs + MissLockMs;
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.RetentionMissed, By = OpenGuardRole.Bottom,
+                                                            Guard = s.LastKind, Technique = s.PassTech, Retention = move,
+                                                            Stage = s.PassStage, Progress = PassOverall(s, nowMs) });
+                        }
+                        break;
+                    }
                 }
             }
 
-            // 5. The top's move finishes.
-            if (TopWorking(s.TMove) && nowMs - s.TMoveStartMs >= s.TMoveDurMs)
+            // 5. The pass moves on a stage; past the last one it is through.
+            if (Passing(s) && nowMs - s.PassStageStartMs >= s.PassStageDurMs)
+            {
+                if (s.Kind != OpenGuardKind.None)
+                {
+                    EndTop(ref s, nowMs);
+                }
+                else if (s.PassStage >= OpenGuardPassTable.Stages)
+                {
+                    s.Over = true;
+                    events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.Passed, By = OpenGuardRole.Top,
+                                                    Guard = s.LastKind, Technique = s.PassTech, Progress = 1f,
+                                                    Stage = OpenGuardPassTable.Stages });
+                    return s;
+                }
+                else
+                {
+                    SetStage(ref s, s.PassStage + 1, nowMs, 100);
+                    s.PassSwitched = false;
+                    events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassAdvanced, By = OpenGuardRole.Top,
+                                                    Guard = s.LastKind, Technique = s.PassTech, Stage = s.PassStage,
+                                                    Progress = PassOverall(s, nowMs) });
+                }
+            }
+
+            // 5b. The top's strip / clear finishes.
+            if (s.TMove != OpenGuardTopAction.Pass && TopWorking(s.TMove) && nowMs - s.TMoveStartMs >= s.TMoveDurMs)
             {
                 switch (s.TMove)
                 {
@@ -802,14 +1219,7 @@ namespace BJJSimulator
                         EndTop(ref s, nowMs);
                         break;
 
-                    default:   // Pass
-                        if (s.Kind == OpenGuardKind.None)
-                        {
-                            s.Over = true;
-                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.Passed, By = OpenGuardRole.Top,
-                                                            Guard = s.LastKind, Technique = s.PassTech, Progress = 1f });
-                            return s;
-                        }
+                    default:
                         EndTop(ref s, nowMs);
                         break;
                 }
@@ -847,6 +1257,9 @@ namespace BJJSimulator
         const int Feint0 = 10,   Feint1 = 50;    // % of stopped techniques the bottom turns into the other one
         const int TopStripPct = 30;              // the top strips a grip first although it could clear the feet
         const int BotBusyAttackPct = 55, BotBusySwitchPct = 30;   // the bottom's answer to a strip / clear
+        const int AltPassPct = 40;                // the top opens with its second pass (§12.7)
+        const int SwitchRead0 = 15, SwitchRead1 = 75;   // % of fitting answers the top sees coming and changes pass on
+        const int RetainRead0 = 40, RetainRead1 = 90;   // % of passes the bottom reads correctly
 
         static int Lerp(int at0, int at1, float skill)
         {
@@ -881,6 +1294,24 @@ namespace BJJSimulator
                 return OpenGuardTopAction.None;
             }
 
+            // Passing: the bottom has started the answer that fits and will finish it in
+            // time. Change to the other pass if that answer does not fit it as well.
+            if (Passing(s))
+            {
+                if (s.BMove != OpenGuardBottomAct.Retain) return OpenGuardTopAction.None;
+                bool onAlt = s.PassTech != PrimaryPass(s);
+                OpenGuardTopAction change = onAlt ? OpenGuardTopAction.Pass : OpenGuardTopAction.PassAlt;
+                if (!CanTop(s, change, nowMs)) return OpenGuardTopAction.None;
+                OpenGuardTechnique other = onAlt ? PrimaryPass(s) : AltPass(s);
+                long landsMs = s.BMoveStartMs + s.BMoveDurMs;
+                if (landsMs >= s.PassStageStartMs + s.PassStageDurMs) return OpenGuardTopAction.None;
+                if (EffectOf(s.PassTech, s.PassStage, s.BRetain) != OpenGuardRetentionEffect.Strong) return OpenGuardTopAction.None;
+                if (EffectOf(other, s.PassStage, s.BRetain) == OpenGuardRetentionEffect.Strong) return OpenGuardTopAction.None;
+                if (!Chance(s.BMoveStartMs, 51, Lerp(SwitchRead0, SwitchRead1, skill))) return OpenGuardTopAction.None;
+                if (nowMs - s.BMoveStartMs < React(skill, s.BMoveStartMs, 52) / 2) return OpenGuardTopAction.None;
+                return change;
+            }
+
             if (s.TMove != OpenGuardTopAction.None) return OpenGuardTopAction.None;
 
             long seed = s.TopReadyMs;
@@ -889,7 +1320,7 @@ namespace BJJSimulator
                 // No hurry before any guard has stood; straight into the pass after clearing one.
                 long waitPass = s.LastKind == OpenGuardKind.None ? Think(skill, seed, 25) : Follow(skill, seed, 25);
                 if (nowMs - seed < waitPass) return OpenGuardTopAction.None;
-                return OpenGuardTopAction.Pass;
+                return Chance(seed, 27, AltPassPct) ? OpenGuardTopAction.PassAlt : OpenGuardTopAction.Pass;
             }
 
             // Press on while the bottom recovers from a stopped technique, or the guard is short of a grip.
@@ -970,6 +1401,75 @@ namespace BJJSimulator
             return -1;
         }
 
+        // The answer the bottom picks against the pass in progress (None: nothing to do).
+        // A correct read takes the answer that fits the stage the pass will be in
+        // when the answer lands; a wrong read takes any answer that can be made.
+        static OpenGuardRetention PickRetention(OpenGuardState s, long nowMs, float skill, long seed)
+        {
+            OpenGuardRetentionSpec[] moves = OpenGuardPassTable.Moves;
+            if (Chance(seed, 46, Lerp(RetainRead0, RetainRead1, skill)))
+            {
+                for (int want = 0; want < 2; want++)   // first the answer that pushes back, then the one that buys time
+                {
+                    for (int i = 0; i < moves.Length; i++)
+                    {
+                        OpenGuardRetention r = moves[i].Move;
+                        if (!RetainOk(s, r)) continue;
+                        int stage = StageAt(s, nowMs + RetainMs(s, r, false));
+                        OpenGuardRetentionEffect e = EffectOf(s.PassTech, stage, r);
+                        if (want == 0 && e == OpenGuardRetentionEffect.Strong) return r;
+                        if (want == 1 && e == OpenGuardRetentionEffect.Stall && (stage != s.PassStage || !s.PassStalled)) return r;
+                    }
+                }
+                return OpenGuardRetention.None;
+            }
+            int n = 0;
+            for (int i = 0; i < moves.Length; i++) if (RetainOk(s, moves[i].Move)) n++;
+            if (n == 0) return OpenGuardRetention.None;
+            long pick = OpponentAI.ThinkDelay(seed, 47, 0, n);
+            for (int i = 0; i < moves.Length; i++)
+            {
+                if (!RetainOk(s, moves[i].Move)) continue;
+                if (pick == 0) return moves[i].Move;
+                pick--;
+            }
+            return OpenGuardRetention.None;
+        }
+
+        // The bottom while a pass is in progress (§12.7).
+        static OpenGuardBottomAction RetainAi(OpenGuardState s, long nowMs, float skill)
+        {
+            if (s.BMove == OpenGuardBottomAct.Retain)
+            {
+                // The pass was changed under the answer and the answer no longer fits: read again.
+                if (s.PassReadMs > s.BMoveStartMs
+                    && EffectOf(s.PassTech, StageAt(s, s.BMoveStartMs + s.BMoveDurMs), s.BRetain) == OpenGuardRetentionEffect.Miss
+                    && nowMs - s.PassReadMs >= React(skill, s.PassReadMs, 45) / 2)
+                {
+                    OpenGuardRetention again = PickRetention(s, nowMs, skill, s.PassReadMs);
+                    if (again != OpenGuardRetention.None && again != s.BRetain) return OpenGuardBottomAction.Retain(again);
+                }
+                return OpenGuardBottomAction.None;
+            }
+            if (s.BMove != OpenGuardBottomAct.None) return OpenGuardBottomAction.None;
+
+            // A reaction to the pass (or to its change); a shorter pause between answers.
+            bool fresh = s.PassReadMs >= s.BottomReadyMs;
+            long seed = fresh ? s.PassReadMs : s.BottomReadyMs;
+            if (nowMs - seed < (fresh ? React(skill, seed, 33) : Follow(skill, seed, 44))) return OpenGuardBottomAction.None;
+
+            // Still before the legs are passed: rebuild a guard if that is done in time.
+            if (s.PassStage == 1)
+            {
+                OpenGuardKind k = PickEnter(s, nowMs, seed, 37);
+                if (k != OpenGuardKind.None
+                    && nowMs + BottomDuration(s, OpenGuardBottomAction.Enter(k), nowMs) < s.PassStageStartMs + s.PassStageDurMs)
+                    return OpenGuardBottomAction.Enter(k);
+            }
+            OpenGuardRetention r = PickRetention(s, nowMs, skill, seed);
+            return r != OpenGuardRetention.None ? OpenGuardBottomAction.Retain(r) : OpenGuardBottomAction.None;
+        }
+
         public static OpenGuardBottomAction BottomAi(OpenGuardState s, long nowMs, float skill)
         {
             if (s.Over || BottomBusy(s, nowMs)) return OpenGuardBottomAction.None;
@@ -987,15 +1487,15 @@ namespace BJJSimulator
                 }
                 return OpenGuardBottomAction.None;
             }
+            if (Passing(s) && s.Kind == OpenGuardKind.None) return RetainAi(s, nowMs, skill);
             if (s.BMove != OpenGuardBottomAct.None) return OpenGuardBottomAction.None;
 
             OpenGuardGrip grip;
 
             if (s.Kind == OpenGuardKind.None)
             {
-                bool passing = s.TMove == OpenGuardTopAction.Pass;
-                long seed0 = passing ? s.TMoveStartMs : s.BottomReadyMs;
-                if (nowMs - seed0 < (passing ? React(skill, seed0, 33) : Follow(skill, seed0, 38))) return OpenGuardBottomAction.None;
+                long seed0 = s.BottomReadyMs;
+                if (nowMs - seed0 < Follow(skill, seed0, 38)) return OpenGuardBottomAction.None;
                 // Which guard to build is settled by the time the exchange started.
                 OpenGuardSpec plan = OpenGuardTable.All[(int)OpponentAI.ThinkDelay(s.StartMs, 39, 0, OpenGuardTable.All.Length)];
                 if (s.LastKind == OpenGuardKind.None)
@@ -1080,10 +1580,18 @@ namespace BJJSimulator
                 v.EnterTarget = s.BTarget;
                 v.EnterProgress = Fraction(s.BMoveStartMs, s.BMoveDurMs, nowMs);
             }
-            if (s.TMove == OpenGuardTopAction.Pass)
+            v.BottomStamina = s.BottomStamina; v.TopStamina = s.TopStamina;
+            if (s.BMove == OpenGuardBottomAct.Retain)
+            {
+                v.Retention = s.BRetain;
+                v.RetentionProgress = Fraction(s.BMoveStartMs, s.BMoveDurMs, nowMs);
+            }
+            if (Passing(s))
             {
                 v.PassTechnique = s.PassTech;
-                v.PassProgress = Fraction(s.TMoveStartMs, s.TMoveDurMs, nowMs);
+                v.PassProgress = PassOverall(s, nowMs);
+                v.PassStage = s.PassStage;
+                v.PassStageProgress = Fraction(s.PassStageStartMs, s.PassStageDurMs, nowMs);
             }
             else if (s.TMove != OpenGuardTopAction.None)
             {
@@ -1120,8 +1628,24 @@ namespace BJJSimulator
             return sp != null ? sp.Name : "";
         }
 
+        public static string RetentionName(OpenGuardRetention move)
+        {
+            OpenGuardRetentionSpec m = OpenGuardPassTable.Move(move);
+            return m != null ? m.Name : "";
+        }
+
+        public static string RetentionKey(OpenGuardRetention move)
+        {
+            OpenGuardRetentionSpec m = OpenGuardPassTable.Move(move);
+            return m != null ? m.Key : "";
+        }
+
+        public const string PassKey = "Space", PassAltKey = "V";
+
         public static string TechniqueName(OpenGuardTechnique t)
         {
+            OpenGuardPassSpec pass = OpenGuardPassTable.Of(t);
+            if (pass != null) return pass.Name;
             OpenGuardSpec[] all = OpenGuardTable.All;
             for (int i = 0; i < all.Length; i++)
             {
@@ -1178,20 +1702,38 @@ namespace BJJSimulator
         public static ProtoLine[] TopLines(OpenGuardState s, long nowMs)
         {
             OpenGuardSpec sp = OpenGuardTable.Of(s.Kind != OpenGuardKind.None ? s.Kind : s.LastKind);
-            bool passing = s.TMove == OpenGuardTopAction.Pass;
-            if (sp == null)
-            {
-                return new[]
-                {
-                    new ProtoLine { Name = "パスガード", Steps = new[] { PStep("ガードを作られる前にパスを仕掛ける", "Space", passing) } },
-                };
-            }
             bool cleared = s.Kind == OpenGuardKind.None;
-            var steps = new List<ProtoStep>(3);
-            if (sp.ClearNeedsStrip) steps.Add(PStep(sp.StripLabel, "X", cleared || !Satisfies(s, sp)));
-            steps.Add(PStep(sp.ClearLabel, "F", cleared));
-            steps.Add(PStep("パスを仕掛ける", "Space", passing));
-            return new[] { new ProtoLine { Name = sp.PassName, Steps = steps.ToArray() } };
+            // One line per pass on offer (§12.4): the way in, then the three stages.
+            var lines = new ProtoLine[2];
+            for (int n = 0; n < 2; n++)
+            {
+                OpenGuardTechnique tech = sp != null ? (n == 0 ? sp.Pass : sp.AltPass)
+                                                     : (n == 0 ? OpenGuardTechnique.ToreandoPass : OpenGuardTechnique.LegDragPass);
+                OpenGuardPassSpec pass = OpenGuardPassTable.Of(tech);
+                bool on = Passing(s) && s.PassTech == tech;
+                var steps = new List<ProtoStep>(6);
+                if (sp == null)
+                    steps.Add(PStep("ガードを作られる前にパスを仕掛ける", n == 0 ? PassKey : PassAltKey, on));
+                else
+                {
+                    if (sp.ClearNeedsStrip) steps.Add(PStep(sp.StripLabel, "X", cleared || !Satisfies(s, sp)));
+                    steps.Add(PStep(sp.ClearLabel, "F", cleared));
+                    steps.Add(PStep("パスを仕掛ける", n == 0 ? PassKey : PassAltKey, on));
+                }
+                for (int i = 0; i < OpenGuardPassTable.Stages; i++)
+                    steps.Add(PStep(pass.StageLabel[i], "", on && s.PassStage > i + 1));
+                lines[n] = new ProtoLine { Name = pass.Name, Steps = steps.ToArray() };
+            }
+            return lines;
+        }
+
+        static void AddRetainAnswer(List<ProtoAnswer> a, OpenGuardState s, OpenGuardRetention move, string what, string late)
+        {
+            OpenGuardRetentionSpec m = OpenGuardPassTable.Move(move);
+            if (m == null) return;
+            string warn = late;
+            if (!RetainOk(s, move)) warn = m.NeedsHand && TotalGrips(s) > 1 ? "両手がふさがっていて出せない" : "スタミナが足りない";
+            a.Add(new ProtoAnswer { Label = m.Name + what, Key = m.Key, Warn = warn });
         }
 
         // What the top can answer with right now.
@@ -1218,6 +1760,27 @@ namespace BJJSimulator
                                             Key = StanceKey(t.Stopper), Warn = warn });
                 else
                     a.Add(new ProtoAnswer { Label = t.Name + "が来る。もう間に合わない", Key = "", Warn = "" });
+            }
+            if (Passing(s))
+            {
+                OpenGuardPassSpec pass = OpenGuardPassTable.Of(s.PassTech);
+                long left = s.PassStageStartMs + s.PassStageDurMs - nowMs;
+                a.Add(new ProtoAnswer { Label = pass.Name + "：" + pass.StageLabel[s.PassStage - 1] + "（あと " + Seconds(left) + " 秒）",
+                                        Key = "", Warn = "" });
+                if (s.BMove == OpenGuardBottomAct.Retain)
+                {
+                    bool onAlt = s.PassTech != PrimaryPass(s);
+                    OpenGuardTechnique other = onAlt ? PrimaryPass(s) : AltPass(s);
+                    OpenGuardTopAction change = onAlt ? OpenGuardTopAction.Pass : OpenGuardTopAction.PassAlt;
+                    string name = RetentionName(s.BRetain);
+                    if (EffectOf(s.PassTech, s.PassStage, s.BRetain) != OpenGuardRetentionEffect.Strong)
+                        a.Add(new ProtoAnswer { Label = "相手の応手は" + name + "。このパスには効かない。そのまま進める", Key = "", Warn = "" });
+                    else if (CanTop(s, change, nowMs))
+                        a.Add(new ProtoAnswer { Label = "相手の応手は" + name + "。" + TechniqueName(other) + "へ切り替える",
+                                                Key = onAlt ? PassKey : PassAltKey, Warn = "切り替えるとこの段階の時間が掛かり直す" });
+                    else
+                        a.Add(new ProtoAnswer { Label = "相手の応手は" + name + "。もう切り替えられない", Key = "", Warn = "" });
+                }
             }
             if (s.BMove == OpenGuardBottomAct.StandUp)
                 a.Add(new ProtoAnswer { Label = "立ち上がろうとしている。パスを仕掛けて止める", Key = "Space", Warn = "" });
@@ -1252,6 +1815,39 @@ namespace BJJSimulator
                 OpenGuardKind[] to = Enterable(s, nowMs);
                 if (to.Length > 0)
                     a.Add(new ProtoAnswer { Label = GuardName(to[0]) + "へ乗り換える", Key = "C", Warn = "乗り換えの間は仕掛けられない" });
+            }
+
+            if (Passing(s) && s.Kind == OpenGuardKind.None)
+            {
+                // The pass, its stage and the time left; then the answers that fit (§12.3).
+                OpenGuardPassSpec pass = OpenGuardPassTable.Of(s.PassTech);
+                int st = s.PassStage;
+                long left = s.PassStageStartMs + s.PassStageDurMs - nowMs;
+                string late = st >= OpenGuardPassTable.Stages ? "ここを越えられるとパス" : "";
+                a.Add(new ProtoAnswer { Label = pass.Name + "：" + pass.StageLabel[st - 1] + "（あと " + Seconds(left) + " 秒）",
+                                        Key = "", Warn = late });
+                if (s.BMove == OpenGuardBottomAct.Retain)
+                {
+                    bool fits = EffectOf(s.PassTech, StageAt(s, s.BMoveStartMs + s.BMoveDurMs), s.BRetain) != OpenGuardRetentionEffect.Miss;
+                    a.Add(new ProtoAnswer { Label = RetentionName(s.BRetain) + "を出している", Key = "",
+                                            Warn = fits ? "" : "いまのパスには効かない。出し直す" });
+                }
+                AddRetainAnswer(a, s, pass.Strong[st - 1], st == 1 ? " → パスを止める" : " → 前の段階へ押し戻す", "");
+                if (pass.Stall[st - 1] != OpenGuardRetention.None && !s.PassStalled)
+                    AddRetainAnswer(a, s, pass.Stall[st - 1], " → しのぐ（" + (StallMs / 1000f).ToString("0.00") + " 秒かせぐ）", "");
+                if (st == 1)
+                {
+                    for (int i = 0; i < OpenGuardTable.All.Length; i++)
+                    {
+                        OpenGuardKind k = OpenGuardTable.All[i].Kind;
+                        int mode = EnterMode(s, k, nowMs);
+                        if (mode == 0) continue;
+                        a.Add(new ProtoAnswer { Label = GuardName(k) + "を作り直す", Key = mode == 1 ? "F" : "C",
+                                                Warn = "この段階が終わると作り直せない" });
+                        break;
+                    }
+                }
+                return a.ToArray();
             }
 
             if (s.Kind == OpenGuardKind.None)
