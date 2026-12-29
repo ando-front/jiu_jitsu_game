@@ -223,6 +223,87 @@ namespace BJJSimulator
             return m;
         }
 
+        // Open-guard exchange events (BJJOpenGuard.cs, open_guard_v1 §4). The events
+        // speak of bottom / top; `whiteIsBottom` says which athlete that is.
+        public static MatchState ApplyOpenGuard(MatchState m, OpenGuardEvent e, bool whiteIsBottom, List<RefCall> calls)
+        {
+            if (m.Over) return m;
+            MatchSide bottom = whiteIsBottom ? MatchSide.White : MatchSide.Blue;
+            MatchSide top    = Other(bottom);
+            switch (e.Kind)
+            {
+                // Bottom is working: building or changing guard.
+                case OpenGuardEventKind.GuardFormed:
+                case OpenGuardEventKind.Switched:
+                case OpenGuardEventKind.ClosedGuardRecovered:
+                case OpenGuardEventKind.StoodUp:
+                    Worked(ref m, bottom);
+                    break;
+                case OpenGuardEventKind.SweepStarted:
+                case OpenGuardEventKind.EntryStarted:
+                    Worked(ref m, bottom);
+                    Award(ref m, bottom, 0, 0, 1);
+                    break;
+
+                // Top is working: taking the guard apart, passing.
+                case OpenGuardEventKind.GripStripped:
+                case OpenGuardEventKind.HookCleared:
+                case OpenGuardEventKind.PassStarted:
+                    Worked(ref m, top);
+                    Award(ref m, top, 0, 0, 1);
+                    break;
+
+                case OpenGuardEventKind.Swept:
+                    Award(ref m, bottom, SweepPoints, 0, 0);
+                    calls.Add(new RefCall { Kind = RefCallKind.Points, Side = bottom, Amount = SweepPoints });
+                    break;
+                case OpenGuardEventKind.BackTaken:
+                    Award(ref m, bottom, OpenGuardOps.BackTakePoints, 0, 0);
+                    calls.Add(new RefCall { Kind = RefCallKind.Points, Side = bottom, Amount = OpenGuardOps.BackTakePoints });
+                    break;
+                case OpenGuardEventKind.Passed:
+                    Award(ref m, top, PassPoints, 0, 0);
+                    calls.Add(new RefCall { Kind = RefCallKind.Points, Side = top, Amount = PassPoints });
+                    break;
+
+                // A submission is decided by the fight that follows (Submit / NearSubmission).
+                case OpenGuardEventKind.SubmissionEntered:
+                    Worked(ref m, bottom);
+                    break;
+
+                case OpenGuardEventKind.Stuffed:
+                    if (e.By == OpenGuardRole.Bottom)
+                    {
+                        // The technique had to be stopped: advantage to the attacker
+                        // (closing the guard is not an attack), and the top was active.
+                        Worked(ref m, top);
+                        Award(ref m, top, 0, 0, 1);
+                        if (e.Technique != OpenGuardTechnique.None && e.Technique != OpenGuardTechnique.CloseGuard)
+                        {
+                            Award(ref m, bottom, 0, 1, 0);
+                            calls.Add(new RefCall { Kind = RefCallKind.Advantage, Side = bottom, Amount = 1 });
+                        }
+                    }
+                    else
+                    {
+                        // The guard was recovered in front of the pass: advantage to
+                        // the passer if the pass was at least half way.
+                        Worked(ref m, bottom);
+                        Award(ref m, bottom, 0, 0, 1);
+                        if (e.Progress >= OpenGuardOps.NearPassProgress)
+                        {
+                            Award(ref m, top, 0, 1, 0);
+                            calls.Add(new RefCall { Kind = RefCallKind.Advantage, Side = top, Amount = 1 });
+                        }
+                    }
+                    break;
+
+                case OpenGuardEventKind.TimedOut:
+                    break;
+            }
+            return m;
+        }
+
         // 1st: marked. 2nd: advantage to the opponent. 3rd: 2 points to the
         // opponent. 4th: disqualification.
         public static MatchState Penalise(MatchState m, MatchSide side, List<RefCall> calls)

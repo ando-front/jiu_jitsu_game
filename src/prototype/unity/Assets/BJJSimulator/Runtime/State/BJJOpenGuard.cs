@@ -1,0 +1,1195 @@
+// PURE — the open-guard exchange. See docs/design/open_guard_v1.md.
+//
+// When the closed guard opens (or a guard is pulled) the bottom athlete builds
+// an open guard out of grips and foot placement, attacks from it, and changes
+// to a neighbouring guard when it is taken apart; the top athlete strips grips,
+// clears the feet and passes. Every move takes time, so the fight is over who
+// finishes first and who answers in time — nothing is rolled.
+//
+// Guards are data: OpenGuardTable.All holds, per guard, the grips it needs, its
+// techniques, the guards it can change to and the top's way through it. Step
+// only reads the table; a new guard is a new row (open_guard_v1 §9).
+
+using System.Collections.Generic;
+
+namespace BJJSimulator
+{
+    public enum OpenGuardKind { None, Spider, Lasso, DeLaRiva }
+
+    // What the bottom's hands can hold. At most two at a time.
+    public enum OpenGuardGrip { Sleeve, Collar, Ankle, Underhook }
+
+    public enum OpenGuardBottomAct { None, Grip, Enter, Attack, StandUp }
+    public enum OpenGuardTopAction { None, Strip, Clear, Pass, Base, Posture }
+    public enum OpenGuardStance { Neutral, Based, Postured }
+    public enum OpenGuardResult { Sweep, BackTake, Submission, CloseGuard }
+    public enum OpenGuardRole { Bottom, Top }
+
+    public enum OpenGuardTechnique
+    {
+        None,
+        SpiderSweep, Triangle,
+        LassoSweep, Omoplata,
+        DeLaRivaSweep, Berimbolo,
+        ToreandoPass, PressurePass, KneeSlicePass,
+        CloseGuard,   // back to the closed guard: no points, the exchange ends
+    }
+
+    public enum OpenGuardEventKind
+    {
+        GuardFormed, Switched,
+        GripStripped, HookCleared,
+        SweepStarted, EntryStarted,          // EntryStarted: a submission / back take / guard closing begins
+        Swept, BackTaken, SubmissionEntered,
+        PassStarted, Passed,
+        Stuffed,                             // By = whose technique was stopped
+        ClosedGuardRecovered, StoodUp, TimedOut,
+    }
+
+    public struct OpenGuardEvent
+    {
+        public OpenGuardEventKind Kind;
+        public OpenGuardRole      By;               // who did it (Stuffed: whose technique was stopped)
+        public OpenGuardKind      Guard;            // the guard it happened in / was formed / was cleared
+        public OpenGuardTechnique Technique;        // None where no technique is involved
+        public bool               HasSimTechnique;  // SubmissionEntered: Submission below is valid
+        public BJJSimulator.Technique Submission;    // for SubmissionOps.Start
+        public float              Progress;         // Stuffed: how far the technique had come (0..1)
+    }
+
+    // One move of the bottom athlete. Grip says which grip, Target which guard,
+    // Tech which row of the current guard's technique list.
+    public struct OpenGuardBottomAction
+    {
+        public OpenGuardBottomAct Act;
+        public OpenGuardGrip      Grip;
+        public OpenGuardKind      Target;
+        public int                Tech;
+
+        public static OpenGuardBottomAction None => new OpenGuardBottomAction { Act = OpenGuardBottomAct.None };
+        public static OpenGuardBottomAction Take(OpenGuardGrip grip) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Grip, Grip = grip };
+        public static OpenGuardBottomAction Enter(OpenGuardKind target) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Enter, Target = target };
+        public static OpenGuardBottomAction Attack(int tech) => new OpenGuardBottomAction { Act = OpenGuardBottomAct.Attack, Tech = tech };
+        public static OpenGuardBottomAction StandUp => new OpenGuardBottomAction { Act = OpenGuardBottomAct.StandUp };
+    }
+
+    // ---------------------------------------------------------------------
+    // The table (open_guard_v1 §2). Read-only data.
+    // ---------------------------------------------------------------------
+
+    public sealed class OpenGuardTech
+    {
+        public OpenGuardTechnique Tech;
+        public string             Name;
+        public OpenGuardResult    Result;
+        public long               Ms;        // time from the start to the finish
+        public int                MinGrips;  // of the guard's own grips, how many must still be held
+        public OpenGuardStance    Stopper;   // the top's stance that stops it
+        public int                AiWeight;  // how often the AI picks it, relative to the guard's other rows
+    }
+
+    public sealed class OpenGuardSpec
+    {
+        public OpenGuardKind Kind;
+        public string        Name;
+
+        // Bottom: the grips the guard is made of, and the foot placement that completes it.
+        public int    Sleeves;
+        public bool   Collar, Ankle, Underhook;
+        public string FootLabel;
+        public long   EnterMs;               // placing the feet once the grips are there
+
+        public OpenGuardTech[] Techs;
+        public OpenGuardKind[] Switches;     // guards this one changes to
+
+        // Top: the way through.
+        public bool               Strippable;       // false: the grip cannot be stripped while the guard stands
+        public bool               ClearNeedsStrip;  // the feet come off only after a grip is gone
+        public OpenGuardGrip      StripFirst;
+        public string             StripLabel, ClearLabel;
+        public long               ClearMs;
+        public OpenGuardTechnique Pass;
+        public string             PassName;
+        public long               PassMs;
+    }
+
+    public static class OpenGuardTable
+    {
+        static OpenGuardTech T(OpenGuardTechnique tech, string name, OpenGuardResult result, long ms,
+                               int minGrips, OpenGuardStance stopper, int aiWeight)
+            => new OpenGuardTech { Tech = tech, Name = name, Result = result, Ms = ms,
+                                   MinGrips = minGrips, Stopper = stopper, AiWeight = aiWeight };
+
+        public static readonly OpenGuardSpec[] All =
+        {
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.Spider, Name = "スパイダーガード",
+                Sleeves = 2, FootLabel = "両足を二頭筋に当てる", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.SpiderSweep, "スパイダースイープ", OpenGuardResult.Sweep,      1100, 2, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.Triangle,    "三角絞め",           OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                    T(OpenGuardTechnique.CloseGuard,  "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 1),
+                },
+                Switches = new[] { OpenGuardKind.Lasso },
+                Strippable = true, ClearNeedsStrip = true, StripFirst = OpenGuardGrip.Sleeve,
+                StripLabel = "袖を切る", ClearLabel = "足を落とす", ClearMs = 600,
+                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1050,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.Lasso, Name = "ラッソーガード",
+                Sleeves = 1, FootLabel = "脚を腕に巻く", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.LassoSweep, "ラッソースイープ", OpenGuardResult.Sweep,      1100, 1, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.Omoplata,   "オモプラッタ",     OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                    T(OpenGuardTechnique.CloseGuard, "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 1),
+                },
+                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.DeLaRiva },
+                Strippable = false, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Sleeve,
+                StripLabel = "", ClearLabel = "肘を回して腕を抜く", ClearMs = 1100,
+                Pass = OpenGuardTechnique.PressurePass, PassName = "プレッシャーパス", PassMs = 1300,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.DeLaRiva, Name = "デラヒーバガード",
+                Ankle = true, FootLabel = "外からフックを掛ける", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.DeLaRivaSweep, "デラヒーバスイープ", OpenGuardResult.Sweep,    1100, 1, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.Berimbolo,     "ベリンボロ",         OpenGuardResult.BackTake, 1300, 1, OpenGuardStance.Postured, 5),
+                },
+                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.Lasso },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
+                StripLabel = "足首の握りを切る", ClearLabel = "膝を外に向けてフックを外す", ClearMs = 1000,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1300,
+            },
+        };
+
+        // null for OpenGuardKind.None (or a kind without a row).
+        public static OpenGuardSpec Of(OpenGuardKind kind)
+        {
+            for (int i = 0; i < All.Length; i++) if (All[i].Kind == kind) return All[i];
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // State
+    // ---------------------------------------------------------------------
+
+    public struct OpenGuardState
+    {
+        public bool Over;
+        public long StartMs;
+
+        public OpenGuardKind Kind;       // the guard standing now (None: feet not placed)
+        public OpenGuardKind LastKind;   // the last guard that stood (names the pass, allows the re-guard)
+        public int  Sleeves;             // 0..2
+        public bool Collar, Ankle, Underhook;
+        public OpenGuardKind LockedKind; // a cleared guard cannot be rebuilt at once
+        public long LockedUntilMs;
+
+        // Bottom: the move in progress.
+        public OpenGuardBottomAct BMove;
+        public OpenGuardGrip      BGrip;
+        public OpenGuardKind      BTarget;
+        public int                BTech;
+        public long BMoveStartMs, BMoveDurMs;
+        public long BottomBusyUntilMs;   // cannot start a move before this (feet cleared, technique stopped)
+        public long BottomReadyMs;       // when the bottom last became free (seeds the AI's delays)
+
+        // Top: the move in progress, and the stance held.
+        public OpenGuardTopAction TMove;
+        public long TMoveStartMs, TMoveDurMs;
+        public OpenGuardTechnique PassTech;
+        public OpenGuardStance    Stance;
+        public long StanceSinceMs;
+        public long TopBusyUntilMs;
+        public long TopReadyMs;
+    }
+
+    // What the renderer needs: which guard, which technique, how far along.
+    public struct OpenGuardView
+    {
+        public OpenGuardKind      Kind;           // None while no guard stands
+        public OpenGuardKind      LastKind;
+        public OpenGuardTechnique Technique;      // the bottom's technique in progress (None otherwise)
+        public float              Progress;       // 0..1 of that technique
+        public OpenGuardKind      EnterTarget;    // the guard being formed / changed to (None otherwise)
+        public float              EnterProgress;
+        public OpenGuardTopAction TopMove;        // Strip / Clear / Base / Posture in progress
+        public float              TopProgress;
+        public OpenGuardTechnique PassTechnique;  // the pass in progress (None otherwise)
+        public float              PassProgress;
+        public OpenGuardStance    Stance;
+        public int                Sleeves;
+        public bool               Collar, Ankle, Underhook;
+    }
+
+    public static class OpenGuardOps
+    {
+        // -- Numbers (open_guard_v1 §5). Per-guard numbers are in OpenGuardTable. --
+        public const long TimeLimitMs         = 30000;  // then the referee stands them up
+        public const long GripMs              = 400;
+        public const long SwitchMs            = 700;    // changing guard, hands included
+        public const long StandUpMs           = 1200;
+        public const long FastPct             = 75;     // technique time against busy hands / the wrong stance
+        public const long StripMs             = 700;
+        public const long DefaultPassMs       = 1300;   // passing before any guard stood
+        public const long StanceSetMs         = 350;
+        public const long StanceCancelExtraMs = 250;    // dropping a strip / clear / pass to take a stance
+        public const long ClearStunMs         = 600;    // after the feet are cleared
+        public const long RelockMs            = 1500;   // the cleared guard cannot be rebuilt for this long
+        public const long StuffedLockMs       = 1300;   // after a technique is stopped
+        public const long PassStuffedLockMs   = 500;
+        public const long EntryTopDelayMs     = 600;    // the top needs a moment when the exchange starts
+        public const int  BackTakePoints      = 4;
+        public const float NearPassProgress   = 0.5f;   // a stopped pass earns an advantage from here on
+
+        // -----------------------------------------------------------------
+        // Start
+        // -----------------------------------------------------------------
+
+        // The closed guard opened / a guard was pulled: no guard stands yet; the
+        // bottom keeps the grips it had (sleeves 0..2, one collar grip).
+        public static OpenGuardState Initial(long nowMs, int sleeves, bool collar)
+        {
+            int sl = sleeves < 0 ? 0 : sleeves > 2 ? 2 : sleeves;
+            return new OpenGuardState
+            {
+                StartMs = nowMs,
+                Kind = OpenGuardKind.None, LastKind = OpenGuardKind.None,
+                Sleeves = sl, Collar = collar && sl < 2,
+                LockedKind = OpenGuardKind.None, LockedUntilMs = BJJConst.SentinelTimeMs,
+                BMove = OpenGuardBottomAct.None, BMoveStartMs = nowMs,
+                BottomBusyUntilMs = BJJConst.SentinelTimeMs, BottomReadyMs = nowMs,
+                TMove = OpenGuardTopAction.None, TMoveStartMs = nowMs,
+                PassTech = OpenGuardTechnique.None,
+                Stance = OpenGuardStance.Neutral, StanceSinceMs = nowMs,
+                TopBusyUntilMs = nowMs + EntryTopDelayMs, TopReadyMs = nowMs + EntryTopDelayMs,
+            };
+        }
+
+        // Start with a guard already standing (pulled straight into it).
+        public static OpenGuardState InitialFormed(long nowMs, OpenGuardKind kind)
+        {
+            OpenGuardState s = Initial(nowMs, 0, false);
+            OpenGuardSpec sp = OpenGuardTable.Of(kind);
+            if (sp != null)
+            {
+                TakeGrips(ref s, sp);
+                s.Kind = kind; s.LastKind = kind;
+            }
+            return s;
+        }
+
+        // -----------------------------------------------------------------
+        // Reading the state
+        // -----------------------------------------------------------------
+
+        static void TakeGrips(ref OpenGuardState s, OpenGuardSpec sp)
+        {
+            s.Sleeves = sp.Sleeves; s.Collar = sp.Collar; s.Ankle = sp.Ankle; s.Underhook = sp.Underhook;
+        }
+
+        public static int TotalGrips(OpenGuardState s)
+            => s.Sleeves + (s.Collar ? 1 : 0) + (s.Ankle ? 1 : 0) + (s.Underhook ? 1 : 0);
+
+        public static int FullGrips(OpenGuardSpec sp)
+            => sp.Sleeves + (sp.Collar ? 1 : 0) + (sp.Ankle ? 1 : 0) + (sp.Underhook ? 1 : 0);
+
+        // How many of this guard's own grips are held.
+        public static int HeldOf(OpenGuardState s, OpenGuardSpec sp)
+        {
+            int n = s.Sleeves < sp.Sleeves ? s.Sleeves : sp.Sleeves;
+            if (sp.Collar && s.Collar) n++;
+            if (sp.Ankle && s.Ankle) n++;
+            if (sp.Underhook && s.Underhook) n++;
+            return n;
+        }
+
+        static bool Satisfies(OpenGuardState s, OpenGuardSpec sp) => HeldOf(s, sp) >= FullGrips(sp);
+
+        static bool Holds(OpenGuardState s, OpenGuardGrip g)
+        {
+            switch (g)
+            {
+                case OpenGuardGrip.Sleeve: return s.Sleeves > 0;
+                case OpenGuardGrip.Collar: return s.Collar;
+                case OpenGuardGrip.Ankle:  return s.Ankle;
+                default:                   return s.Underhook;
+            }
+        }
+
+        // A grip this guard needs and the bottom does not have.
+        static bool Missing(OpenGuardState s, OpenGuardSpec sp, OpenGuardGrip g)
+        {
+            switch (g)
+            {
+                case OpenGuardGrip.Sleeve: return s.Sleeves < sp.Sleeves;
+                case OpenGuardGrip.Collar: return sp.Collar && !s.Collar;
+                case OpenGuardGrip.Ankle:  return sp.Ankle && !s.Ankle;
+                default:                   return sp.Underhook && !s.Underhook;
+            }
+        }
+
+        static bool Locked(OpenGuardState s, OpenGuardKind k, long nowMs)
+            => k != OpenGuardKind.None && s.LockedKind == k
+               && s.LockedUntilMs != BJJConst.SentinelTimeMs && nowMs < s.LockedUntilMs;
+
+        public static bool BottomBusy(OpenGuardState s, long nowMs)
+            => s.BottomBusyUntilMs != BJJConst.SentinelTimeMs && nowMs < s.BottomBusyUntilMs;
+
+        public static bool TopBusy(OpenGuardState s, long nowMs)
+            => s.TopBusyUntilMs != BJJConst.SentinelTimeMs && nowMs < s.TopBusyUntilMs;
+
+        static bool Contains(OpenGuardKind[] list, OpenGuardKind k)
+        {
+            for (int i = 0; i < list.Length; i++) if (list[i] == k) return true;
+            return false;
+        }
+
+        static bool GripOk(OpenGuardState s, OpenGuardGrip g)
+        {
+            if (TotalGrips(s) >= 2) return false;
+            if (s.Kind == OpenGuardKind.None) return g == OpenGuardGrip.Sleeve ? s.Sleeves < 2 : !Holds(s, g);
+            return Missing(s, OpenGuardTable.Of(s.Kind), g);
+        }
+
+        // 0 = cannot enter; 1 = the grips are there, place the feet;
+        // 2 = change from the standing (or just-cleared) guard, hands included.
+        public static int EnterMode(OpenGuardState s, OpenGuardKind target, long nowMs)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(target);
+            if (sp == null || target == s.Kind || Locked(s, target, nowMs)) return 0;
+            if (s.Kind == OpenGuardKind.None && Satisfies(s, sp)) return 1;
+            OpenGuardSpec src = OpenGuardTable.Of(s.Kind != OpenGuardKind.None ? s.Kind : s.LastKind);
+            if (src != null && TotalGrips(s) >= 1 && Contains(src.Switches, target)) return 2;
+            return 0;
+        }
+
+        static bool TechOk(OpenGuardState s, int tech)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+            return sp != null && tech >= 0 && tech < sp.Techs.Length && HeldOf(s, sp) >= sp.Techs[tech].MinGrips;
+        }
+
+        static bool StripOk(OpenGuardState s)
+        {
+            if (TotalGrips(s) <= 0) return false;
+            return s.Kind == OpenGuardKind.None || OpenGuardTable.Of(s.Kind).Strippable;
+        }
+
+        static bool ClearOk(OpenGuardState s)
+        {
+            if (s.Kind == OpenGuardKind.None) return false;
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+            return !(sp.ClearNeedsStrip && Satisfies(s, sp));
+        }
+
+        // Can the bottom start this move now?
+        public static bool CanBottom(OpenGuardState s, OpenGuardBottomAction a, long nowMs)
+        {
+            if (s.Over || BottomBusy(s, nowMs)) return false;
+            switch (a.Act)
+            {
+                case OpenGuardBottomAct.Grip:    return GripOk(s, a.Grip);
+                case OpenGuardBottomAct.Enter:   return EnterMode(s, a.Target, nowMs) != 0;
+                case OpenGuardBottomAct.Attack:  return TechOk(s, a.Tech);
+                case OpenGuardBottomAct.StandUp: return s.Kind == OpenGuardKind.None && s.TMove != OpenGuardTopAction.Pass;
+                default:                         return false;
+            }
+        }
+
+        // Can the top start this move now?
+        public static bool CanTop(OpenGuardState s, OpenGuardTopAction a, long nowMs)
+        {
+            if (s.Over || TopBusy(s, nowMs)) return false;
+            switch (a)
+            {
+                case OpenGuardTopAction.Strip:   return StripOk(s);
+                case OpenGuardTopAction.Clear:   return ClearOk(s);
+                case OpenGuardTopAction.Pass:    return s.Kind == OpenGuardKind.None;
+                case OpenGuardTopAction.Base:    return !(s.TMove == OpenGuardTopAction.None && s.Stance == OpenGuardStance.Based);
+                case OpenGuardTopAction.Posture: return !(s.TMove == OpenGuardTopAction.None && s.Stance == OpenGuardStance.Postured);
+                default:                         return false;
+            }
+        }
+
+        // The guards the bottom can enter now, in table order.
+        public static OpenGuardKind[] Enterable(OpenGuardState s, long nowMs)
+        {
+            var list = new List<OpenGuardKind>(4);
+            if (s.Over || BottomBusy(s, nowMs)) return list.ToArray();
+            for (int i = 0; i < OpenGuardTable.All.Length; i++)
+                if (EnterMode(s, OpenGuardTable.All[i].Kind, nowMs) != 0) list.Add(OpenGuardTable.All[i].Kind);
+            return list.ToArray();
+        }
+
+        // -----------------------------------------------------------------
+        // Durations
+        // -----------------------------------------------------------------
+
+        // A technique goes in faster while the top's hands are busy stripping /
+        // clearing, or while the top holds the stance that stops the other kind.
+        static long AttackMs(OpenGuardState s, int tech)
+        {
+            OpenGuardTech t = OpenGuardTable.Of(s.Kind).Techs[tech];
+            bool wrongStance = s.TMove == OpenGuardTopAction.None && s.Stance != OpenGuardStance.Neutral && s.Stance != t.Stopper;
+            bool handsBusy = s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear;
+            return (wrongStance || handsBusy) ? t.Ms * FastPct / 100 : t.Ms;
+        }
+
+        static long BottomDuration(OpenGuardState s, OpenGuardBottomAction a, long nowMs)
+        {
+            switch (a.Act)
+            {
+                case OpenGuardBottomAct.Grip:    return GripMs;
+                case OpenGuardBottomAct.Enter:   return EnterMode(s, a.Target, nowMs) == 1 ? OpenGuardTable.Of(a.Target).EnterMs : SwitchMs;
+                case OpenGuardBottomAct.Attack:  return AttackMs(s, a.Tech);
+                case OpenGuardBottomAct.StandUp: return StandUpMs;
+                default:                         return 0;
+            }
+        }
+
+        static bool TopWorking(OpenGuardTopAction m)
+            => m == OpenGuardTopAction.Strip || m == OpenGuardTopAction.Clear || m == OpenGuardTopAction.Pass;
+
+        static long TopDuration(OpenGuardState s, OpenGuardTopAction a)
+        {
+            switch (a)
+            {
+                case OpenGuardTopAction.Strip: return StripMs;
+                case OpenGuardTopAction.Clear: return OpenGuardTable.Of(s.Kind).ClearMs;
+                case OpenGuardTopAction.Pass:
+                {
+                    OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
+                    return sp != null ? sp.PassMs : DefaultPassMs;
+                }
+                case OpenGuardTopAction.Base:
+                case OpenGuardTopAction.Posture:
+                    return StanceSetMs + (TopWorking(s.TMove) ? StanceCancelExtraMs : 0);
+                default: return 0;
+            }
+        }
+
+        static OpenGuardTechnique PassTechniqueOf(OpenGuardState s)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
+            return sp != null ? sp.Pass : OpenGuardTechnique.ToreandoPass;
+        }
+
+        // -----------------------------------------------------------------
+        // Step
+        // -----------------------------------------------------------------
+
+        static void EndBottom(ref OpenGuardState s, long nowMs) { s.BMove = OpenGuardBottomAct.None; s.BottomReadyMs = nowMs; }
+        static void EndTop(ref OpenGuardState s, long nowMs)    { s.TMove = OpenGuardTopAction.None; s.TopReadyMs = nowMs; }
+
+        static bool SameMove(OpenGuardState s, OpenGuardBottomAction a)
+        {
+            if (s.BMove != a.Act) return false;
+            switch (a.Act)
+            {
+                case OpenGuardBottomAct.Grip:   return s.BGrip == a.Grip;
+                case OpenGuardBottomAct.Enter:  return s.BTarget == a.Target;
+                case OpenGuardBottomAct.Attack: return s.BTech == a.Tech;
+                default:                        return true;
+            }
+        }
+
+        static bool TakeAway(ref OpenGuardState s, OpenGuardGrip g)
+        {
+            if (!Holds(s, g)) return false;
+            switch (g)
+            {
+                case OpenGuardGrip.Sleeve: s.Sleeves--; break;
+                case OpenGuardGrip.Collar: s.Collar = false; break;
+                case OpenGuardGrip.Ankle:  s.Ankle = false; break;
+                default:                   s.Underhook = false; break;
+            }
+            return true;
+        }
+
+        // The guard's own first choice, then ankle, underhook, collar, sleeve.
+        static void StripOne(ref OpenGuardState s)
+        {
+            OpenGuardGrip first = s.Kind != OpenGuardKind.None ? OpenGuardTable.Of(s.Kind).StripFirst : OpenGuardGrip.Ankle;
+            if (TakeAway(ref s, first)) return;
+            if (TakeAway(ref s, OpenGuardGrip.Ankle)) return;
+            if (TakeAway(ref s, OpenGuardGrip.Underhook)) return;
+            if (TakeAway(ref s, OpenGuardGrip.Collar)) return;
+            TakeAway(ref s, OpenGuardGrip.Sleeve);
+        }
+
+        static bool StillValid(OpenGuardState s, long nowMs)
+        {
+            switch (s.BMove)
+            {
+                case OpenGuardBottomAct.Grip:    return GripOk(s, s.BGrip);
+                case OpenGuardBottomAct.Enter:   return EnterMode(s, s.BTarget, nowMs) != 0;
+                case OpenGuardBottomAct.Attack:  return TechOk(s, s.BTech);
+                case OpenGuardBottomAct.StandUp: return s.Kind == OpenGuardKind.None;
+                default:                         return true;
+            }
+        }
+
+        static float Fraction(long startMs, long durMs, long nowMs)
+        {
+            if (durMs <= 0) return 1f;
+            float f = (nowMs - startMs) / (float)durMs;
+            return f < 0f ? 0f : f > 1f ? 1f : f;
+        }
+
+        // One tick. A move, once started, runs by itself: passing None (or the
+        // same move again) lets it continue, a different move replaces it.
+        public static OpenGuardState Step(OpenGuardState s, OpenGuardBottomAction bottom, OpenGuardTopAction top,
+                                          long nowMs, List<OpenGuardEvent> events)
+        {
+            if (s.Over) return s;
+            if (nowMs - s.StartMs >= TimeLimitMs)
+            {
+                s.Over = true;
+                events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.TimedOut, By = OpenGuardRole.Bottom, Guard = s.Kind });
+                return s;
+            }
+
+            // 1. The top starts a move.
+            if (top != OpenGuardTopAction.None && top != s.TMove && CanTop(s, top, nowMs))
+            {
+                long dur = TopDuration(s, top);
+                if (top == OpenGuardTopAction.Pass) s.PassTech = PassTechniqueOf(s);
+                s.TMove = top; s.TMoveStartMs = nowMs; s.TMoveDurMs = dur;
+                s.Stance = OpenGuardStance.Neutral; s.StanceSinceMs = nowMs;
+                if (top == OpenGuardTopAction.Pass)
+                {
+                    events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.PassStarted, By = OpenGuardRole.Top,
+                                                    Guard = s.LastKind, Technique = s.PassTech });
+                    // Standing up does not work against someone coming in to pass.
+                    if (s.BMove == OpenGuardBottomAct.StandUp) EndBottom(ref s, nowMs);
+                }
+            }
+
+            // 2. The bottom starts a move.
+            if (bottom.Act != OpenGuardBottomAct.None && CanBottom(s, bottom, nowMs) && !SameMove(s, bottom))
+            {
+                long dur = BottomDuration(s, bottom, nowMs);
+                s.BMove = bottom.Act; s.BGrip = bottom.Grip; s.BTarget = bottom.Target; s.BTech = bottom.Tech;
+                s.BMoveStartMs = nowMs; s.BMoveDurMs = dur;
+                if (bottom.Act == OpenGuardBottomAct.Attack)
+                {
+                    OpenGuardTech t = OpenGuardTable.Of(s.Kind).Techs[bottom.Tech];
+                    events.Add(new OpenGuardEvent
+                    {
+                        Kind = t.Result == OpenGuardResult.Sweep ? OpenGuardEventKind.SweepStarted : OpenGuardEventKind.EntryStarted,
+                        By = OpenGuardRole.Bottom, Guard = s.Kind, Technique = t.Tech,
+                    });
+                }
+            }
+
+            // 3. The top's stance is set.
+            if ((s.TMove == OpenGuardTopAction.Base || s.TMove == OpenGuardTopAction.Posture) && nowMs - s.TMoveStartMs >= s.TMoveDurMs)
+            {
+                s.Stance = s.TMove == OpenGuardTopAction.Base ? OpenGuardStance.Based : OpenGuardStance.Postured;
+                s.StanceSinceMs = nowMs;
+                EndTop(ref s, nowMs);
+            }
+
+            // 4. The bottom's move finishes.
+            if (s.BMove != OpenGuardBottomAct.None && nowMs - s.BMoveStartMs >= s.BMoveDurMs)
+            {
+                switch (s.BMove)
+                {
+                    case OpenGuardBottomAct.Grip:
+                        if (GripOk(s, s.BGrip))
+                        {
+                            switch (s.BGrip)
+                            {
+                                case OpenGuardGrip.Sleeve: s.Sleeves++; break;
+                                case OpenGuardGrip.Collar: s.Collar = true; break;
+                                case OpenGuardGrip.Ankle:  s.Ankle = true; break;
+                                default:                   s.Underhook = true; break;
+                            }
+                        }
+                        EndBottom(ref s, nowMs);
+                        break;
+
+                    case OpenGuardBottomAct.Enter:
+                    {
+                        OpenGuardKind prev = s.Kind;
+                        OpenGuardSpec sp = OpenGuardTable.Of(s.BTarget);
+                        EndBottom(ref s, nowMs);
+                        TakeGrips(ref s, sp);
+                        s.Kind = sp.Kind; s.LastKind = sp.Kind;
+                        events.Add(new OpenGuardEvent
+                        {
+                            Kind = prev != OpenGuardKind.None ? OpenGuardEventKind.Switched : OpenGuardEventKind.GuardFormed,
+                            By = OpenGuardRole.Bottom, Guard = sp.Kind,
+                        });
+                        s.TopReadyMs = nowMs;
+                        if (s.TMove == OpenGuardTopAction.Pass)
+                        {
+                            // Guard recovered in front of the pass.
+                            events.Add(new OpenGuardEvent
+                            {
+                                Kind = OpenGuardEventKind.Stuffed, By = OpenGuardRole.Top, Guard = sp.Kind,
+                                Technique = s.PassTech, Progress = Fraction(s.TMoveStartMs, s.TMoveDurMs, nowMs),
+                            });
+                            EndTop(ref s, nowMs);
+                            s.TopBusyUntilMs = nowMs + PassStuffedLockMs;
+                        }
+                        else if (s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear)
+                        {
+                            EndTop(ref s, nowMs);   // the grip / feet it was working on have moved
+                        }
+                        break;
+                    }
+
+                    case OpenGuardBottomAct.Attack:
+                    {
+                        OpenGuardTech t = OpenGuardTable.Of(s.Kind).Techs[s.BTech];
+                        if (s.Stance == t.Stopper)
+                        {
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.Stuffed, By = OpenGuardRole.Bottom,
+                                                            Guard = s.Kind, Technique = t.Tech, Progress = 1f });
+                            EndBottom(ref s, nowMs);
+                            s.BottomBusyUntilMs = nowMs + StuffedLockMs;
+                            s.TopReadyMs = nowMs;
+                            break;
+                        }
+                        s.Over = true;
+                        var e = new OpenGuardEvent { By = OpenGuardRole.Bottom, Guard = s.Kind, Technique = t.Tech, Progress = 1f };
+                        switch (t.Result)
+                        {
+                            case OpenGuardResult.Sweep:    e.Kind = OpenGuardEventKind.Swept; break;
+                            case OpenGuardResult.BackTake: e.Kind = OpenGuardEventKind.BackTaken; break;
+                            case OpenGuardResult.Submission:
+                            {
+                                e.Kind = OpenGuardEventKind.SubmissionEntered;
+                                Technique sim;
+                                e.HasSimTechnique = SimTechnique(t.Tech, out sim);
+                                e.Submission = sim;
+                                break;
+                            }
+                            default: e.Kind = OpenGuardEventKind.ClosedGuardRecovered; break;
+                        }
+                        events.Add(e);
+                        return s;
+                    }
+
+                    case OpenGuardBottomAct.StandUp:
+                        s.Over = true;
+                        events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.StoodUp, By = OpenGuardRole.Bottom, Guard = s.Kind });
+                        return s;
+                }
+            }
+
+            // 5. The top's move finishes.
+            if (TopWorking(s.TMove) && nowMs - s.TMoveStartMs >= s.TMoveDurMs)
+            {
+                switch (s.TMove)
+                {
+                    case OpenGuardTopAction.Strip:
+                        if (StripOk(s))
+                        {
+                            StripOne(ref s);
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.GripStripped, By = OpenGuardRole.Top, Guard = s.Kind });
+                        }
+                        EndTop(ref s, nowMs);
+                        break;
+
+                    case OpenGuardTopAction.Clear:
+                        if (ClearOk(s))
+                        {
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.HookCleared, By = OpenGuardRole.Top, Guard = s.Kind });
+                            s.LockedKind = s.Kind; s.LockedUntilMs = nowMs + RelockMs;
+                            s.Kind = OpenGuardKind.None;
+                            s.BottomBusyUntilMs = nowMs + ClearStunMs;
+                            EndBottom(ref s, nowMs);
+                        }
+                        EndTop(ref s, nowMs);
+                        break;
+
+                    default:   // Pass
+                        if (s.Kind == OpenGuardKind.None)
+                        {
+                            s.Over = true;
+                            events.Add(new OpenGuardEvent { Kind = OpenGuardEventKind.Passed, By = OpenGuardRole.Top,
+                                                            Guard = s.LastKind, Technique = s.PassTech, Progress = 1f });
+                            return s;
+                        }
+                        EndTop(ref s, nowMs);
+                        break;
+                }
+            }
+
+            // 6. Moves that no longer make sense are dropped.
+            if (s.TMove == OpenGuardTopAction.Strip && !StripOk(s)) EndTop(ref s, nowMs);
+            if (s.TMove == OpenGuardTopAction.Clear && !ClearOk(s)) EndTop(ref s, nowMs);
+            if (s.BMove != OpenGuardBottomAct.None && !StillValid(s, nowMs)) EndBottom(ref s, nowMs);
+            return s;
+        }
+
+        // The closed-guard sim's name for a submission, where it has one.
+        public static bool SimTechnique(OpenGuardTechnique t, out Technique sim)
+        {
+            switch (t)
+            {
+                case OpenGuardTechnique.Triangle: sim = Technique.Triangle; return true;
+                case OpenGuardTechnique.Omoplata: sim = Technique.Omoplata; return true;
+                default:                          sim = Technique.Triangle; return false;
+            }
+        }
+
+        // -----------------------------------------------------------------
+        // AI (open_guard_v1 §6). Pure: every delay and choice derives from the
+        // time the relevant state was entered (OpponentAI.ThinkDelay).
+        // -----------------------------------------------------------------
+
+        const int ReactLo0 = 450,   ReactLo1 = 150,   ReactHi0 = 1100,   ReactHi1 = 500;    // answering what the opponent started
+        const int ThinkLo0 = 700,   ThinkLo1 = 300,   ThinkHi0 = 1500,   ThinkHi1 = 700;    // choosing the next move
+        const int FollowLo0 = 250,  FollowLo1 = 80,   FollowHi0 = 700,   FollowHi1 = 300;   // a move that was already planned
+        const int PatientLo0 = 900, PatientLo1 = 500, PatientHi0 = 3000, PatientHi1 = 2000; // the top, before taking a standing guard apart
+        const int Misread0 = 30, Misread1 = 0;   // % of techniques the top answers with the wrong stance
+        const int Feint0 = 10,   Feint1 = 50;    // % of stopped techniques the bottom turns into the other one
+        const int TopStripPct = 30;              // the top strips a grip first although it could clear the feet
+        const int BotBusyAttackPct = 55, BotBusySwitchPct = 30;   // the bottom's answer to a strip / clear
+
+        static int Lerp(int at0, int at1, float skill)
+        {
+            float sk = skill < 0f ? 0f : skill > 1f ? 1f : skill;
+            return (int)(at0 + (at1 - at0) * sk + 0.5f);
+        }
+
+        static long React(float skill, long seed, int salt)   => OpponentAI.ThinkDelay(seed, salt, Lerp(ReactLo0, ReactLo1, skill), Lerp(ReactHi0, ReactHi1, skill));
+        static long Think(float skill, long seed, int salt)   => OpponentAI.ThinkDelay(seed, salt, Lerp(ThinkLo0, ThinkLo1, skill), Lerp(ThinkHi0, ThinkHi1, skill));
+        static long Follow(float skill, long seed, int salt)  => OpponentAI.ThinkDelay(seed, salt, Lerp(FollowLo0, FollowLo1, skill), Lerp(FollowHi0, FollowHi1, skill));
+        static long Patient(float skill, long seed, int salt) => OpponentAI.ThinkDelay(seed, salt, Lerp(PatientLo0, PatientLo1, skill), Lerp(PatientHi0, PatientHi1, skill));
+        static bool Chance(long seed, int salt, int pct)      => OpponentAI.ThinkDelay(seed, salt, 0, 100) < pct;
+
+        public static OpenGuardTopAction TopAi(OpenGuardState s, long nowMs, float skill)
+        {
+            if (s.Over || TopBusy(s, nowMs)) return OpenGuardTopAction.None;
+
+            // A technique is coming: take the stance that stops it, after a reaction time.
+            if (s.BMove == OpenGuardBottomAct.Attack)
+            {
+                OpenGuardStance need = OpenGuardTable.Of(s.Kind).Techs[s.BTech].Stopper;
+                bool misread = Chance(s.BMoveStartMs, 21, Lerp(Misread0, Misread1, skill));
+                OpenGuardStance want = need;
+                if (misread) want = need == OpenGuardStance.Based ? OpenGuardStance.Postured : OpenGuardStance.Based;
+                OpenGuardTopAction wantAct = want == OpenGuardStance.Based ? OpenGuardTopAction.Base : OpenGuardTopAction.Posture;
+                if (s.TMove == wantAct) return OpenGuardTopAction.None;
+                if (s.TMove == OpenGuardTopAction.None && s.Stance == want) return OpenGuardTopAction.None;
+                // If the feet come off before the technique lands, finish clearing them.
+                if (s.TMove == OpenGuardTopAction.Clear && s.TMoveStartMs + s.TMoveDurMs <= s.BMoveStartMs + s.BMoveDurMs)
+                    return OpenGuardTopAction.None;
+                if (nowMs - s.BMoveStartMs >= React(skill, s.BMoveStartMs, 22)) return wantAct;
+                return OpenGuardTopAction.None;
+            }
+
+            if (s.TMove != OpenGuardTopAction.None) return OpenGuardTopAction.None;
+
+            long seed = s.TopReadyMs;
+            if (s.Kind == OpenGuardKind.None)
+            {
+                // No hurry before any guard has stood; straight into the pass after clearing one.
+                long waitPass = s.LastKind == OpenGuardKind.None ? Think(skill, seed, 25) : Follow(skill, seed, 25);
+                if (nowMs - seed < waitPass) return OpenGuardTopAction.None;
+                return OpenGuardTopAction.Pass;
+            }
+
+            // Press on while the bottom recovers from a stopped technique, or the guard is short of a grip.
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+            bool press = BottomBusy(s, nowMs) || !Satisfies(s, sp);
+            long wait = press ? Follow(skill, seed, 26) : Patient(skill, seed, 23);
+            if (nowMs - seed < wait) return OpenGuardTopAction.None;
+            if (!ClearOk(s)) return OpenGuardTopAction.Strip;
+            if (sp.Strippable && TotalGrips(s) > 0 && Chance(seed, 24, TopStripPct)) return OpenGuardTopAction.Strip;
+            return OpenGuardTopAction.Clear;
+        }
+
+        // One of the guards that can be entered now, picked by the seed (None if there is none).
+        static OpenGuardKind PickEnter(OpenGuardState s, long nowMs, long seed, int salt)
+        {
+            OpenGuardSpec[] all = OpenGuardTable.All;
+            int n = 0;
+            for (int i = 0; i < all.Length; i++) if (EnterMode(s, all[i].Kind, nowMs) != 0) n++;
+            if (n == 0) return OpenGuardKind.None;
+            long pick = OpponentAI.ThinkDelay(seed, salt, 0, n);
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (EnterMode(s, all[i].Kind, nowMs) == 0) continue;
+                if (pick == 0) return all[i].Kind;
+                pick--;
+            }
+            return OpenGuardKind.None;
+        }
+
+        // Would the technique land before the top's strip / clear takes it away?
+        static bool LandsFirst(OpenGuardState s, int tech, long nowMs)
+        {
+            if (s.TMove != OpenGuardTopAction.Strip && s.TMove != OpenGuardTopAction.Clear) return true;
+            if (s.TMoveStartMs + s.TMoveDurMs > nowMs + AttackMs(s, tech)) return true;
+            if (s.TMove == OpenGuardTopAction.Clear) return false;
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+            return HeldOf(s, sp) - 1 >= sp.Techs[tech].MinGrips;
+        }
+
+        // One of the techniques available now, picked by weight (-1 if there is none).
+        static int PickTech(OpenGuardState s, long nowMs, long seed, int salt, bool onlyLanding)
+        {
+            OpenGuardTech[] techs = OpenGuardTable.Of(s.Kind).Techs;
+            int total = 0;
+            for (int i = 0; i < techs.Length; i++)
+                if (TechOk(s, i) && (!onlyLanding || LandsFirst(s, i, nowMs))) total += techs[i].AiWeight;
+            if (total <= 0) return -1;
+            long pick = OpponentAI.ThinkDelay(seed, salt, 0, total);
+            for (int i = 0; i < techs.Length; i++)
+            {
+                if (!(TechOk(s, i) && (!onlyLanding || LandsFirst(s, i, nowMs)))) continue;
+                if (pick < techs[i].AiWeight) return i;
+                pick -= techs[i].AiWeight;
+            }
+            return -1;
+        }
+
+        static readonly OpenGuardGrip[] GripOrder =
+            { OpenGuardGrip.Sleeve, OpenGuardGrip.Collar, OpenGuardGrip.Ankle, OpenGuardGrip.Underhook };
+
+        // A grip the guard still needs and the bottom can take now.
+        static bool MissingGrip(OpenGuardState s, OpenGuardSpec sp, out OpenGuardGrip grip)
+        {
+            for (int i = 0; i < GripOrder.Length; i++)
+            {
+                if (Missing(s, sp, GripOrder[i]) && GripOk(s, GripOrder[i])) { grip = GripOrder[i]; return true; }
+            }
+            grip = OpenGuardGrip.Sleeve;
+            return false;
+        }
+
+        // A technique the given stance does not stop (-1 if there is none).
+        static int TechPast(OpenGuardState s, OpenGuardStance stance)
+        {
+            OpenGuardTech[] techs = OpenGuardTable.Of(s.Kind).Techs;
+            for (int i = 0; i < techs.Length; i++)
+                if (techs[i].Stopper != stance && TechOk(s, i)) return i;
+            return -1;
+        }
+
+        public static OpenGuardBottomAction BottomAi(OpenGuardState s, long nowMs, float skill)
+        {
+            if (s.Over || BottomBusy(s, nowMs)) return OpenGuardBottomAction.None;
+
+            if (s.BMove == OpenGuardBottomAct.Attack)
+            {
+                // The top has set the stance that stops this one: change to a technique it does not stop.
+                OpenGuardTech[] techs = OpenGuardTable.Of(s.Kind).Techs;
+                if (s.TMove == OpenGuardTopAction.None && s.Stance == techs[s.BTech].Stopper
+                    && Chance(s.BMoveStartMs, 31, Lerp(Feint0, Feint1, skill))
+                    && nowMs - s.StanceSinceMs >= React(skill, s.StanceSinceMs, 32) / 2)
+                {
+                    int other = TechPast(s, s.Stance);
+                    if (other >= 0) return OpenGuardBottomAction.Attack(other);
+                }
+                return OpenGuardBottomAction.None;
+            }
+            if (s.BMove != OpenGuardBottomAct.None) return OpenGuardBottomAction.None;
+
+            OpenGuardGrip grip;
+
+            if (s.Kind == OpenGuardKind.None)
+            {
+                bool passing = s.TMove == OpenGuardTopAction.Pass;
+                long seed0 = passing ? s.TMoveStartMs : s.BottomReadyMs;
+                if (nowMs - seed0 < (passing ? React(skill, seed0, 33) : Follow(skill, seed0, 38))) return OpenGuardBottomAction.None;
+                // Which guard to build is settled by the time the exchange started.
+                OpenGuardSpec plan = OpenGuardTable.All[(int)OpponentAI.ThinkDelay(s.StartMs, 39, 0, OpenGuardTable.All.Length)];
+                if (s.LastKind == OpenGuardKind.None)
+                {
+                    if (EnterMode(s, plan.Kind, nowMs) != 0) return OpenGuardBottomAction.Enter(plan.Kind);
+                    if (MissingGrip(s, plan, out grip)) return OpenGuardBottomAction.Take(grip);
+                }
+                OpenGuardKind k0 = PickEnter(s, nowMs, seed0, 37);
+                if (k0 != OpenGuardKind.None) return OpenGuardBottomAction.Enter(k0);
+                if (MissingGrip(s, plan, out grip)) return OpenGuardBottomAction.Take(grip);
+                return OpenGuardBottomAction.None;
+            }
+
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+
+            // The top's hands are busy: attack if it lands first, or change guard.
+            if (s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear)
+            {
+                long seed1 = s.TMoveStartMs;
+                if (nowMs - seed1 < React(skill, seed1, 34)) return OpenGuardBottomAction.None;
+                long r1 = OpponentAI.ThinkDelay(seed1, 35, 0, 100);
+                if (r1 < BotBusyAttackPct)
+                {
+                    int i1 = PickTech(s, nowMs, seed1, 43, true);
+                    if (i1 >= 0) return OpenGuardBottomAction.Attack(i1);
+                }
+                if (r1 < BotBusyAttackPct + BotBusySwitchPct)
+                {
+                    OpenGuardKind k1 = PickEnter(s, nowMs, seed1, 37);
+                    if (k1 != OpenGuardKind.None) return OpenGuardBottomAction.Enter(k1);
+                }
+                return OpenGuardBottomAction.None;
+            }
+
+            // The top is holding a stance: use a technique that stance does not stop.
+            if (s.TMove == OpenGuardTopAction.None && s.Stance != OpenGuardStance.Neutral)
+            {
+                long seed2 = s.StanceSinceMs;
+                if (nowMs - seed2 < React(skill, seed2, 36)) return OpenGuardBottomAction.None;
+                int i2 = TechPast(s, s.Stance);
+                return i2 >= 0 ? OpenGuardBottomAction.Attack(i2) : OpenGuardBottomAction.None;
+            }
+
+            long seed = s.BottomReadyMs;
+            if (nowMs - seed < Think(skill, seed, 40)) return OpenGuardBottomAction.None;
+            bool lacking = MissingGrip(s, sp, out grip);
+            // Short of a grip: take it back / attack with what is left / change guard.
+            long r = OpponentAI.ThinkDelay(seed, 41, 0, 10);
+            if (lacking && r < 4) return OpenGuardBottomAction.Take(grip);
+            if (lacking && r >= 7)
+            {
+                OpenGuardKind k = PickEnter(s, nowMs, seed, 37);
+                if (k != OpenGuardKind.None) return OpenGuardBottomAction.Enter(k);
+            }
+            int i = PickTech(s, nowMs, seed, 42, false);
+            if (i >= 0) return OpenGuardBottomAction.Attack(i);
+            if (lacking) return OpenGuardBottomAction.Take(grip);
+            return OpenGuardBottomAction.None;
+        }
+
+        // -----------------------------------------------------------------
+        // For the renderer
+        // -----------------------------------------------------------------
+
+        public static OpenGuardView View(OpenGuardState s, long nowMs)
+        {
+            var v = new OpenGuardView
+            {
+                Kind = s.Kind, LastKind = s.LastKind,
+                Technique = OpenGuardTechnique.None, EnterTarget = OpenGuardKind.None,
+                TopMove = OpenGuardTopAction.None, PassTechnique = OpenGuardTechnique.None,
+                Stance = s.Stance,
+                Sleeves = s.Sleeves, Collar = s.Collar, Ankle = s.Ankle, Underhook = s.Underhook,
+            };
+            if (s.BMove == OpenGuardBottomAct.Attack && s.Kind != OpenGuardKind.None)
+            {
+                v.Technique = OpenGuardTable.Of(s.Kind).Techs[s.BTech].Tech;
+                v.Progress = Fraction(s.BMoveStartMs, s.BMoveDurMs, nowMs);
+            }
+            else if (s.BMove == OpenGuardBottomAct.Enter)
+            {
+                v.EnterTarget = s.BTarget;
+                v.EnterProgress = Fraction(s.BMoveStartMs, s.BMoveDurMs, nowMs);
+            }
+            if (s.TMove == OpenGuardTopAction.Pass)
+            {
+                v.PassTechnique = s.PassTech;
+                v.PassProgress = Fraction(s.TMoveStartMs, s.TMoveDurMs, nowMs);
+            }
+            else if (s.TMove != OpenGuardTopAction.None)
+            {
+                v.TopMove = s.TMove;
+                v.TopProgress = Fraction(s.TMoveStartMs, s.TMoveDurMs, nowMs);
+            }
+            return v;
+        }
+
+        // -----------------------------------------------------------------
+        // For the procedure board (same shapes as BJJProtocol.cs)
+        // -----------------------------------------------------------------
+
+        static ProtoStep PStep(string label, string key, bool done) => new ProtoStep { Label = label, Key = key, Done = done };
+
+        public static string GripKey(OpenGuardGrip g)
+        {
+            switch (g)
+            {
+                case OpenGuardGrip.Sleeve: return "Q";
+                case OpenGuardGrip.Collar: return "W";
+                case OpenGuardGrip.Ankle:  return "E";
+                default:                   return "R";
+            }
+        }
+
+        public static string TechKey(int tech) => tech == 0 ? "Space" : tech == 1 ? "V" : "B";
+        public static string StanceKey(OpenGuardStance st) => st == OpenGuardStance.Based ? "W" : "S";
+        public static string StanceLabel(OpenGuardStance st) => st == OpenGuardStance.Based ? "ベースを張る" : "上体を起こす";
+
+        public static string GuardName(OpenGuardKind k)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(k);
+            return sp != null ? sp.Name : "";
+        }
+
+        public static string TechniqueName(OpenGuardTechnique t)
+        {
+            OpenGuardSpec[] all = OpenGuardTable.All;
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].Pass == t) return all[i].PassName;
+                for (int j = 0; j < all[i].Techs.Length; j++)
+                    if (all[i].Techs[j].Tech == t) return all[i].Techs[j].Name;
+            }
+            return "";
+        }
+
+        static string Seconds(long ms) => ((ms < 0 ? 0 : ms) / 1000f).ToString("0.0");
+
+        // The grips and the foot placement that make up a guard, as steps.
+        static void AddBuildSteps(List<ProtoStep> steps, OpenGuardState s, OpenGuardSpec sp, bool standing)
+        {
+            if (sp.Sleeves >= 1) steps.Add(PStep("袖をつかむ", "Q", s.Sleeves >= 1));
+            if (sp.Sleeves >= 2) steps.Add(PStep("もう片方の袖をつかむ", "Q", s.Sleeves >= 2));
+            if (sp.Collar)       steps.Add(PStep("襟をつかむ", "W", s.Collar));
+            if (sp.Ankle)        steps.Add(PStep("足首をつかむ", "E", s.Ankle));
+            if (sp.Underhook)    steps.Add(PStep("脇を差す", "R", s.Underhook));
+            steps.Add(PStep(sp.FootLabel, "F", standing));
+        }
+
+        // The bottom's procedures. With a guard standing: one line per technique.
+        // With none: one line per guard that can be built.
+        public static ProtoLine[] BottomLines(OpenGuardState s, long nowMs)
+        {
+            var lines = new List<ProtoLine>(4);
+            OpenGuardSpec cur = OpenGuardTable.Of(s.Kind);
+            if (cur != null)
+            {
+                for (int i = 0; i < cur.Techs.Length; i++)
+                {
+                    var steps = new List<ProtoStep>(5);
+                    AddBuildSteps(steps, s, cur, true);
+                    bool going = s.BMove == OpenGuardBottomAct.Attack && s.BTech == i;
+                    steps.Add(PStep("仕掛ける", TechKey(i), going));
+                    lines.Add(new ProtoLine { Name = cur.Techs[i].Name, Steps = steps.ToArray() });
+                }
+                return lines.ToArray();
+            }
+            for (int i = 0; i < OpenGuardTable.All.Length; i++)
+            {
+                OpenGuardSpec sp = OpenGuardTable.All[i];
+                var steps = new List<ProtoStep>(4);
+                AddBuildSteps(steps, s, sp, false);
+                lines.Add(new ProtoLine { Name = sp.Name, Steps = steps.ToArray() });
+            }
+            return lines.ToArray();
+        }
+
+        // The top's procedure through the guard in front of it.
+        public static ProtoLine[] TopLines(OpenGuardState s, long nowMs)
+        {
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind != OpenGuardKind.None ? s.Kind : s.LastKind);
+            bool passing = s.TMove == OpenGuardTopAction.Pass;
+            if (sp == null)
+            {
+                return new[]
+                {
+                    new ProtoLine { Name = "パスガード", Steps = new[] { PStep("ガードを作られる前にパスを仕掛ける", "Space", passing) } },
+                };
+            }
+            bool cleared = s.Kind == OpenGuardKind.None;
+            var steps = new List<ProtoStep>(3);
+            if (sp.ClearNeedsStrip) steps.Add(PStep(sp.StripLabel, "X", cleared || !Satisfies(s, sp)));
+            steps.Add(PStep(sp.ClearLabel, "F", cleared));
+            steps.Add(PStep("パスを仕掛ける", "Space", passing));
+            return new[] { new ProtoLine { Name = sp.PassName, Steps = steps.ToArray() } };
+        }
+
+        // What the top can answer with right now.
+        public static ProtoAnswer[] TopAnswers(OpenGuardState s, long nowMs)
+        {
+            var a = new List<ProtoAnswer>(3);
+            if (s.Over) return a.ToArray();
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+
+            if (s.BMove == OpenGuardBottomAct.Attack && sp != null)
+            {
+                OpenGuardTech t = sp.Techs[s.BTech];
+                bool held = s.TMove == OpenGuardTopAction.None && s.Stance == t.Stopper;
+                // The stance has to be set before the technique lands.
+                long setMs = StanceSetMs + (TopWorking(s.TMove) ? StanceCancelExtraMs : 0);
+                long left = s.BMoveStartMs + s.BMoveDurMs - setMs - nowMs;
+                string warn = "";
+                for (int i = 0; i < sp.Techs.Length; i++)
+                    if (sp.Techs[i].Stopper != t.Stopper) { warn = "構えたままだと" + sp.Techs[i].Name + "が速く入る"; break; }
+                if (held)
+                    a.Add(new ProtoAnswer { Label = t.Name + "を止めている", Key = "", Warn = warn });
+                else if (left > 0)
+                    a.Add(new ProtoAnswer { Label = t.Name + "が来る。" + StanceLabel(t.Stopper) + "（あと " + Seconds(left) + " 秒）",
+                                            Key = StanceKey(t.Stopper), Warn = warn });
+                else
+                    a.Add(new ProtoAnswer { Label = t.Name + "が来る。もう間に合わない", Key = "", Warn = "" });
+            }
+            if (s.BMove == OpenGuardBottomAct.StandUp)
+                a.Add(new ProtoAnswer { Label = "立ち上がろうとしている。パスを仕掛けて止める", Key = "Space", Warn = "" });
+            if (s.BMove == OpenGuardBottomAct.Enter && s.TMove == OpenGuardTopAction.Pass)
+                a.Add(new ProtoAnswer { Label = GuardName(s.BTarget) + "を作り直されかけている", Key = "", Warn = "先に抜けなければパスは止まる" });
+            if (s.BMove != OpenGuardBottomAct.Attack && s.TMove == OpenGuardTopAction.None && s.Stance != OpenGuardStance.Neutral)
+                a.Add(new ProtoAnswer { Label = "構えたままではパスが進まない。切る・外すに戻る", Key = "X / F", Warn = "" });
+            if (BottomBusy(s, nowMs) && s.Kind != OpenGuardKind.None && ClearOk(s) && s.TMove == OpenGuardTopAction.None)
+                a.Add(new ProtoAnswer { Label = "相手は技を止められて動けない。いま" + sp.ClearLabel, Key = "F", Warn = "" });
+            return a.ToArray();
+        }
+
+        // What the bottom can answer with right now.
+        public static ProtoAnswer[] BottomAnswers(OpenGuardState s, long nowMs)
+        {
+            var a = new List<ProtoAnswer>(3);
+            if (s.Over) return a.ToArray();
+            OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+
+            if (BottomBusy(s, nowMs))
+            {
+                a.Add(new ProtoAnswer { Label = "体勢を戻している（あと " + Seconds(s.BottomBusyUntilMs - nowMs) + " 秒）", Key = "", Warn = "" });
+                return a.ToArray();
+            }
+
+            if ((s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear) && sp != null)
+            {
+                string what = s.TMove == OpenGuardTopAction.Strip ? "握りを切りに来た" : "足を外しに来た";
+                long left = s.TMoveStartMs + s.TMoveDurMs - nowMs;
+                a.Add(new ProtoAnswer { Label = what + "（あと " + Seconds(left) + " 秒）。手がふさがっている間に仕掛ける",
+                                        Key = "Space / V", Warn = "外されるほうが早いと技は消える" });
+                OpenGuardKind[] to = Enterable(s, nowMs);
+                if (to.Length > 0)
+                    a.Add(new ProtoAnswer { Label = GuardName(to[0]) + "へ乗り換える", Key = "C", Warn = "乗り換えの間は仕掛けられない" });
+            }
+
+            if (s.Kind == OpenGuardKind.None)
+            {
+                OpenGuardKind[] to = Enterable(s, nowMs);
+                string warn = s.TMove == OpenGuardTopAction.Pass ? "パスされかけている" : "";
+                if (to.Length > 0)
+                    a.Add(new ProtoAnswer { Label = GuardName(to[0]) + "を作る", Key = EnterMode(s, to[0], nowMs) == 1 ? "F" : "C", Warn = warn });
+                else if (TotalGrips(s) < 2)
+                    a.Add(new ProtoAnswer { Label = "握りを作る", Key = "Q / W / E / R", Warn = warn });
+                if (s.TMove != OpenGuardTopAction.Pass)
+                    a.Add(new ProtoAnswer { Label = "立ち上がる", Key = "↑", Warn = "パスに入られると止まる" });
+            }
+
+            if (sp != null && s.BMove == OpenGuardBottomAct.Attack && s.TMove == OpenGuardTopAction.None
+                && s.Stance == sp.Techs[s.BTech].Stopper)
+            {
+                int other = TechPast(s, s.Stance);
+                if (other >= 0)
+                    a.Add(new ProtoAnswer { Label = "止めに来た。" + sp.Techs[other].Name + "へ切り替える", Key = TechKey(other), Warn = "" });
+            }
+            else if (sp != null && s.BMove == OpenGuardBottomAct.None && s.TMove == OpenGuardTopAction.None
+                     && s.Stance != OpenGuardStance.Neutral)
+            {
+                int other = TechPast(s, s.Stance);
+                if (other >= 0)
+                    a.Add(new ProtoAnswer { Label = "相手は構えている。" + sp.Techs[other].Name + "が速く入る", Key = TechKey(other), Warn = "" });
+            }
+            return a.ToArray();
+        }
+    }
+}
