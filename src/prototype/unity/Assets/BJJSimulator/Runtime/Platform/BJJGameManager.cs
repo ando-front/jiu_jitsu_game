@@ -103,6 +103,12 @@ namespace BJJSimulator.Platform
         {
             if (Mode != GameMode.Match) return "";
             if (_standing) return "（立ち）";
+            if (_openGuard)
+            {
+                if ((side == MatchSide.White) != WhiteIsBottom) return "（上）";
+                OpenGuardKind k = _og.Kind;
+                return k == OpenGuardKind.None ? "（下）" : "（下・" + OpenGuardOps.GuardName(k) + "）";
+            }
             return (side == MatchSide.White) == WhiteIsBottom ? "（下）" : "（上）";
         }
 
@@ -182,6 +188,7 @@ namespace BJJSimulator.Platform
 
         private void EnterStanding()
         {
+            _openGuard = false; _ogNext = OgNext.None;
             _standing = true;
             _stand = StandOps.Initial(NowMs());
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
@@ -201,6 +208,7 @@ namespace BJJSimulator.Platform
 
         private void EnterGround(bool whiteIsBottom)
         {
+            _openGuard = false; _ogNext = OgNext.None;
             Vector3 onMat = PairOnMat();
             _standing = false;
             WhiteIsBottom = whiteIsBottom;
@@ -285,6 +293,14 @@ namespace BJJSimulator.Platform
             {
                 bool actorOnBottom = !_stand.ActorEndsOnTop;
                 EnterGround(_stand.Actor == MatchSide.White ? actorOnBottom : !actorOnBottom);
+                // Pulled with both grips: closed guard. Pulled off a single grip:
+                // the legs never close, the open-guard exchange starts with that grip.
+                if (actorOnBottom)
+                {
+                    StandFighter puller = _stand.Actor == MatchSide.White ? _stand.White : _stand.Blue;
+                    bool sl = puller.Sleeve.State == StandGripState.Held, co = puller.Collar.State == StandGripState.Held;
+                    if (!(sl && co)) EnterOpenGuard(sl ? 1 : 0, co);
+                }
             }
         }
 
@@ -324,6 +340,187 @@ namespace BJJSimulator.Platform
                     break;
                 }
             }
+        }
+
+        // ---------------------------------------------------------------------
+        // Open-guard exchange (open_guard_v1)
+        // ---------------------------------------------------------------------
+
+        private enum OgNext { None, Flip, Stand, Closed }
+        private bool _openGuard;
+        private OpenGuardState _og;
+        private OgNext _ogNext;
+        private long _ogNextAtMs;
+        private int _ogKeysPrev;
+        private readonly System.Collections.Generic.List<OpenGuardEvent> _ogEvents = new System.Collections.Generic.List<OpenGuardEvent>(4);
+
+        public bool OpenGuardActive => Mode == GameMode.Match && _openGuard;
+        public OpenGuardState OpenGuard => _og;
+        public OpenGuardEvent[] LastOpenGuardEvents { get; private set; } = System.Array.Empty<OpenGuardEvent>();
+
+        private void EnterOpenGuard(int sleeves, bool collar)
+        {
+            _openGuard = true;
+            _ogNext = OgNext.None;
+            _og = OpenGuardOps.Initial(NowMs(), sleeves, collar);
+            _ogKeysPrev = ~0;   // keys held on entry do not fire
+            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+            if (_player != null) _player.Stop();
+        }
+
+        // Keys follow open_guard_v1 §7. A move runs by itself once started, so
+        // only key presses (edges) issue actions.
+        private int OpenGuardKeys()
+        {
+            var kb = Keyboard.current;
+            int k = 0;
+            if (kb == null) return 0;
+            if (kb.qKey.isPressed) k |= 1 << 0;
+            if (kb.wKey.isPressed) k |= 1 << 1;
+            if (kb.eKey.isPressed) k |= 1 << 2;
+            if (kb.rKey.isPressed) k |= 1 << 3;
+            if (kb.fKey.isPressed) k |= 1 << 4;
+            if (kb.cKey.isPressed) k |= 1 << 5;
+            if (kb.spaceKey.isPressed) k |= 1 << 6;
+            if (kb.vKey.isPressed) k |= 1 << 7;
+            if (kb.bKey.isPressed) k |= 1 << 8;
+            if (kb.upArrowKey.isPressed) k |= 1 << 9;
+            if (kb.xKey.isPressed) k |= 1 << 10;
+            if (kb.sKey.isPressed) k |= 1 << 11;
+            return k;
+        }
+
+        private OpenGuardBottomAction HumanOpenBottom(int e, long now)
+        {
+            if ((e & 1 << 0) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Sleeve);
+            if ((e & 1 << 1) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Collar);
+            if ((e & 1 << 2) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Ankle);
+            if ((e & 1 << 3) != 0) return OpenGuardBottomAction.Take(OpenGuardGrip.Underhook);
+            if ((e & (1 << 4 | 1 << 5)) != 0)
+            {
+                // F: the first guard on offer; C: the next one (changing guard).
+                OpenGuardKind[] can = OpenGuardOps.Enterable(_og, now);
+                if (can.Length == 0) return OpenGuardBottomAction.None;
+                return OpenGuardBottomAction.Enter(can[(e & 1 << 5) != 0 && can.Length > 1 ? 1 : 0]);
+            }
+            if ((e & 1 << 6) != 0) return OpenGuardBottomAction.Attack(0);
+            if ((e & 1 << 7) != 0) return OpenGuardBottomAction.Attack(1);
+            if ((e & 1 << 8) != 0) return OpenGuardBottomAction.Attack(2);
+            if ((e & 1 << 9) != 0) return OpenGuardBottomAction.StandUp;
+            return OpenGuardBottomAction.None;
+        }
+
+        private static OpenGuardTopAction HumanOpenTop(int e)
+        {
+            if ((e & 1 << 10) != 0) return OpenGuardTopAction.Strip;
+            if ((e & 1 << 4) != 0) return OpenGuardTopAction.Clear;
+            if ((e & 1 << 6) != 0) return OpenGuardTopAction.Pass;
+            if ((e & 1 << 1) != 0) return OpenGuardTopAction.Base;
+            if ((e & 1 << 11) != 0) return OpenGuardTopAction.Posture;
+            return OpenGuardTopAction.None;
+        }
+
+        private void TickOpenGuard(float realDt, long now)
+        {
+            // A result is on screen for a moment, then the match moves on.
+            if (_ogNext != OgNext.None)
+            {
+                ShowOpenGuard(now);
+                if (now < _ogNextAtMs) return;
+                OgNext next = _ogNext;
+                _ogNext = OgNext.None;
+                if (next == OgNext.Stand) EnterStanding();
+                else EnterGround(next == OgNext.Flip ? !WhiteIsBottom : WhiteIsBottom);
+                Call(new RefCall { Kind = RefCallKind.Combate });
+                return;
+            }
+
+            PlayerRole human = Lifecycle.SelectedRole;
+            bool humanBottom = (human == PlayerRole.Bottom) == WhiteIsBottom && human != PlayerRole.Spectate;
+            bool humanTop = human != PlayerRole.Spectate && !humanBottom;
+            float skill = Provider != null ? Provider.AiSkill : 0.5f;
+            int keys = OpenGuardKeys();
+            int edges = keys & ~_ogKeysPrev;
+            _ogKeysPrev = keys;
+            OpenGuardBottomAction b = humanBottom ? HumanOpenBottom(edges, now) : OpenGuardOps.BottomAi(_og, now, skill);
+            OpenGuardTopAction t = humanTop ? HumanOpenTop(edges) : OpenGuardOps.TopAi(_og, now, skill);
+            if (humanBottom && !OpenGuardOps.CanBottom(_og, b, now)) b = OpenGuardBottomAction.None;
+            if (humanTop && !OpenGuardOps.CanTop(_og, t, now)) t = OpenGuardTopAction.None;
+
+            _ogEvents.Clear();
+            _og = OpenGuardOps.Step(_og, b, t, now, _ogEvents);
+            ShowOpenGuard(now);
+
+            _calls.Clear();
+            Match = MatchOps.Step(Match, NoEvents, realDt, WhiteIsBottom, _calls);
+            Technique sub = default(Technique); bool toSub = false;
+            for (int i = 0; i < _ogEvents.Count; i++)
+            {
+                OpenGuardEvent e = _ogEvents[i];
+                Match = MatchOps.ApplyOpenGuard(Match, e, WhiteIsBottom, _calls);
+                switch (e.Kind)
+                {
+                    case OpenGuardEventKind.Swept: Hold(OgNext.Flip, now); break;
+                    case OpenGuardEventKind.BackTaken:
+                    case OpenGuardEventKind.Passed: Hold(OgNext.Stand, now); break;
+                    case OpenGuardEventKind.StoodUp:
+                    case OpenGuardEventKind.TimedOut: Hold(OgNext.Stand, now - 900); break;
+                    case OpenGuardEventKind.ClosedGuardRecovered: Hold(OgNext.Closed, now - 900); break;
+                    case OpenGuardEventKind.SubmissionEntered:
+                        if (e.HasSimTechnique) { sub = e.Submission; toSub = true; }
+                        else Hold(OgNext.Closed, now);
+                        break;
+                }
+            }
+            LastOpenGuardEvents = _ogEvents.ToArray();
+            for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
+            if (Match.Over) { _openGuard = false; Lifecycle.EndSession(LifecycleEndReason.MatchDecided); return; }
+            if (toSub)
+            {
+                // The submission fight is posed on the closed-guard rig and reads the sim's stamina.
+                _openGuard = false;
+                if (_rig != null) _rig.SetPoseOverride(null);
+                StartSubmission(sub);
+            }
+        }
+
+        private void Hold(OgNext next, long now)
+        {
+            _ogNext = next;
+            _ogNextAtMs = now + 1200;
+            if (next != OgNext.Closed) Call(new RefCall { Kind = RefCallKind.Parou });
+        }
+
+        // The picture for the exchange: the guard's pose, driven by how far the
+        // technique or the pass has come. The rig's springs ease between them.
+        private void ShowOpenGuard(long now)
+        {
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            if (_rig == null) return;
+            OpenGuardView v = OpenGuardOps.View(_og, now);
+            OpenGuardKind kind = v.Kind != OpenGuardKind.None ? v.Kind
+                               : v.EnterTarget != OpenGuardKind.None ? v.EnterTarget
+                               : v.LastKind != OpenGuardKind.None ? v.LastKind : OpenGuardKind.DeLaRiva;
+            float t = Time.time * 1000f, p = v.Progress, pass = v.PassProgress;
+            OpenGuardTechnique tech = v.Technique;
+            ScenePoses poses;
+            switch (kind)
+            {
+                case OpenGuardKind.Spider:
+                    poses = BJJPose.ComputeSpiderGuardPoses(t, tech == OpenGuardTechnique.SpiderSweep ? p : 0f,
+                                                            tech == OpenGuardTechnique.Triangle ? p : 0f, pass);
+                    break;
+                case OpenGuardKind.Lasso:
+                    poses = BJJPose.ComputeLassoGuardPoses(t, tech == OpenGuardTechnique.LassoSweep ? p : 0f,
+                                                           tech == OpenGuardTechnique.Omoplata ? p : 0f, pass);
+                    break;
+                default:
+                    poses = tech == OpenGuardTechnique.Berimbolo
+                        ? BJJPose.ComputeBerimboloPoses(t, p)
+                        : BJJPose.ComputeDlrGuardPoses(t, tech == OpenGuardTechnique.DeLaRivaSweep ? p : 0f, pass);
+                    break;
+            }
+            _rig.SetPoseOverride(poses, false);
         }
 
         // ---------------------------------------------------------------------
@@ -531,6 +728,11 @@ namespace BJJSimulator.Platform
                         TickStanding(realDt, probe, now);
                         return;
                     }
+                    if (Mode == GameMode.Match && _openGuard)
+                    {
+                        TickOpenGuard(realDt, now);
+                        return;
+                    }
 
                     RoundElapsedMs += realDt;
                     if (Mode == GameMode.Practice && RoundElapsedMs >= roundLengthSeconds * 1000f)
@@ -557,6 +759,12 @@ namespace BJJSimulator.Platform
                     {
                         if (ev.Kind == SimEventKind.SessionEnded)
                         {
+                            // In a match an opened guard is not the end: the open-guard exchange follows.
+                            if (Mode == GameMode.Match && ev.SessionEndReason == SessionEndReason.GuardOpened)
+                            {
+                                EnterOpenGuard(0, false);
+                                break;
+                            }
                             Lifecycle.EndSessionFromSim(ev.SessionEndReason);
                             exchangeEnded = true;
                             // A sweep puts the sweeper on top; after a pass or an

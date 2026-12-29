@@ -32,7 +32,14 @@ namespace BJJSimulator.Platform
             GameState g = _mgr.CurrentGameState;
             PlayerRole role = _mgr.Provider.CurrentRole;
 
-            ProtoLine[] bottom = ProtocolOps.BottomLines(g), top = ProtocolOps.TopLines(g);
+            // The open-guard exchange has its own procedures (open_guard_v1 §8).
+            bool og = _mgr.OpenGuardActive;
+            OpenGuardState ogs = _mgr.OpenGuard;
+            long ogNow = (long)(Time.time * 1000f);
+            ProtoLine[] bottom = og ? OpenGuardOps.BottomLines(ogs, ogNow) : ProtocolOps.BottomLines(g);
+            ProtoLine[] top = og ? OpenGuardOps.TopLines(ogs, ogNow) : ProtocolOps.TopLines(g);
+            ProtoAnswer[] topAnswers = og ? OpenGuardOps.TopAnswers(ogs, ogNow) : ProtocolOps.TopAnswers(g);
+            ProtoAnswer[] bottomAnswers = og ? OpenGuardOps.BottomAnswers(ogs, ogNow) : ProtocolOps.BottomAnswers(g);
             const float w = 330f, y0 = 84f;
             float xl = 12f, xr = Screen.width - w - 12f;
 
@@ -40,7 +47,7 @@ namespace BJJSimulator.Platform
             {
                 DrawLines(xl, y0, w, "下の手順", bottom, false);
                 float y = DrawLines(xr, y0, w, "上の手順", top, false);
-                DrawAnswers(xr, y + 8f, w, "上の応手", ProtocolOps.TopAnswers(g), false);
+                DrawAnswers(xr, y + 8f, w, "上の応手", topAnswers, false);
                 return;
             }
 
@@ -61,7 +68,7 @@ namespace BJJSimulator.Platform
             GUI.Label(new Rect(xr + 10f, yr + 4f, w - 20f, 22f), "相手の狙い", _title);
             GUI.Label(new Rect(xr + 10f, yr + 26f, w - 20f, 22f), read, lead < 0 ? _line : _next);
             yr += 60f;
-            DrawAnswers(xr, yr, w, "応手", iAmBottom ? ProtocolOps.BottomAnswers(g) : ProtocolOps.TopAnswers(g), keys);
+            DrawAnswers(xr, yr, w, "応手", iAmBottom ? bottomAnswers : topAnswers, keys);
         }
 
         float DrawLines(float x, float y, float w, string title, ProtoLine[] lines, bool keys)
