@@ -14,7 +14,11 @@ using System.Collections.Generic;
 
 namespace BJJSimulator
 {
-    public enum OpenGuardKind { None, Spider, Lasso, DeLaRiva }
+    public enum OpenGuardKind
+    {
+        None, Spider, Lasso, DeLaRiva,
+        Butterfly, CollarSleeve, ReverseDeLaRiva, HalfGuard, XGuard, SingleLegX,
+    }
 
     // What the bottom's hands can hold. At most two at a time.
     public enum OpenGuardGrip { Sleeve, Collar, Ankle, Underhook }
@@ -33,6 +37,9 @@ namespace BJJSimulator
         DeLaRivaSweep, Berimbolo,
         ToreandoPass, PressurePass, KneeSlicePass,
         CloseGuard,   // back to the closed guard: no points, the exchange ends
+        ButterflySweep, ReverseDeLaRivaSweep, HalfGuardSweep, XGuardSweep, SingleLegXSweep,
+        StraightAnkleLock,
+        SmashPass, HalfGuardPass, BackStepPass,
     }
 
     public enum OpenGuardEventKind
@@ -98,6 +105,7 @@ namespace BJJSimulator
         public bool   Collar, Ankle, Underhook;
         public string FootLabel;
         public long   EnterMs;               // placing the feet once the grips are there
+        public bool   FromScratch = true;    // false: reached only by changing from another guard
 
         public OpenGuardTech[] Techs;
         public OpenGuardKind[] Switches;     // guards this one changes to
@@ -130,12 +138,12 @@ namespace BJJSimulator
                 {
                     T(OpenGuardTechnique.SpiderSweep, "スパイダースイープ", OpenGuardResult.Sweep,      1100, 2, OpenGuardStance.Based,    5),
                     T(OpenGuardTechnique.Triangle,    "三角絞め",           OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
-                    T(OpenGuardTechnique.CloseGuard,  "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 1),
+                    T(OpenGuardTechnique.CloseGuard,  "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 2),
                 },
-                Switches = new[] { OpenGuardKind.Lasso },
+                Switches = new[] { OpenGuardKind.Lasso, OpenGuardKind.CollarSleeve },
                 Strippable = true, ClearNeedsStrip = true, StripFirst = OpenGuardGrip.Sleeve,
                 StripLabel = "袖を切る", ClearLabel = "足を落とす", ClearMs = 600,
-                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1050,
+                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1200,
             },
             new OpenGuardSpec
             {
@@ -145,12 +153,12 @@ namespace BJJSimulator
                 {
                     T(OpenGuardTechnique.LassoSweep, "ラッソースイープ", OpenGuardResult.Sweep,      1100, 1, OpenGuardStance.Based,    5),
                     T(OpenGuardTechnique.Omoplata,   "オモプラッタ",     OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
-                    T(OpenGuardTechnique.CloseGuard, "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 1),
+                    T(OpenGuardTechnique.CloseGuard, "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 2),
                 },
-                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.DeLaRiva },
+                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.CollarSleeve, OpenGuardKind.DeLaRiva },
                 Strippable = false, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Sleeve,
                 StripLabel = "", ClearLabel = "肘を回して腕を抜く", ClearMs = 1100,
-                Pass = OpenGuardTechnique.PressurePass, PassName = "プレッシャーパス", PassMs = 1300,
+                Pass = OpenGuardTechnique.PressurePass, PassName = "プレッシャーパス", PassMs = 1350,
             },
             new OpenGuardSpec
             {
@@ -161,10 +169,91 @@ namespace BJJSimulator
                     T(OpenGuardTechnique.DeLaRivaSweep, "デラヒーバスイープ", OpenGuardResult.Sweep,    1100, 1, OpenGuardStance.Based,    5),
                     T(OpenGuardTechnique.Berimbolo,     "ベリンボロ",         OpenGuardResult.BackTake, 1300, 1, OpenGuardStance.Postured, 5),
                 },
-                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.Lasso },
+                Switches = new[] { OpenGuardKind.ReverseDeLaRiva, OpenGuardKind.XGuard, OpenGuardKind.SingleLegX, OpenGuardKind.Spider, OpenGuardKind.Lasso },
                 Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
                 StripLabel = "足首の握りを切る", ClearLabel = "膝を外に向けてフックを外す", ClearMs = 1000,
                 Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1300,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.Butterfly, Name = "バタフライガード",
+                Underhook = true, FootLabel = "両足のフックを内腿に入れる", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.ButterflySweep, "バタフライスイープ", OpenGuardResult.Sweep, 1200, 1, OpenGuardStance.Based, 5),
+                },
+                Switches = new[] { OpenGuardKind.XGuard, OpenGuardKind.HalfGuard },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Underhook,
+                StripLabel = "脇差しを外す", ClearLabel = "腰を引いてフックを潰す", ClearMs = 1000,
+                Pass = OpenGuardTechnique.SmashPass, PassName = "スマッシュパス", PassMs = 1300,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.CollarSleeve, Name = "片襟片袖ガード",
+                Sleeves = 1, Collar = true, FootLabel = "足を腰に当てる", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.Triangle, "三角絞め",     OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                    T(OpenGuardTechnique.Omoplata, "オモプラッタ", OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                },
+                Switches = new[] { OpenGuardKind.Spider, OpenGuardKind.Lasso },
+                Strippable = true, ClearNeedsStrip = true, StripFirst = OpenGuardGrip.Sleeve,
+                StripLabel = "袖を切る", ClearLabel = "腰の足を払う", ClearMs = 600,
+                Pass = OpenGuardTechnique.ToreandoPass, PassName = "トレアンドパス", PassMs = 1300,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.ReverseDeLaRiva, Name = "リバースデラヒーバガード",
+                Ankle = true, FootLabel = "内からフックを掛ける", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.ReverseDeLaRivaSweep, "リバースデラヒーバスイープ", OpenGuardResult.Sweep, 1200, 1, OpenGuardStance.Based, 5),
+                },
+                Switches = new[] { OpenGuardKind.DeLaRiva, OpenGuardKind.SingleLegX },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
+                StripLabel = "足首の握りを切る", ClearLabel = "膝を内に入れて潰す", ClearMs = 1000,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1150,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.HalfGuard, Name = "ハーフガード",
+                Underhook = true, FootLabel = "片脚を挟む", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.HalfGuardSweep, "潜ってスイープ",         OpenGuardResult.Sweep,      1100, 1, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.CloseGuard,     "クローズドガードに戻す", OpenGuardResult.CloseGuard, 1100, 1, OpenGuardStance.Postured, 3),
+                },
+                Switches = new[] { OpenGuardKind.Butterfly },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Underhook,
+                StripLabel = "脇差しを外す", ClearLabel = "クロスフェイスで潰す", ClearMs = 1000,
+                Pass = OpenGuardTechnique.HalfGuardPass, PassName = "ハーフガードパス", PassMs = 1200,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.XGuard, Name = "エックスガード",
+                Ankle = true, FootLabel = "両足で片脚を制す", EnterMs = 500, FromScratch = false,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.XGuardSweep, "エックスガードスイープ", OpenGuardResult.Sweep, 1200, 1, OpenGuardStance.Based, 5),
+                },
+                Switches = new[] { OpenGuardKind.SingleLegX },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
+                StripLabel = "足首の握りを切る", ClearLabel = "足を抜いてバックステップ", ClearMs = 1000,
+                Pass = OpenGuardTechnique.BackStepPass, PassName = "バックステップパス", PassMs = 1200,
+            },
+            new OpenGuardSpec
+            {
+                Kind = OpenGuardKind.SingleLegX, Name = "シングルエックスガード",
+                Ankle = true, FootLabel = "片脚を抱えて絡める", EnterMs = 500,
+                Techs = new[]
+                {
+                    T(OpenGuardTechnique.SingleLegXSweep,   "シングルエックススイープ", OpenGuardResult.Sweep,      1100, 1, OpenGuardStance.Based,    5),
+                    T(OpenGuardTechnique.StraightAnkleLock, "アキレス腱固め",           OpenGuardResult.Submission, 1200, 1, OpenGuardStance.Postured, 5),
+                },
+                Switches = new[] { OpenGuardKind.XGuard },
+                Strippable = true, ClearNeedsStrip = false, StripFirst = OpenGuardGrip.Ankle,
+                StripLabel = "足首の握りを切る", ClearLabel = "膝を抜く", ClearMs = 1000,
+                Pass = OpenGuardTechnique.KneeSlicePass, PassName = "ニースライスパス", PassMs = 1250,
             },
         };
 
@@ -365,7 +454,7 @@ namespace BJJSimulator
         {
             OpenGuardSpec sp = OpenGuardTable.Of(target);
             if (sp == null || target == s.Kind || Locked(s, target, nowMs)) return 0;
-            if (s.Kind == OpenGuardKind.None && Satisfies(s, sp)) return 1;
+            if (s.Kind == OpenGuardKind.None && sp.FromScratch && Satisfies(s, sp)) return 1;
             OpenGuardSpec src = OpenGuardTable.Of(s.Kind != OpenGuardKind.None ? s.Kind : s.LastKind);
             if (src != null && TotalGrips(s) >= 1 && Contains(src.Switches, target)) return 2;
             return 0;
@@ -1076,6 +1165,7 @@ namespace BJJSimulator
             for (int i = 0; i < OpenGuardTable.All.Length; i++)
             {
                 OpenGuardSpec sp = OpenGuardTable.All[i];
+                if (!sp.FromScratch) continue;
                 var steps = new List<ProtoStep>(4);
                 AddBuildSteps(steps, s, sp, false);
                 lines.Add(new ProtoLine { Name = sp.Name, Steps = steps.ToArray() });
