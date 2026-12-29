@@ -123,6 +123,15 @@ namespace BJJSimulator.Platform
             EndSession(mapped);
         }
 
+        // Back to the start menu from anywhere.
+        public void ReturnToPrompt()
+        {
+            CurrentPhase = LifecyclePhase.Prompt;
+            ActiveScenario = null;
+            EndReason = null;
+            SessionEndElapsedMs = 0f;
+        }
+
         public void RestartSession()
         {
             CurrentPhase = LifecyclePhase.Active;

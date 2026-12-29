@@ -41,16 +41,22 @@ namespace BJJSimulator.Platform
         public event System.Action<RefCall> OnRefCall;
         private readonly System.Collections.Generic.List<RefCall> _calls = new System.Collections.Generic.List<RefCall>(4);
 
-        // Prompt menu: 0 = practice, 1..5 = match at white..black belt.
-        public int ModeIndex => Mode == GameMode.Practice ? 0 : 1 + (int)Belt;
+        // Prompt menu: 0 = practice from the closed guard, 1 = free practice from
+        // standing (the whole match flow, no clock), 2..6 = match at white..black belt.
+        public const int ModeCount = 7, FirstMatchIndex = 2;
+        // Free practice: the match machinery without the clock and the stalling calls.
+        public bool FreePlay { get; private set; }
+        public int ModeIndex => Mode == GameMode.Practice ? 0 : FreePlay ? 1 : FirstMatchIndex + (int)Belt;
         public void SetModeIndex(int index)
         {
-            index = ((index % 6) + 6) % 6;
+            index = ((index % ModeCount) + ModeCount) % ModeCount;
             Mode = index == 0 ? GameMode.Practice : GameMode.Match;
-            if (index > 0) Belt = (Belt)(index - 1);
+            FreePlay = index == 1;
+            if (FreePlay) Belt = Belt.Purple;
+            else if (index >= FirstMatchIndex) Belt = (Belt)(index - FirstMatchIndex);
             ResetMatchState();
             // The AI fights at the belt of the match; practice keeps the tuned default.
-            if (Provider != null) Provider.AiSkill = Mode == GameMode.Match ? (int)Belt / 4f : 0.5f;
+            if (Provider != null) Provider.AiSkill = Mode == GameMode.Match && !FreePlay ? (int)Belt / 4f : 0.5f;
             if (PromptRow > PromptRows - 1) PromptRow = PromptRows - 1;
         }
 
@@ -72,6 +78,7 @@ namespace BJJSimulator.Platform
         {
             MatchState m = MatchOps.Initial(Belt);
             if (Mode == GameMode.Match) m.LengthMs = MatchMinutes * 60f * 1000f;
+            m.Free = FreePlay;
             Match = m;
         }
 
@@ -107,10 +114,35 @@ namespace BJJSimulator.Platform
         {
             get
             {
-                if (Mode == GameMode.Practice) return "練習";
+                if (Mode == GameMode.Practice) return "練習（寝技から）";
+                if (FreePlay) return "練習（立ち技から・時間無制限）";
                 string[] belts = { "白帯", "青帯", "紫帯", "茶帯", "黒帯" };
                 return "試合　" + belts[(int)Belt] + " " + MatchMinutes + " 分";
             }
+        }
+
+        // Back to the start menu: the exchange, the score and the clock are dropped.
+        public void ReturnToMenu()
+        {
+            if (Lifecycle == null || Lifecycle.CurrentPhase == LifecyclePhase.Prompt) return;
+            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+            if (_player != null) _player.Stop();
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            if (_rig != null) _rig.SetPoseOverride(null);
+            _sub = default(SubmissionState);
+            _pinActive = false; _pinNext = PinNext.None;
+            _openGuard = false; _ogNext = OgNext.None;
+            _standing = false;
+            _next = NextStart.Standing;
+            WhiteIsBottom = true;
+            SetSwap(false);
+            BJJStage.Reset();
+            ResetSim(GameStateOps.InitialGameState(NowMs()));
+            _lastUpdateTimeMs = NowMs();
+            ResetMatchState();
+            CurrentNotice = default(Notice);
+            PromptRow = 0;
+            Lifecycle.ReturnToPrompt();
         }
 
         private void StartMatch()
@@ -928,13 +960,29 @@ namespace BJJSimulator.Platform
             }
         }
 
+        GUIStyle _menuStyle;
+        bool _menuAsked, _menuKeyPrev;
         GUIStyle _noticeTitle, _noticeNext;
         Texture2D _noticeBg;
 
         void OnGUI()
         {
+            if (Lifecycle == null) return;
+            // Menu button: top left, every screen but the menu itself.
+            if (Lifecycle.CurrentPhase != LifecyclePhase.Prompt)
+            {
+                BJJGui.Begin();
+                if (_menuStyle == null)
+                {
+                    _menuStyle = new GUIStyle(GUI.skin.button) { fontSize = 15, alignment = TextAnchor.MiddleCenter };
+                    _menuStyle.normal.textColor = Color.white;
+                }
+                bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
+                if (GUI.Button(new Rect(10f, 8f, touch ? 96f : 118f, touch ? 40f : 30f), touch ? "メニュー" : "メニュー [M]", _menuStyle))
+                    _menuAsked = true;
+            }
             Notice n = CurrentNotice;
-            if (!n.Live || Lifecycle == null) return;
+            if (!n.Live) return;
             LifecyclePhase ph = Lifecycle.CurrentPhase;
             // The result label owns the screen while an exchange has ended.
             if (ph == LifecyclePhase.Prompt || ph == LifecyclePhase.SessionEnded) return;
@@ -1380,6 +1428,11 @@ namespace BJJSimulator.Platform
 
         void Update()
         {
+            // Menu: the on-screen button or M.
+            bool mNow = Keyboard.current != null && Keyboard.current[Key.M].isPressed;
+            if (_menuAsked || (mNow && !_menuKeyPrev)) { _menuAsked = false; ReturnToMenu(); }
+            _menuKeyPrev = mNow;
+
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);

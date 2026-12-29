@@ -67,10 +67,10 @@ namespace BJJSimulator.Platform
             DrawSide(_whiteOnLeft ? right : left, "青" + _mgr.PositionLabel(MatchSide.Blue), m.Blue, Blue, m.StallBlueMs);
 
             int total = Mathf.CeilToInt(m.RemainingMs / 1000f);
-            _clock.normal.textColor = total <= 30 ? new Color(1f, 0.55f, 0.4f) : Color.white;
-            GUI.Label(new Rect(x + 198f, y + 4f, w - 396f, 34f), (total / 60) + ":" + (total % 60).ToString("00"), _clock);
+            _clock.normal.textColor = total <= 30 && !m.Free ? new Color(1f, 0.55f, 0.4f) : Color.white;
+            GUI.Label(new Rect(x + 198f, y + 4f, w - 396f, 34f), m.Free ? "練習" : (total / 60) + ":" + (total % 60).ToString("00"), _clock);
             _small.normal.textColor = new Color(0.8f, 0.8f, 0.8f);
-            GUI.Label(new Rect(x + 198f, y + 38f, w - 396f, 20f), _mgr.ModeLabel, _small);
+            GUI.Label(new Rect(x + 198f, y + 38f, w - 396f, 20f), m.Free ? "時間無制限" : _mgr.ModeLabel, _small);
 
             // Standing phase: what the human can do.
             string hint = _mgr.StandHint;

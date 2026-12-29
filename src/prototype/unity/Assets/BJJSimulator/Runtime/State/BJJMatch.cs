@@ -43,6 +43,7 @@ namespace BJJSimulator
         public float ElapsedMs, LengthMs;
         public float StallWhiteMs, StallBlueMs;
         public bool  Over;
+        public bool  Free;   // free practice (§1): no clock, no stalling calls
         public MatchResultKind ResultKind;
         public MatchSide       Winner;
         public Technique       WinningTechnique; // valid when ResultKind == Submission
@@ -162,6 +163,8 @@ namespace BJJSimulator
                         break;
                 }
             }
+
+            if (m.Free) { m.StallWhiteMs = m.StallBlueMs = 0f; m.ElapsedMs = 0f; return m; }
 
             if (m.StallWhiteMs >= StallLimitMs)
             {
