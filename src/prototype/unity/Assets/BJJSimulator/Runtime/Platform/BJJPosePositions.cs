@@ -397,7 +397,7 @@ namespace BJJSimulator.Platform
 
         static void StandCollarArm(ref BodyPose me, RigPlacement place, BodyFrames mf, BodyFrames of, char side, float amt, float freeZ)
         {
-            Vector3 grip = of.TorsoPos + of.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f));
+            Vector3 grip = of.TorsoPos + of.TorsoRot.MulV(V(0.06f, 0.40f, 0.14f));
             float k = Smooth(amt);
             SetArm(ref me, side, ArmReach(me, place, side, V3Lerp(StandFreeHand(mf, side, freeZ), grip, k), 0.2f, 0.3f + 0.6f * k));
         }

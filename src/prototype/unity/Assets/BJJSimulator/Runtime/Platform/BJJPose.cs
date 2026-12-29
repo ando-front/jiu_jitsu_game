@@ -1306,8 +1306,20 @@ namespace BJJSimulator.Platform
                 t0.LegL = tl; t0.LegR = tr;
             }
 
-            BodyFrames bF0 = ComputeBodyFrames(b0, BottomPlacement);
             BodyFrames tF0 = ComputeBodyFrames(t0, TopPlacement);
+            // 0. A locked closed guard wraps the waist where the waist actually
+            //    is: the canned leg directions are right for an upright, centred
+            //    opponent only. Knees out round the flanks, heels side by side
+            //    just behind the small of the back.
+            bool wrap = bottomIn.Guard == GuardState.Closed && !bottomIn.WindowOpen &&
+                bottomIn.LeftFoot == FootState.Locked && bottomIn.RightFoot == FootState.Locked;
+            BodyPose b1 = b0;
+            if (wrap)
+            {
+                b1.LegL = LockedLegAround(b0, tF0, 'L', 1f);
+                b1.LegR = LockedLegAround(b0, tF0, 'R', -1f);
+            }
+            BodyFrames bF0 = ComputeBodyFrames(b1, BottomPlacement);
 
             // 1. Defender hands plant on the attacker (base anchors are not in
             //    the C# state, so only the grip-style anchors that map cleanly
@@ -1333,7 +1345,7 @@ namespace BJJSimulator.Platform
 
             // 2. Attacker hands plant on the final defender frame.
             BodyFrames tF = ComputeBodyFrames(topMid, TopPlacement);
-            BodyPose bottomMid = b0;
+            BodyPose bottomMid = b1;
             bottomMid.ArmL = IkAttackerArm(bottomIn.LeftHand, b0.ArmL, tF, bF0, 'L');
             bottomMid.ArmR = IkAttackerArm(bottomIn.RightHand, b0.ArmR, tF, bF0, 'R');
             BodyFrames bF = ComputeBodyFrames(bottomMid, BottomPlacement);
@@ -1496,6 +1508,20 @@ namespace BJJSimulator.Platform
         }
 
         static Vector3 V(float x, float y, float z) => new Vector3(x, y, z);
+
+        // Legs of a locked closed guard, solved to the opponent's waist (world
+        // space). The supine rig is turned half round: its L side is on world
+        // +x, so L is called with sx = 1 and R with sx = -1.
+        const float LockWaistY = 0.03f;   // up the opponent's trunk from the pelvis
+        const float LockBehind = 0.15f;   // trunk half-depth + ankle half-thickness, pressed in
+        const float LockApart = 0.045f;   // each ankle this far short of the midline: heels side by side
+        static LegPose LockedLegAround(BodyPose b0, BodyFrames top, char side, float sx)
+        {
+            Vector3 waist = top.PelvisPos + top.PelvisRot.MulV(V(0f, LockWaistY, 0f));
+            Vector3 ankle = waist + top.PelvisRot.MulV(V(sx * LockApart, 0.005f, -LockBehind));
+            Vector3 hint = waist + top.PelvisRot.MulV(V(sx * 0.60f, 0.275f, 0.10f));
+            return LegReach(b0, BottomPlacement, side, ankle, hint, 0.55f);
+        }
         static float Smooth(float u) { float c = Clamp01(u); return c * c * (3f - 2f * c); }
 
         // ---- Mount ------------------------------------------------------------

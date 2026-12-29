@@ -1961,7 +1961,7 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
   const freeHand = (mf: BodyFrames, side: "L" | "R"): V3 =>
     v3add(side === "L" ? mf.shoulderL : mf.shoulderR, m3MulV(mf.torsoRot, [0, -0.10, freeZ]));
   const collarArm = (me: Draft, place: RigPlacement, mf: BodyFrames, of: BodyFrames, side: "L" | "R", amt: number): void => {
-    const grip = v3add(of.torsoPos, m3MulV(of.torsoRot, [0.06, 0.44, 0.11]));
+    const grip = v3add(of.torsoPos, m3MulV(of.torsoRot, [0.06, 0.40, 0.14]));
     const k = ease(amt);
     me[armKey(side)] = armReach(me, place, side, mix3(freeHand(mf, side), grip, k), 0.2, 0.3 + 0.6 * k);
   };
@@ -3894,6 +3894,21 @@ export function computeScenePoses(
   return solveScenePoses(bottomIn, topIn, Math.min(0.90, c1 + c.reach * 2.5), fold);
 }
 
+// Legs of a locked closed guard, solved to the opponent's waist (world space).
+const LOCK_WAIST_Y = 0.03;   // up the opponent's trunk from the pelvis
+const LOCK_BEHIND = 0.15;    // trunk half-depth + ankle half-thickness, pressed in
+const LOCK_APART = 0.045;    // each ankle this far short of the midline: heels side by side
+function lockedLegsAround(b0: BodyPose, top: BodyFrames): { legL: LegPose; legR: LegPose } {
+  const waist = v3add(top.pelvisPos, m3MulV(top.pelvisRot, [0, LOCK_WAIST_Y, 0]));
+  const solve = (side: "L" | "R", sx: number): LegPose => {
+    const ankle = v3add(waist, m3MulV(top.pelvisRot, [sx * LOCK_APART, 0.005, -LOCK_BEHIND]));
+    const hint = v3add(waist, m3MulV(top.pelvisRot, [sx * 0.60, 0.275, 0.10]));
+    return legReach(b0, BOTTOM_PLACEMENT, side, ankle, hint, 0.55);
+  };
+  // The supine rig is turned half round: its L side is on world +x.
+  return { legL: solve("L", 1), legR: solve("R", -1) };
+}
+
 function solveScenePoses(
   bottomIn: BottomPoseInput,
   topIn: TopPoseInput,
@@ -3937,8 +3952,18 @@ function solveScenePoses(
   // 1. Defender hands plant on the attacker's torso-level anchors. (Cut
   //    chops and extracted arms already replaced the canned pose in
   //    computeTopPose and must keep priority over IK.)
-  const bFrames0 = computeBodyFrames(b0, BOTTOM_PLACEMENT);
   const tFrames0 = computeBodyFrames(t0, TOP_PLACEMENT);
+  // 0. A locked closed guard wraps the waist where the waist actually is:
+  //    the canned leg directions are right for an upright, centred opponent
+  //    only, and run the shins through a trunk that has been pulled down or
+  //    off to one side. Knees out round the flanks, heels side by side
+  //    just behind the small of the back.
+  const wrap =
+    bottomIn.guard === "CLOSED" && !bottomIn.windowOpen &&
+    bottomIn.leftFootState === "LOCKED" && bottomIn.rightFootState === "LOCKED";
+  const b1: BodyPose = wrap ? { ...b0, ...lockedLegsAround(b0, tFrames0) } : b0;
+  const bFrames0 = computeBodyFrames(b1, BOTTOM_PLACEMENT);
+
   const topArmL =
     topIn.cutElapsedLMs !== null || topIn.armExtractedL
       ? t0.armL
@@ -3968,7 +3993,7 @@ function solveScenePoses(
   const tFrames = computeBodyFrames(topMid, TOP_PLACEMENT);
   const bottomArmL = ikArm(bottomIn.leftHand, b0.armL, "grip", tFrames, bFrames0, "L");
   const bottomArmR = ikArm(bottomIn.rightHand, b0.armR, "grip", tFrames, bFrames0, "R");
-  const bottomMid: BodyPose = { ...b0, armL: bottomArmL, armR: bottomArmR };
+  const bottomMid: BodyPose = { ...b1, armL: bottomArmL, armR: bottomArmR };
 
   // 3. Grip coupling: a held sleeve/wrist drags the *defender's* arm along —
   //    their wrist is re-solved onto the gripping hand, so the pull reads on
