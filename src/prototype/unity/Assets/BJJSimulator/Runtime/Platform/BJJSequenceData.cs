@@ -193,6 +193,98 @@ namespace BJJSimulator.Platform
             },
             new SequenceData
             {
+                Id = "spider_sweep", Label = "スパイダースイープ", Role = "下", Kind = "スイープ", From = "スパイダーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "スパイダーガード。両袖を握り、両足の裏を相手の二頭筋に当てて脚を伸ばす。相手は腕を開かされ、前に傾く。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "倒す側の足を二頭筋から外して相手の膝の外に当て、その袖を下へ引く。反対の脚は伸ばし切って相手の腕を高く押し上げる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "引いた袖の側へ相手が横倒しになる。袖を放し、倒れる相手を追って上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "両膝をついて相手の胸の前に入り、肩と腰を押さえて上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "spider_triangle", Label = "スパイダーガードから三角絞め", Role = "下", Kind = "絞め・関節", From = "スパイダーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "スパイダーガード。両袖を握り、両足の裏を相手の二頭筋に当てて脚を伸ばす。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "片足を二頭筋から外し、相手の肩の外から首の後ろへ回す。反対の袖は自分の胸へ引きつけ、その足は相手の腰に下ろす。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "腰に当てた足で角度を作り、首の後ろに回した足首へ反対の膝裏をかぶせにいく。", MoveMs = 1000f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "膝裏で足首をロックし、両手で頭を引きつける。三角絞めの形。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "spider_pass", Label = "スパイダーガードをトレアンドパス", Role = "上", Kind = "パスガード", From = "スパイダーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "スパイダーガードに入れられている。両袖を握られ、二頭筋を足で押されて腕が開く。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "手首を外へ回して袖の握りを切り、立ち上がる。相手の足が下に落ちたところで、両膝のズボンを握る。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "握った両脚を横へ流し、反対側へ踏み出して相手の腰の横につく。", MoveMs = 1000f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "流した脚を越え、胸を落としながら回り込む。", MoveMs = 800f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "胸を合わせ、枕と脇を取ってサイドコントロールで抑える。", MoveMs = 800f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "lasso_sweep", Label = "ラッソースイープ", Role = "下", Kind = "スイープ", From = "ラッソーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "ラッソーガード。片脚を相手の腕の外から内へ巻き、すねを上腕の裏に当てて同じ側の袖を握る。反対の足は二頭筋に当て、その袖も握る。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "巻いた脚と袖を下へ引きつけ、反対の脚を伸ばして相手の腕を高く押し上げる。相手の体重が巻いた側の膝に乗る。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "巻いた脚を支点に、相手が巻いた側へ横倒しになる。脚をほどき、相手を追って上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "両膝をついて相手の胸の前に入り、肩と腰を押さえて上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "lasso_omoplata", Label = "ラッソーガードからオモプラッタ", Role = "下", Kind = "絞め・関節", From = "ラッソーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "ラッソーガード。片脚を相手の腕に巻き、同じ側の袖を握る。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "袖を引いて相手を前へ崩し、巻いた脚を伸ばして肩の上へ送る。反対の足は相手の腰に当てる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "肩に掛けた脚を軸に、背中で回って相手の横へ出る。", MoveMs = 1300f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "回り切って上体を起こし始める。相手は肩を巻き込まれて前に潰れる。", MoveMs = 800f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "相手の肩の横に座り、腰を抱えて前へ体重をかける。オモプラッタの形。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "lasso_pass", Label = "ラッソーガードをプレッシャーパス", Role = "上", Kind = "パスガード", From = "ラッソーガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "ラッソーガードに入れられている。片腕に脚を巻かれ、袖を握られている。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "肘を外へ回して巻かれた腕を抜く。相手の両膝を押さえ、膝を相手の脚の間へ割って入れ、胸を落として圧をかける。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "押さえた脚を横へ流し、腰の横へ抜ける。", MoveMs = 1000f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "胸を落としたまま回り込む。", MoveMs = 800f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "胸を合わせ、枕と脇を取ってサイドコントロールで抑える。", MoveMs = 800f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "dlr_sweep", Label = "デラヒーバスイープ", Role = "下", Kind = "スイープ", From = "デラヒーバガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "デラヒーバガード。外側の脚を相手の前脚に外から巻き、足先を内ももに掛ける。同じ側の手で足首を握り、反対の手は袖、反対の足は相手の奥の膝に当てる。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足首を握って前脚を止めたまま、フックと奥の膝に当てた足を伸ばす。相手は足を引けず、後ろへ傾く。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手が尻もちをつく。足首を放さずに、空いた手をマットについて上体を起こす。", MoveMs = 800f, HoldMs = 500f, HasVia = true },
+                    new StepData { Caption = "相手側の膝をつき、反対の足を立てて片膝立ちで前へ出る。握った脚を腰の高さで抱えて上を取る。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
+                Id = "dlr_pass", Label = "デラヒーバガードをニースライスパス", Role = "上", Kind = "パスガード", From = "デラヒーバガード",
+                Steps = new[]
+                {
+                    new StepData { Caption = "デラヒーバガードに入れられている。前脚に外から脚を巻かれ、足首と袖を握られている。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "巻かれた脚の膝を外へ向けて腰を落とし、フックを外す。片手で相手の奥の膝を押さえ、もう片手で襟を取る。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "外へ向けた膝を相手の太ももの上へ滑らせ、反対側のマットへ切り込む。", MoveMs = 1000f, HoldMs = 400f, HasVia = true },
+                    new StepData { Caption = "切り込んだ膝に続いて腰を落とし、胸を合わせにいく。", MoveMs = 800f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "枕と脇を取ってサイドコントロールで抑える。", MoveMs = 800f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
                 Id = "side_to_mount", Label = "サイドコントロールからマウント", Role = "上", Kind = "ポジション移行", From = "サイドコントロール",
                 Steps = new[]
                 {

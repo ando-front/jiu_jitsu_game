@@ -251,6 +251,14 @@ namespace BJJSimulator.Platform
             ["x_guard_sweep"] = Walk((t, s) => BJJPose.ComputeXGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
             ["single_x_sweep"] = Walk((t, s) => BJJPose.ComputeSingleXPoses(t, s, 0f), 0f, 0.4f, 0.75f, 1f),
             ["berimbolo"] = Walk((t, s) => BJJPose.ComputeBerimboloPoses(t, s), 0f, 0.3f, 0.6f, 0.85f, 1f),
+            ["spider_sweep"] = Walk((t, s) => BJJPose.ComputeSpiderGuardPoses(t, s), 0f, 0.3f, 0.65f, 1f),
+            ["spider_triangle"] = Walk((t, s) => BJJPose.ComputeSpiderGuardPoses(t, 0f, s), 0f, 0.35f, 0.7f, 1f),
+            ["spider_pass"] = Walk((t, s) => BJJPose.ComputeSpiderGuardPoses(t, 0f, 0f, s), 0f, 0.25f, 0.5f, 0.75f, 1f),
+            ["lasso_sweep"] = Walk((t, s) => BJJPose.ComputeLassoGuardPoses(t, s), 0f, 0.3f, 0.65f, 1f),
+            ["lasso_omoplata"] = Walk((t, s) => BJJPose.ComputeLassoGuardPoses(t, 0f, s), 0f, 0.4f, 0.7f, 0.88f, 1f),
+            ["lasso_pass"] = Walk((t, s) => BJJPose.ComputeLassoGuardPoses(t, 0f, 0f, s), 0f, 0.25f, 0.5f, 0.75f, 1f),
+            ["dlr_sweep"] = Walk((t, s) => BJJPose.ComputeDlrGuardPoses(t, s), 0f, 0.35f, 0.7f, 1f),
+            ["dlr_pass"] = Walk((t, s) => BJJPose.ComputeDlrGuardPoses(t, 0f, s), 0f, 0.25f, 0.5f, 0.75f, 1f),
             ["upa"] = Walk((t, s) => BJJPose.ComputeUpaPoses(t, s), 0f, 0.3f, 0.52f, 0.75f, 1f),
             ["guard_pass"] = new[]
             {
