@@ -6,6 +6,7 @@
 //
 //   npx vite-node tools/seq_sheet.ts <out.png> <generator> <stage> [stage ...]
 //   npx vite-node tools/seq_sheet.ts out.png computeTurtlePoses 0 0.5 1
+//   npx vite-node tools/seq_sheet.ts out.png stand 0.72,1,1 0.62,1,1,1
 //
 // A stage may be "a,b" for generators with two stage parameters.
 import * as fs from "node:fs";
@@ -62,7 +63,11 @@ const VIEWS: ReadonlyArray<{ name: string; proj: (v: V3) => [number, number] }> 
 
 const [out, genName, ...stageArgs] = process.argv.slice(2);
 if (!out || !genName || stageArgs.length === 0) throw new Error("usage: seq_sheet.ts <out.png> <generator> <stage> [stage ...]");
-const gen = (pose as unknown as Record<string, (t: number, ...s: number[]) => ScenePoses>)[genName];
+// "stand" is the free standing pose: a stage is "gap,sleeve,collar,low,frame"
+// (white's and blue's sides alike; a 6th..9th value sets blue's separately).
+const standGen = (t: number, gap = 0.72, sleeve = 0, collar = 0, low = 0, frame = 0, s2 = sleeve, c2 = collar, l2 = low, f2 = frame): ScenePoses =>
+  pose.computeStandingPoses(t, gap, { sleeve, collar, stride: 0, walk: 0, low, frame }, { sleeve: s2, collar: c2, stride: 0, walk: 0, low: l2, frame: f2 });
+const gen = genName === "stand" ? standGen : (pose as unknown as Record<string, (t: number, ...s: number[]) => ScenePoses>)[genName];
 if (typeof gen !== "function") throw new Error(`no generator ${genName} in pose.ts`);
 
 const png = new PNG({ width: CELL * stageArgs.length, height: CELL * VIEWS.length });

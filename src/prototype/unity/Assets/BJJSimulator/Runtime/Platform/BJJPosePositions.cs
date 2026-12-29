@@ -392,6 +392,30 @@ namespace BJJSimulator.Platform
         // Low 0..1 = how far the stance is dropped; Frame 0..1 = the free hand
         // stiff-arming the opponent's collarbone.
         public struct StandingSide { public float Sleeve, Collar, Stride, Walk, Low, Frame; }
+        static Vector3 StandFreeHand(BodyFrames mf, char side, float freeZ) =>
+            (side == 'L' ? mf.ShoulderL : mf.ShoulderR) + mf.TorsoRot.MulV(V(0f, -0.10f, freeZ));
+
+        static void StandCollarArm(ref BodyPose me, RigPlacement place, BodyFrames mf, BodyFrames of, char side, float amt, float freeZ)
+        {
+            Vector3 grip = of.TorsoPos + of.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f));
+            float k = Smooth(amt);
+            SetArm(ref me, side, ArmReach(me, place, side, V3Lerp(StandFreeHand(mf, side, freeZ), grip, k), 0.2f, 0.3f + 0.6f * k));
+        }
+
+        static void StandSleeveArm(ref BodyPose me, RigPlacement place, BodyFrames mf, BodyFrames of,
+                                   char side, char oppSide, StandingSide s, float outSign, float freeZ)
+        {
+            Vector3 osh = oppSide == 'L' ? of.ShoulderL : of.ShoulderR;
+            Vector3 elbow = osh + ((oppSide == 'L' ? of.BicepL : of.BicepR) - osh) * 2f;
+            Vector3 grip = V3Lerp(elbow, oppSide == 'L' ? of.HandL : of.HandR, 0.2f) + V(outSign * 0.045f, -0.02f, 0f);
+            float k = Smooth(s.Sleeve);
+            float fk = Smooth(s.Frame) * (1f - k);
+            // The stiff arm lands on the front of that same shoulder, outside the
+            // arm that is reaching for the collar.
+            Vector3 post = osh + V(outSign * 0.03f, -0.02f, outSign * -0.09f);
+            SetArm(ref me, side, ArmReach(me, place, side, V3Lerp(V3Lerp(StandFreeHand(mf, side, freeZ), grip, k), post, fk), 0.2f, 0.3f + 0.6f * k));
+        }
+
         public static ScenePoses ComputeStandingPoses(float tMs, float gap, StandingSide a, StandingSide b)
         {
             RigPlacement B = BottomPlacement, T = TopPlacement;
@@ -401,10 +425,19 @@ namespace BJJSimulator.Platform
             float wz = gap / 2f + 0.01f;
             float uz = -gap / 2f + 0.01f;
 
+            // At the edge of gripping range the collar is out of arm's length:
+            // whoever is reaching leans in for it. With both dropped low at close
+            // range the heads go past each other instead of through each other.
+            float far = Clamp01((gap - 0.78f) / 0.17f);
+            float aLean = 0.16f * far * Smooth(Mathf.Max(a.Collar, a.Sleeve));
+            float bLean = 0.16f * far * Smooth(Mathf.Max(b.Collar, b.Sleeve));
+            float duck = 0.22f * a.Low * b.Low * Clamp01((1.0f - gap) / 0.3f);
+
             u.PelvisY = 0.86f - 0.15f * b.Low - 0.02f * b.Walk * Mathf.Abs(Mathf.Sin(b.Stride));
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = 0f;
-            u.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * b.Low;
+            u.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * b.Low + bLean;
+            u.TorsoRoll = duck;
             u.HeadPitch = 0.3f;
             for (int i = 0; i < 2; i++)
             {
@@ -418,7 +451,8 @@ namespace BJJSimulator.Platform
             w.PelvisY = 0.86f - 0.15f * a.Low - 0.02f * a.Walk * Mathf.Abs(Mathf.Sin(a.Stride));
             w.PelvisZ = wz;
             w.PelvisPitch = 0f;
-            w.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * a.Low;
+            w.TorsoPitch = Lerp(0.10f, 0.25f, near) + 0.30f * a.Low + aLean;
+            w.TorsoRoll = duck;
             w.HeadPitch = -0.2f;
             char px = PlusXSide(w, B);
             for (int i = 0; i < 2; i++)
@@ -432,37 +466,20 @@ namespace BJJSimulator.Platform
                 SetLeg(ref w, side, LegReach(w, B, side, ankle, V(sx * 0.30f, lead ? -0.2f : 0.2f, wz - 0.6f)));
             }
 
+            // The collar hands go first; each sleeve hand then closes on the
+            // elbow of the opponent's collar arm where that arm actually is.
             BodyFrames uf = ComputeBodyFrames(u, T);
             BodyFrames wf = ComputeBodyFrames(w, B);
-            for (int i = 0; i < 2; i++)
-            {
-                char side = i == 0 ? px : Other(px);
-                bool collarHand = i == 0;
-                Vector3 sh = side == 'L' ? wf.ShoulderL : wf.ShoulderR;
-                Vector3 free = sh + wf.TorsoRot.MulV(V(0f, -0.10f, 0.30f));
-                Vector3 grip = collarHand
-                    ? uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
-                    : (uf.ShoulderL.x < 0f ? uf.ShoulderL : uf.ShoulderR) + V(0f, -0.22f, 0.08f);
-                float k = Smooth(collarHand ? a.Collar : a.Sleeve);
-                float fk = collarHand ? 0f : Smooth(a.Frame) * (1f - k);
-                Vector3 post = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.10f, 0.42f, 0.12f));
-                SetArm(ref w, side, ArmReach(w, B, side, V3Lerp(V3Lerp(free, grip, k), post, fk), 0.2f, 0.3f + 0.6f * k));
-            }
             char upx = PlusXSide(u, T);
-            for (int i = 0; i < 2; i++)
-            {
-                char side = i == 0 ? upx : Other(upx);
-                bool collarHand = i == 1;
-                Vector3 sh = side == 'L' ? uf.ShoulderL : uf.ShoulderR;
-                Vector3 free = sh + uf.TorsoRot.MulV(V(0f, -0.10f, 0.30f));
-                Vector3 grip = collarHand
-                    ? wf.TorsoPos + wf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
-                    : (wf.ShoulderL.x > 0f ? wf.ShoulderL : wf.ShoulderR) + V(0f, -0.22f, -0.08f);
-                float k = Smooth(collarHand ? b.Collar : b.Sleeve);
-                float fk = collarHand ? 0f : Smooth(b.Frame) * (1f - k);
-                Vector3 post = wf.TorsoPos + wf.TorsoRot.MulV(V(-0.10f, 0.42f, 0.12f));
-                SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(V3Lerp(free, grip, k), post, fk), 0.2f, 0.3f + 0.6f * k));
-            }
+            char wCollar = px;
+            char uCollar = Other(upx);
+            float freeZ = Lerp(0.30f, 0.16f, Clamp01((0.95f - gap) / 0.33f));
+            StandCollarArm(ref w, B, wf, uf, wCollar, a.Collar, freeZ);
+            StandCollarArm(ref u, T, uf, wf, uCollar, b.Collar, freeZ);
+            BodyFrames uf2 = ComputeBodyFrames(u, T);
+            BodyFrames wf2 = ComputeBodyFrames(w, B);
+            StandSleeveArm(ref w, B, wf, uf2, Other(px), uCollar, a, -1f, freeZ);
+            StandSleeveArm(ref u, T, uf, wf2, upx, wCollar, b, 1f, freeZ);
             return new ScenePoses { Bottom = w, Top = u };
         }
 

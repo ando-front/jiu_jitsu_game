@@ -433,9 +433,12 @@ const lockedDir = (v: V3): V3 => rebaseDir(v, SUPINE_LOCKED_PITCH);
 // Locked / unlocked pairs are solved for the grounded base directly (tools/
 // pose_probe.ts): locked — knees high on the opponent's flanks, ankles crossing
 // behind their back; unlocked — knees flared, soles on the front of their hips.
+// Locked pair re-solved 2026-12-29 with tools/contact_report.ts: the old one ran
+// the shins through the opponent's waist (13 cm deep); now the thighs lie on the
+// flanks, the shins pass behind the back and the ankles meet at the midline.
 const LEG_DIR_LOCKED = Object.freeze({
-  thigh: [0.49, -0.68, 0.55] as V3,
-  shin: [-0.88, -0.30, -0.37] as V3,
+  thigh: [0.36, -0.80, 0.49] as V3,
+  shin: [-0.72, -0.52, -0.46] as V3,
 });
 const LEG_DIR_UNLOCKED = Object.freeze({
   thigh: [0.58, 0.15, 0.80] as V3,
@@ -1908,10 +1911,18 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
   const uz = -gap / 2 + 0.01;
 
   const aLow = a.low ?? 0, bLow = b.low ?? 0;
+  // At the edge of gripping range the collar is out of arm's length: whoever
+  // is reaching leans in for it. With both dropped low at close range the
+  // heads go past each other (ear to ear) instead of through each other.
+  const far = clamp01((gap - 0.78) / 0.17);
+  const aLean = 0.16 * far * ease(Math.max(a.collar, a.sleeve));
+  const bLean = 0.16 * far * ease(Math.max(b.collar, b.sleeve));
+  const duck = 0.22 * aLow * bLow * clamp01((1.0 - gap) / 0.3);
   u.pelvisY = 0.86 - 0.15 * bLow - 0.02 * b.walk * Math.abs(Math.sin(b.stride));
   u.pelvisZ = topZ(uz);
   u.pelvisPitch = 0;
-  u.torsoPitch = mix(0.10, 0.25, near) + 0.30 * bLow;
+  u.torsoPitch = mix(0.10, 0.25, near) + 0.30 * bLow + bLean;
+  u.torsoRoll = duck;
   u.headPitch = 0.3;
   for (const sx of [-1, 1]) {
     const side: "L" | "R" = sx < 0 ? "L" : "R";
@@ -1923,7 +1934,8 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
   w.pelvisY = 0.86 - 0.15 * aLow - 0.02 * a.walk * Math.abs(Math.sin(a.stride));
   w.pelvisZ = wz;
   w.pelvisPitch = 0;
-  w.torsoPitch = mix(0.10, 0.25, near) + 0.30 * aLow;
+  w.torsoPitch = mix(0.10, 0.25, near) + 0.30 * aLow + aLean;
+  w.torsoRoll = duck;
   w.headPitch = -0.2;
   const px = plusXSide(w, B);
   for (const side of [px, other(px)]) {
@@ -1936,33 +1948,43 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
   }
 
   // Hands: up in front of the own chest, or on the opponent's collar / sleeve.
+  // The collar hands go first; each sleeve hand then closes on the elbow of
+  // the opponent's collar arm where that arm actually is, so the grip stays
+  // on the sleeve at every gap and stance. Up close the free hands stay
+  // nearer the own chest so the two pairs of forearms do not cross.
   const uf = computeBodyFrames(u, T);
   const wf = computeBodyFrames(w, B);
-  for (const side of [px, other(px)]) {
-    const collarHand = side === px;
-    const sh = side === "L" ? wf.shoulderL : wf.shoulderR;
-    const free = v3add(sh, m3MulV(wf.torsoRot, [0, -0.10, 0.30]));
-    const grip: V3 = collarHand
-      ? v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.06, 0.44, 0.11]))
-      : v3add(uf.shoulderL[0] < 0 ? uf.shoulderL : uf.shoulderR, [0, -0.22, 0.08]);
-    const k = ease(collarHand ? a.collar : a.sleeve);
-    const fk = collarHand ? 0 : ease(a.frame ?? 0) * (1 - k);
-    const post = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [-0.10, 0.42, 0.12]));
-    w[armKey(side)] = armReach(w, B, side, mix3(mix3(free, grip, k), post, fk), 0.2, 0.3 + 0.6 * k);
-  }
   const upx = plusXSide(u, T);
-  for (const side of [upx, other(upx)]) {
-    const collarHand = side !== upx;
-    const sh = side === "L" ? uf.shoulderL : uf.shoulderR;
-    const free = v3add(sh, m3MulV(uf.torsoRot, [0, -0.10, 0.30]));
-    const grip: V3 = collarHand
-      ? v3add(wf.torsoPos, m3MulV(wf.torsoRot, [0.06, 0.44, 0.11]))
-      : v3add(wf.shoulderL[0] > 0 ? wf.shoulderL : wf.shoulderR, [0, -0.22, -0.08]);
-    const k = ease(collarHand ? b.collar : b.sleeve);
-    const fk = collarHand ? 0 : ease(b.frame ?? 0) * (1 - k);
-    const post = v3add(wf.torsoPos, m3MulV(wf.torsoRot, [-0.10, 0.42, 0.12]));
-    u[armKey(side)] = armReach(u, T, side, mix3(mix3(free, grip, k), post, fk), 0.2, 0.3 + 0.6 * k);
-  }
+  const wCollar = px;
+  const uCollar = other(upx);
+  const freeZ = mix(0.30, 0.16, clamp01((0.95 - gap) / 0.33));
+  const freeHand = (mf: BodyFrames, side: "L" | "R"): V3 =>
+    v3add(side === "L" ? mf.shoulderL : mf.shoulderR, m3MulV(mf.torsoRot, [0, -0.10, freeZ]));
+  const collarArm = (me: Draft, place: RigPlacement, mf: BodyFrames, of: BodyFrames, side: "L" | "R", amt: number): void => {
+    const grip = v3add(of.torsoPos, m3MulV(of.torsoRot, [0.06, 0.44, 0.11]));
+    const k = ease(amt);
+    me[armKey(side)] = armReach(me, place, side, mix3(freeHand(mf, side), grip, k), 0.2, 0.3 + 0.6 * k);
+  };
+  collarArm(w, B, wf, uf, wCollar, a.collar);
+  collarArm(u, T, uf, wf, uCollar, b.collar);
+  const uf2 = computeBodyFrames(u, T);
+  const wf2 = computeBodyFrames(w, B);
+  const sleeveArm = (
+    me: Draft, place: RigPlacement, mf: BodyFrames, of: BodyFrames,
+    side: "L" | "R", oppSide: "L" | "R", s: StandingSide, out: number,
+  ): void => {
+    const osh = oppSide === "L" ? of.shoulderL : of.shoulderR;
+    const elbow = v3add(osh, v3scale(v3sub(oppSide === "L" ? of.bicepL : of.bicepR, osh), 2));
+    const grip = v3add(mix3(elbow, oppSide === "L" ? of.handL : of.handR, 0.2), [out * 0.045, -0.02, 0]);
+    const k = ease(s.sleeve);
+    const fk = ease(s.frame ?? 0) * (1 - k);
+    // The stiff arm lands on the front of that same shoulder, outside the arm
+    // that is reaching for the collar, so the two arms run side by side.
+    const post = v3add(osh, [out * 0.03, -0.02, out * -0.09]);
+    me[armKey(side)] = armReach(me, place, side, mix3(mix3(freeHand(mf, side), grip, k), post, fk), 0.2, 0.3 + 0.6 * k);
+  };
+  sleeveArm(w, B, wf, uf2, other(px), uCollar, a, -1);
+  sleeveArm(u, T, uf, wf2, upx, wCollar, b, 1);
   return { bottom: w, top: u };
 }
 

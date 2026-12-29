@@ -459,8 +459,8 @@ namespace BJJSimulator.Platform
 
         // Solved for the grounded base: locked — knees high on the flanks, ankles
         // crossing behind the back; unlocked — knees flared, soles on the hips.
-        static readonly Vector3 LegDirLockedThigh = new Vector3(0.49f, -0.68f, 0.55f);
-        static readonly Vector3 LegDirLockedShin = new Vector3(-0.88f, -0.30f, -0.37f);
+        static readonly Vector3 LegDirLockedThigh = new Vector3(0.36f, -0.80f, 0.49f);
+        static readonly Vector3 LegDirLockedShin = new Vector3(-0.72f, -0.52f, -0.46f);
         static readonly Vector3 LegDirUnlockedThigh = new Vector3(0.58f, 0.15f, 0.80f);
         static readonly Vector3 LegDirUnlockedShin = new Vector3(-0.70f, -0.67f, -0.26f);
         static readonly Vector3 LegDirOpenThigh = new Vector3(0.62f, -0.65f, 0.35f);
