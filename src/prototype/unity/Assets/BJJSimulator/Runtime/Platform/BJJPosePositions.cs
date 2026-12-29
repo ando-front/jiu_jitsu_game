@@ -383,6 +383,80 @@ namespace BJJSimulator.Platform
             return new ScenePoses { Bottom = a, Top = d };
         }
 
+        // Free standing phase (match_rules_v1 §7). Mirrors computeStandingPoses
+        // in pose.ts: `gap` metres pelvis to pelvis, each side with a sleeve and
+        // a collar reach (0..1) and a gait (stride radians, walk 0..1).
+        public struct StandingSide { public float Sleeve, Collar, Stride, Walk; }
+        public static ScenePoses ComputeStandingPoses(float tMs, float gap, StandingSide a, StandingSide b)
+        {
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
+            BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+            float near = Clamp01((1.3f - gap) / 0.5f);
+            float wz = gap / 2f + 0.01f;
+            float uz = -gap / 2f + 0.01f;
+
+            u.PelvisY = 0.86f - 0.02f * b.Walk * Mathf.Abs(Mathf.Sin(b.Stride));
+            u.PelvisZ = TopZ(uz);
+            u.PelvisPitch = 0f;
+            u.TorsoPitch = Lerp(0.10f, 0.25f, near);
+            u.HeadPitch = 0.3f;
+            for (int i = 0; i < 2; i++)
+            {
+                float sx = i == 0 ? -1f : 1f;
+                char side = i == 0 ? 'L' : 'R';
+                float step = Mathf.Sin(b.Stride) * sx * 0.10f * b.Walk;
+                float lift = Mathf.Max(0f, Mathf.Cos(b.Stride) * sx) * 0.07f * b.Walk;
+                SetLeg(ref u, side, LegReach(u, T, side, V(sx * 0.18f, 0.07f + lift, uz - 0.02f + step), V(sx * 0.30f, 0.9f, uz + 0.5f)));
+            }
+
+            w.PelvisY = 0.86f - 0.02f * a.Walk * Mathf.Abs(Mathf.Sin(a.Stride));
+            w.PelvisZ = wz;
+            w.PelvisPitch = 0f;
+            w.TorsoPitch = Lerp(0.10f, 0.25f, near);
+            w.HeadPitch = -0.2f;
+            char px = PlusXSide(w, B);
+            for (int i = 0; i < 2; i++)
+            {
+                char side = i == 0 ? px : Other(px);
+                float sx = i == 0 ? 1f : -1f;
+                bool lead = sx < 0f;
+                float step = Mathf.Sin(a.Stride) * sx * 0.10f * a.Walk;
+                float lift = Mathf.Max(0f, Mathf.Cos(a.Stride) * sx) * 0.07f * a.Walk;
+                Vector3 ankle = V(sx * 0.17f, 0.07f + lift, wz + (lead ? -0.04f : 0.08f) + step);
+                SetLeg(ref w, side, LegReach(w, B, side, ankle, V(sx * 0.30f, lead ? -0.2f : 0.2f, wz - 0.6f)));
+            }
+
+            BodyFrames uf = ComputeBodyFrames(u, T);
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            for (int i = 0; i < 2; i++)
+            {
+                char side = i == 0 ? px : Other(px);
+                bool collarHand = i == 0;
+                Vector3 sh = side == 'L' ? wf.ShoulderL : wf.ShoulderR;
+                Vector3 free = sh + wf.TorsoRot.MulV(V(0f, -0.10f, 0.30f));
+                Vector3 grip = collarHand
+                    ? uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
+                    : (uf.ShoulderL.x < 0f ? uf.ShoulderL : uf.ShoulderR) + V(0f, -0.22f, 0.08f);
+                float k = Smooth(collarHand ? a.Collar : a.Sleeve);
+                SetArm(ref w, side, ArmReach(w, B, side, V3Lerp(free, grip, k), 0.2f, 0.3f + 0.6f * k));
+            }
+            char upx = PlusXSide(u, T);
+            for (int i = 0; i < 2; i++)
+            {
+                char side = i == 0 ? upx : Other(upx);
+                bool collarHand = i == 1;
+                Vector3 sh = side == 'L' ? uf.ShoulderL : uf.ShoulderR;
+                Vector3 free = sh + uf.TorsoRot.MulV(V(0f, -0.10f, 0.30f));
+                Vector3 grip = collarHand
+                    ? wf.TorsoPos + wf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
+                    : (wf.ShoulderL.x > 0f ? wf.ShoulderL : wf.ShoulderR) + V(0f, -0.22f, -0.08f);
+                float k = Smooth(collarHand ? b.Collar : b.Sleeve);
+                SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(free, grip, k), 0.2f, 0.3f + 0.6f * k));
+            }
+            return new ScenePoses { Bottom = w, Top = u };
+        }
+
         // Double-leg takedown. 0 = standing apart; 0.3 = level change; 0.55 =
         // knee down between the feet, arms round both legs; 1 = the opponent on
         // their back, the attacker over their hips on both knees.

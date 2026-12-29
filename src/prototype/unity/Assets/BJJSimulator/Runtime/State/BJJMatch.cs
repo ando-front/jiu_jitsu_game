@@ -219,6 +219,9 @@ namespace BJJSimulator
                 case StandEventKind.GuardPulled:   // no points for pulling guard
                     Worked(ref m, e.By);
                     break;
+                case StandEventKind.OutOfBounds:   // stopped and restarted in the centre
+                    calls.Add(new RefCall { Kind = RefCallKind.Parou });
+                    break;
             }
             return m;
         }

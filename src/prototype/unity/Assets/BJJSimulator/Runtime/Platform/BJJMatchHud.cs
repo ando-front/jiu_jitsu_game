@@ -75,8 +75,9 @@ namespace BJJSimulator.Platform
             string hint = _mgr.StandHint;
             if (hint.Length > 0)
             {
-                float hw = Mathf.Min(Screen.width - 40f, 620f);
-                GUI.Box(new Rect((Screen.width - hw) * 0.5f, Screen.height - 46f, hw, 34f), hint, _callStyle);
+                float hw = Mathf.Min(Screen.width - 40f, 760f);
+                float hh = hint.IndexOf('\n') >= 0 ? 62f : 34f;
+                GUI.Box(new Rect((Screen.width - hw) * 0.5f, Screen.height - hh - 12f, hw, hh), hint, _callStyle);
             }
 
             // Submission fight: how close the hold is to a tap.

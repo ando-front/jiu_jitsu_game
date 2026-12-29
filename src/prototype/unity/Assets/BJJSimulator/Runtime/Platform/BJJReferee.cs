@@ -108,7 +108,7 @@ namespace BJJSimulator.Platform
             if (_body.gameObject.activeSelf != show) _body.gameObject.SetActive(show);
             if (!show) { _placed = false; return; }
 
-            if (!_placed) Place();
+            Follow();
             if (Time.time > _gestureUntil) SetIdle();
 
             float k = 1f - Mathf.Exp(-12f * Time.deltaTime);
@@ -120,7 +120,28 @@ namespace BJJSimulator.Platform
             Aim(_lowerR, _handR,  _cur[3]);
         }
 
-        // Behind the fighters as the camera sees them, facing the camera.
+        Vector3 _matPos;
+
+        // Behind the fighters as the camera sees them, facing them. He walks
+        // after the pair as they move over the mat.
+        void Follow()
+        {
+            Camera cam = Camera.main;
+            if (cam == null) return;
+            Vector3 centre = new Vector3(0f, 0f, 0.40f);
+            Vector3 away = centre - cam.transform.position; away.y = 0f;
+            if (away.sqrMagnitude < 1e-4f) away = Vector3.forward;
+            away.Normalize();
+            Vector3 side = Vector3.Cross(Vector3.up, away);
+            Vector3 want = BJJStage.RigToMat(centre + away * StandOff + side * SideStep);
+            if (!_placed || (want - _matPos).sqrMagnitude > 9f) { _matPos = want; if (!_placed) Place(); }
+            else _matPos = Vector3.MoveTowards(_matPos, want, 1.6f * Time.deltaTime);
+            Vector3 p = BJJStage.MatToRig(_matPos); p.y = 0f;
+            _body.position = p;
+            Vector3 look = centre - p; look.y = 0f;
+            if (look.sqrMagnitude > 1e-4f) _body.rotation = Quaternion.LookRotation(look, Vector3.up);
+        }
+
         void Place()
         {
             Camera cam = Camera.main;

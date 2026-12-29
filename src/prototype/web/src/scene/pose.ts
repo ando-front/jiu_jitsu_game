@@ -1884,6 +1884,76 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
   return { bottom: w, top: u };
 }
 
+// Free standing phase (match_rules_v1 §7): both on their feet `gap` metres
+// apart (pelvis to pelvis), each with a sleeve hand and a collar hand that
+// reach for the opponent (0 = hands up in front, 1 = gripping), and a gait
+// (stride phase in radians, walk 0..1). The pair is symmetric under a half
+// turn, so either body can be the one that then shoots or pulls.
+export interface StandingSide { sleeve: number; collar: number; stride: number; walk: number }
+const STAND_REST: StandingSide = { sleeve: 0, collar: 0, stride: 0, walk: 0 };
+export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = STAND_REST, b: StandingSide = STAND_REST): ScenePoses {
+  const B = BOTTOM_PLACEMENT;
+  const T = TOP_PLACEMENT;
+  const w = neutralDraft(breathOscillator(tMs, 0.5), kneelLeg(0.44));
+  const u = neutralDraft(breathOscillator(tMs, 0.45, Math.PI * 0.6), kneelLeg(0.44));
+  const near = clamp01((1.3 - gap) / 0.5);
+  const wz = gap / 2 + 0.01;
+  const uz = -gap / 2 + 0.01;
+
+  u.pelvisY = 0.86 - 0.02 * b.walk * Math.abs(Math.sin(b.stride));
+  u.pelvisZ = topZ(uz);
+  u.pelvisPitch = 0;
+  u.torsoPitch = mix(0.10, 0.25, near);
+  u.headPitch = 0.3;
+  for (const sx of [-1, 1]) {
+    const side: "L" | "R" = sx < 0 ? "L" : "R";
+    const step = Math.sin(b.stride) * sx * 0.10 * b.walk;
+    const lift = Math.max(0, Math.cos(b.stride) * sx) * 0.07 * b.walk;
+    u[legKey(side)] = legReach(u, T, side, [sx * 0.18, 0.07 + lift, uz - 0.02 + step], [sx * 0.30, 0.9, uz + 0.5]);
+  }
+
+  w.pelvisY = 0.86 - 0.02 * a.walk * Math.abs(Math.sin(a.stride));
+  w.pelvisZ = wz;
+  w.pelvisPitch = 0;
+  w.torsoPitch = mix(0.10, 0.25, near);
+  w.headPitch = -0.2;
+  const px = plusXSide(w, B);
+  for (const side of [px, other(px)]) {
+    const sx = side === px ? 1 : -1;
+    const lead = sx < 0;
+    const step = Math.sin(a.stride) * sx * 0.10 * a.walk;
+    const lift = Math.max(0, Math.cos(a.stride) * sx) * 0.07 * a.walk;
+    const ankle: V3 = [sx * 0.17, 0.07 + lift, wz + (lead ? -0.04 : 0.08) + step];
+    w[legKey(side)] = legReach(w, B, side, ankle, [sx * 0.30, lead ? -0.2 : 0.2, wz - 0.6]);
+  }
+
+  // Hands: up in front of the own chest, or on the opponent's collar / sleeve.
+  const uf = computeBodyFrames(u, T);
+  const wf = computeBodyFrames(w, B);
+  for (const side of [px, other(px)]) {
+    const collarHand = side === px;
+    const sh = side === "L" ? wf.shoulderL : wf.shoulderR;
+    const free = v3add(sh, m3MulV(wf.torsoRot, [0, -0.10, 0.30]));
+    const grip: V3 = collarHand
+      ? v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.06, 0.44, 0.11]))
+      : v3add(uf.shoulderL[0] < 0 ? uf.shoulderL : uf.shoulderR, [0, -0.22, 0.08]);
+    const k = ease(collarHand ? a.collar : a.sleeve);
+    w[armKey(side)] = armReach(w, B, side, mix3(free, grip, k), 0.2, 0.3 + 0.6 * k);
+  }
+  const upx = plusXSide(u, T);
+  for (const side of [upx, other(upx)]) {
+    const collarHand = side !== upx;
+    const sh = side === "L" ? uf.shoulderL : uf.shoulderR;
+    const free = v3add(sh, m3MulV(uf.torsoRot, [0, -0.10, 0.30]));
+    const grip: V3 = collarHand
+      ? v3add(wf.torsoPos, m3MulV(wf.torsoRot, [0.06, 0.44, 0.11]))
+      : v3add(wf.shoulderL[0] > 0 ? wf.shoulderL : wf.shoulderR, [0, -0.22, -0.08]);
+    const k = ease(collarHand ? b.collar : b.sleeve);
+    u[armKey(side)] = armReach(u, T, side, mix3(free, grip, k), 0.2, 0.3 + 0.6 * k);
+  }
+  return { bottom: w, top: u };
+}
+
 // Bridge-and-roll escape (upa) from under the mount. `roll` 0 = mounted;
 // 0.3 = one arm and the same-side foot trapped, the opponent hugged down
 // chest to chest; 0.3–0.75 = bridge and roll over that side, both bodies

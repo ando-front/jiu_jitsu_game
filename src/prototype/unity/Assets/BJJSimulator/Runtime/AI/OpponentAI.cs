@@ -55,7 +55,19 @@ namespace BJJSimulator
 
         private static bool Waited(GameState g, long seedMs, int salt, int minMs, int maxMs)
             => seedMs == BJJConst.SentinelTimeMs // entry time unknown → no pause
-               || g.NowMs - seedMs >= ThinkDelay(seedMs, salt, minMs, maxMs);
+               || g.NowMs - seedMs >= Scaled(ThinkDelay(seedMs, salt, minMs, maxMs));
+
+        // §4.12: how good this AI is (0 = white belt … 1 = black belt; 0.5 = the
+        // tuned default). Set at the top of OpponentIntentFor for the call in progress.
+        private static float _skill = 0.5f;
+        private static float DelayFactor => _skill <= 0.5f ? 1.6f - 1.2f * _skill : 1.0f - 0.6f * (_skill - 0.5f);
+        private static long Scaled(long ms) => (long)(ms * (double)DelayFactor);
+        // Noticing a cut scales by a quarter of that: at the full factor a white belt
+        // would lose every grip (the cut resolves at 1500 ms) and never attack at all.
+        private static long ScaledMild(long ms) => (long)(ms * (1.0 + ((double)DelayFactor - 1.0) * 0.25));
+        private static int ReadChance    => 2 + (int)System.Math.Floor(6f * _skill + 0.5f);   // counter reads, out of 10
+        private static int MisreadChance => 5 - (int)System.Math.Floor(4f * _skill + 0.5f);   // push misreads, out of 10
+        private static int SquareChance  => 3 + (int)System.Math.Floor(6f * _skill + 0.5f);   // hip turns answered, out of 10
 
         private const long RecoveryCycleMs = 3000, RecoveryOnMs = 1800;
 
@@ -74,7 +86,7 @@ namespace BJJSimulator
             float side = IsSleeveGrip(g.Bottom.LeftHand) ? -1f : IsSleeveGrip(g.Bottom.RightHand) ? 1f : 0f;
             if (!footOff || side == 0f || g.Guard != GuardState.Closed || d.Hip.WeightLateral != 0f) return d;
             if (g.Top.PostureBreak.X * side < -0.1f) return d;        // already on the far side
-            if (ThinkDelay(g.NowMs / RecoveryCycleMs, 18, 0, 10) >= 6) return d;
+            if (ThinkDelay(g.NowMs / RecoveryCycleMs, 18, 0, 10) >= SquareChance) return d;
             d.Hip = new TopHipIntent { WeightForward = d.Hip.WeightForward, WeightLateral = side };
             return d;
         }
@@ -94,7 +106,7 @@ namespace BJJSimulator
         {
             if (enteredMs == BJJConst.SentinelTimeMs) return true; // entry time unknown
             long since = g.NowMs - enteredMs;
-            long d = ThinkDelay(enteredMs, 9, 400, 1100);
+            long d = Scaled(ThinkDelay(enteredMs, 9, 400, 1100));
             // A second go once the first cut has run its 1.5 s.
             return (since >= d && since < d + 250) || (since >= d + 1700 && since < d + 1950);
         }
@@ -111,7 +123,7 @@ namespace BJJSimulator
         private const float CutLooseGrip = 0.45f;
         private static bool CutUnnoticed(GameState g, CutAttemptSlot slot, HandSide side)
             => slot.Kind == CutSlotKind.InProgress && slot.TargetAttackerSide == side &&
-               g.NowMs - slot.StartedMs < ThinkDelay(slot.StartedMs, 8, 900, 1750);
+               g.NowMs - slot.StartedMs < ScaledMild(ThinkDelay(slot.StartedMs, 8, 900, 1750));
         private static float AiGripHand(GameState g, HandSide side)
         {
             float b = AiGrip(g);
@@ -174,11 +186,12 @@ namespace BJJSimulator
             => h.State == HandState.Gripped && g.CounterWindow.StateEnteredMs - h.StateEnteredMs >= 800;
         private static bool ReadTheAttack(GameState g)
             // Even a telegraphed attack is read only half the time.
-            => ThinkDelay(g.CounterWindow.StateEnteredMs, 14, 0, 10) < 5 &&
+            => ThinkDelay(g.CounterWindow.StateEnteredMs, 14, 0, 10) < ReadChance &&
                (Seen(g, g.Bottom.LeftHand) || Seen(g, g.Bottom.RightHand));
 
-        public static AIOutput OpponentIntentFor(GameState game, AIOutputRole role)
+        public static AIOutput OpponentIntentFor(GameState game, AIOutputRole role, float skill = 0.5f)
         {
+            _skill = skill < 0f ? 0f : skill > 1f ? 1f : skill;
             if (role == AIOutputRole.Top)
             {
                 CounterTechnique? counterCommit = null;
@@ -230,7 +243,7 @@ namespace BJJSimulator
             {
                 // protocol_layer_v1 §3: posturing up into a push hands over the hip bump.
                 // Read the push and base out instead — but misread it 3 bursts in 10.
-                bool misread = ThinkDelay(g.NowMs / RecoveryCycleMs, 13, 0, 10) < 3;
+                bool misread = ThinkDelay(g.NowMs / RecoveryCycleMs, 13, 0, 10) < MisreadChance;
                 if (g.Sustained.HipPushMs >= 200f && !misread)
                     return new DefenseIntent
                     {

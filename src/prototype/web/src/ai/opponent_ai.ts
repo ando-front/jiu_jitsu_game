@@ -49,9 +49,27 @@ export function thinkDelay(seedMs: number, salt: number, minMs: number, maxMs: n
   return minMs + s;
 }
 
+// §4.12: how good this AI is (0 = white belt … 1 = black belt; 0.5 = the tuned
+// default). Set at the top of opponentIntent for the call in progress.
+let SKILL = 0.5;
+function delayFactor(): number {
+  return SKILL <= 0.5 ? 1.6 - 1.2 * SKILL : 1.0 - 0.6 * (SKILL - 0.5);
+}
+function scaled(ms: number): number {
+  return Math.trunc(ms * delayFactor());
+}
+// Noticing a cut scales by a quarter of that: at the full factor a white belt
+// would lose every grip (the cut resolves at 1500 ms) and never attack at all.
+function scaledMild(ms: number): number {
+  return Math.trunc(ms * (1 + (delayFactor() - 1) * 0.25));
+}
+const readChance = () => 2 + Math.floor(6 * SKILL + 0.5);      // counter reads, out of 10
+const misreadChance = () => 5 - Math.floor(4 * SKILL + 0.5);   // push misreads, out of 10
+const squareChance = () => 3 + Math.floor(6 * SKILL + 0.5);    // hip turns answered, out of 10
+
 function waited(g: GameState, seedMs: number, salt: number, minMs: number, maxMs: number): boolean {
   if (!Number.isFinite(seedMs)) return true; // entry time unknown (sentinel) → no pause
-  return g.nowMs - seedMs >= thinkDelay(seedMs, salt, minMs, maxMs);
+  return g.nowMs - seedMs >= scaled(thinkDelay(seedMs, salt, minMs, maxMs));
 }
 
 const RECOVERY_CYCLE_MS = 3000;
@@ -62,7 +80,7 @@ const RECOVERY_ON_MS = 1800;
 function cutChance(g: GameState, enteredMs: number): boolean {
   if (!Number.isFinite(enteredMs)) return true; // entry time unknown (sentinel)
   const since = g.nowMs - enteredMs;
-  const d = thinkDelay(enteredMs, 9, 400, 1100);
+  const d = scaled(thinkDelay(enteredMs, 9, 400, 1100));
   // A second go once the first cut has run its 1.5 s.
   return (since >= d && since < d + 250) || (since >= d + 1700 && since < d + 1950);
 }
@@ -83,7 +101,7 @@ function aiGripHand(g: GameState, side: "L" | "R"): number {
   const base = aiGrip(g);
   for (const slot of [g.cutAttempts.left, g.cutAttempts.right]) {
     if (slot.kind === "IN_PROGRESS" && slot.targetAttackerSide === side &&
-        g.nowMs - slot.startedMs < thinkDelay(slot.startedMs, 8, 900, 1750)) {
+        g.nowMs - slot.startedMs < scaledMild(thinkDelay(slot.startedMs, 8, 900, 1750))) {
       return Math.min(base, CUT_LOOSE_GRIP);
     }
   }
@@ -139,12 +157,13 @@ function readTheAttack(g: GameState): boolean {
   const seen = (h: GameState["bottom"]["leftHand"]) =>
     h.state === "GRIPPED" && g.counterWindow.stateEnteredMs - h.stateEnteredMs >= 800;
   // Even a telegraphed attack is read only half the time.
-  if (thinkDelay(g.counterWindow.stateEnteredMs, 14, 0, 10) >= 5) return false;
+  if (thinkDelay(g.counterWindow.stateEnteredMs, 14, 0, 10) >= readChance()) return false;
   return seen(g.bottom.leftHand) || seen(g.bottom.rightHand);
 }
 
 // Main entry.
-export function opponentIntent(game: GameState, role: "Bottom" | "Top"): AIOutput {
+export function opponentIntent(game: GameState, role: "Bottom" | "Top", skill = 0.5): AIOutput {
+  SKILL = Math.max(0, Math.min(1, skill));
   if (role === "Top") {
     const counterCommit = counterCommitReady(game) ? game.counterWindow.candidates[0]! : null;
     return { role: "Top", defense: guarded(game, topDecide(game)), confirmedCounter: counterCommit };
@@ -176,7 +195,7 @@ function squaredUp(g: GameState, d: DefenseIntent): DefenseIntent {
   const side = isSleeve(g.bottom.leftHand) ? -1 : isSleeve(g.bottom.rightHand) ? 1 : 0;
   if (!footOff || side === 0 || g.guard !== "CLOSED" || d.hip.weight_lateral !== 0) return d;
   if (g.top.postureBreak.x * side < -0.1) return d;                 // already on the far side
-  if (thinkDelay(Math.trunc(Math.trunc(g.nowMs) / RECOVERY_CYCLE_MS), 18, 0, 10) >= 6) return d;
+  if (thinkDelay(Math.trunc(Math.trunc(g.nowMs) / RECOVERY_CYCLE_MS), 18, 0, 10) >= squareChance()) return d;
   return Object.freeze({ ...d, hip: { weight_forward: d.hip.weight_forward, weight_lateral: side } });
 }
 
@@ -203,7 +222,7 @@ function topDecide(g: GameState): DefenseIntent {
     // protocol_layer_v1 §3: posturing up into a push hands over the hip bump.
     // Read the push and base out instead — but misread it 3 bursts in 10.
     const burst = Math.trunc(Math.trunc(g.nowMs) / RECOVERY_CYCLE_MS);
-    const misread = thinkDelay(burst, 13, 0, 10) < 3;
+    const misread = thinkDelay(burst, 13, 0, 10) < misreadChance();
     if (g.sustained.hipPushMs >= 200 && !misread) {
       return Object.freeze({
         hip: { weight_forward: 0.6, weight_lateral: 0 },

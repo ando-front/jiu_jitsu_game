@@ -10,6 +10,7 @@
 //   5. Stash results so BJJDebugHud can read them next render.
 
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace BJJSimulator.Platform
 {
@@ -48,6 +49,8 @@ namespace BJJSimulator.Platform
             Mode = index == 0 ? GameMode.Practice : GameMode.Match;
             if (index > 0) Belt = (Belt)(index - 1);
             Match = MatchOps.Initial(Belt);
+            // The AI fights at the belt of the match; practice keeps the tuned default.
+            if (Provider != null) Provider.AiSkill = Mode == GameMode.Match ? (int)Belt / 4f : 0.5f;
         }
         public string ModeLabel
         {
@@ -63,6 +66,7 @@ namespace BJJSimulator.Platform
         {
             Match = MatchOps.Initial(Belt);
             _sub = default(SubmissionState);
+            BJJStage.Reset();
             if (Mode == GameMode.Match) EnterStanding();
             else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
             Call(new RefCall { Kind = RefCallKind.Combate });
@@ -85,6 +89,8 @@ namespace BJJSimulator.Platform
         private static readonly SimEvent[] NoEvents = System.Array.Empty<SimEvent>();
         private BJJSequencePlayer _player;
         private BJJHumanoidPoseBinder _binder;
+        private BJJPoseRig _rig;
+        private int _standKeysPrev;
 
         private PlayerRole EffectiveRole()
         {
@@ -106,13 +112,25 @@ namespace BJJSimulator.Platform
             {
                 if (!Standing || Lifecycle.CurrentPhase != LifecyclePhase.Active) return "";
                 var r = Lifecycle.SelectedRole;
-                if (r == PlayerRole.Spectate) return "";
-                MatchSide me = r == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
-                if (_stand.Phase == StandPhase.Neutral) return "Space タックル　／　C ガードに引き込む";
-                if (_stand.Phase == StandPhase.ShotIncoming && _stand.Actor != me) return "X でタックルを切る！";
-                return "";
+                MatchSide me = r == PlayerRole.Top ? MatchSide.Blue : MatchSide.White;
+                StandFighter I = me == MatchSide.White ? _stand.White : _stand.Blue;
+                StandFighter O = me == MatchSide.White ? _stand.Blue : _stand.White;
+                string grips = (r == PlayerRole.Spectate ? "白" : "自分") + "  袖 " + Mark(I.Sleeve) + " 襟 " + Mark(I.Collar)
+                             + "　｜　" + (r == PlayerRole.Spectate ? "青" : "相手") + "  袖 " + Mark(O.Sleeve) + " 襟 " + Mark(O.Collar)
+                             + "　｜　間合い " + _stand.Gap.ToString("F1") + " m";
+                if (r == PlayerRole.Spectate) return _stand.Phase == StandPhase.Neutral ? grips : "";
+                if (_stand.Phase == StandPhase.ShotIncoming) return _stand.Actor != me ? "X でタックルを切る！" : "タックル！";
+                if (_stand.Phase != StandPhase.Neutral) return "";
+                string keys;
+                if (_stand.Gap > StandOps.ShotRange) keys = "矢印で近づく";
+                else if (_stand.Gap > StandOps.GripRange) keys = "矢印で近づく　Space タックル";
+                else keys = "Q 袖　W 襟" + (O.Tied ? "　E 相手の握りを切る" : "") + "　Space タックル" + (I.Tied ? "　C 引き込む" : "");
+                return grips + "\n" + keys;
             }
         }
+
+        static string Mark(StandGrip g) =>
+            g.State == StandGripState.Held ? "●" : g.State == StandGripState.Reaching ? "◐" : "○";
 
         public string NextStartLabel =>
             _next == NextStart.Standing ? "立ち技から再開します" :
@@ -121,54 +139,133 @@ namespace BJJSimulator.Platform
         private void SetSwap(bool swap)
         {
             if (_binder == null) _binder = GetComponent<BJJHumanoidPoseBinder>();
-            if (_binder != null) _binder.Swap = swap;
+            if (_binder == null) return;
+            // Trading rig bodies turns the rig half way round on the mat, so
+            // each athlete keeps their place and facing.
+            if (_binder.Swap != swap && Mode == GameMode.Match) BJJStage.Yaw += 180f;
+            _binder.Swap = swap;
         }
 
         private int SequenceIndex(string id) => System.Array.IndexOf(BJJSequences.All, BJJSequences.ById(id));
 
-        private void ShowStandingNeutral()
+        public bool CameraFlipped => Mode == GameMode.Match && _binder != null && _binder.Swap;
+        public float StandGap => _stand.Gap;
+        public StandState Stand => _stand;
+
+        static float Reach(StandGrip g, long now) =>
+            g.State == StandGripState.Held ? 1f :
+            g.State == StandGripState.Reaching ? Mathf.Clamp01((now - g.SinceMs) / (float)StandOps.ReachMs) : 0f;
+
+        static BJJPose.StandingSide PoseSide(StandFighter f, long now) => new BJJPose.StandingSide
         {
-            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
-            if (_player == null) return;
-            _player.Loop = false;
-            _player.PlayFrom(SequenceIndex("double_leg"), 0f, false);
-            _player.Playing = false;
-            _player.ShowCaption = false;
+            Sleeve = Reach(f.Sleeve, now), Collar = Reach(f.Collar, now), Stride = f.Stride, Walk = f.Walk,
+        };
+
+        // Free standing: the rig stays at the origin, the stage transform says
+        // where on the mat that is (the mat, referee and camera follow it).
+        private void ShowStanding(bool snap)
+        {
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            if (_rig == null) return;
+            bool swap = _binder != null && _binder.Swap;
+            StandFighter fb = swap ? _stand.Blue : _stand.White, ft = swap ? _stand.White : _stand.Blue;
+            Vector3 pb = new Vector3(fb.X, 0f, fb.Z), pt = new Vector3(ft.X, 0f, ft.Z);
+            Vector3 axis = pb - pt;
+            float gap = Mathf.Max(axis.magnitude, 0.01f);
+            axis /= gap;
+            BJJStage.Yaw = Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg;
+            BJJStage.Origin = (pb + pt) * 0.5f - axis * 0.01f;
+            long now = NowMs();
+            _rig.SetPoseOverride(BJJPose.ComputeStandingPoses(Time.time * 1000f, gap, PoseSide(fb, now), PoseSide(ft, now)), snap);
         }
 
         private void EnterStanding()
         {
             _standing = true;
             _stand = StandOps.Initial(NowMs());
-            ShowStandingNeutral();
+            if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+            if (_player != null) _player.Stop();
+            ShowStanding(true);
+        }
+
+        // Where the pair is on the mat right now (from the rendered pelvises).
+        private Vector3 PairOnMat()
+        {
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            Vector3 mid = Vector3.zero;
+            if (_rig != null && _rig.HasRender) mid = (_rig.BottomRender.Pelvis + _rig.TopRender.Pelvis) * 0.5f;
+            mid.y = 0f;
+            return BJJStage.RigToMat(mid);
         }
 
         private void EnterGround(bool whiteIsBottom)
         {
+            Vector3 onMat = PairOnMat();
             _standing = false;
             WhiteIsBottom = whiteIsBottom;
             SetSwap(!whiteIsBottom);
             if (_player != null) _player.Stop();
+            // The guard exchange is posed around a fixed point of the rig: put
+            // that point where the pair ended up on the mat.
+            Vector3 guardMid = (BJJPose.BottomPlacement.Origin + BJJPose.TopPlacement.Origin) * 0.5f;
+            BJJStage.Origin = onMat - Quaternion.Euler(0f, BJJStage.Yaw, 0f) * guardMid;
             ResetSim(GameStateOps.InitialGameState(NowMs()));
             _lastUpdateTimeMs = NowMs();
         }
 
-        private static StandAction HumanStand(InputFrame probe)
+        // Keyboard: arrows move (relative to the screen), Q sleeve, W collar,
+        // E break; Space / C / X arrive as button edges. Pad: left stick, LT, RT, RB.
+        private StandInput HumanStand(InputFrame probe)
         {
-            if ((probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None) return StandAction.Sprawl;
-            if ((probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None) return StandAction.Shoot;
-            if ((probe.ButtonEdges & ButtonBit.BtnBreath)  != ButtonBit.None) return StandAction.PullGuard;
-            return StandAction.None;
+            var o = new StandInput();
+            var kb = Keyboard.current; var pad = Gamepad.current;
+            float mx = 0f, my = 0f; int keys = 0;
+            if (kb != null)
+            {
+                mx += (kb.rightArrowKey.isPressed ? 1f : 0f) - (kb.leftArrowKey.isPressed ? 1f : 0f);
+                my += (kb.upArrowKey.isPressed ? 1f : 0f) - (kb.downArrowKey.isPressed ? 1f : 0f);
+                if (kb.qKey.isPressed) keys |= 1;
+                if (kb.wKey.isPressed) keys |= 2;
+                if (kb.eKey.isPressed) keys |= 4;
+            }
+            if (pad != null)
+            {
+                Vector2 ls = pad.leftStick.ReadValue();
+                if (ls.sqrMagnitude > 0.04f) { mx += ls.x; my += ls.y; }
+                if (pad.leftTrigger.ReadValue() > 0.5f) keys |= 1;
+                if (pad.rightTrigger.ReadValue() > 0.5f) keys |= 2;
+                if (pad.rightShoulder.isPressed) keys |= 4;
+            }
+            int edges = keys & ~_standKeysPrev;
+            _standKeysPrev = keys;
+            o.Sleeve = (edges & 1) != 0; o.Collar = (edges & 2) != 0; o.Break = (edges & 4) != 0;
+            o.Sprawl = (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None;
+            o.Shoot  = (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None;
+            o.Pull   = (probe.ButtonEdges & ButtonBit.BtnBreath)  != ButtonBit.None;
+
+            // Screen-relative movement → rig frame → mat frame.
+            Camera cam = Camera.main;
+            Vector3 right = Vector3.right, fwd = Vector3.forward;
+            if (cam != null)
+            {
+                right = cam.transform.right; right.y = 0f; right.Normalize();
+                fwd = cam.transform.forward; fwd.y = 0f; fwd.Normalize();
+            }
+            Vector3 v = Quaternion.Euler(0f, BJJStage.Yaw, 0f) * (right * mx + fwd * my);
+            o.MoveX = v.x; o.MoveZ = v.z;
+            return o;
         }
 
         private void TickStanding(float realDt, InputFrame probe, long now)
         {
             var human = Lifecycle.SelectedRole;
-            StandAction white = human == PlayerRole.Bottom ? HumanStand(probe) : StandOps.AiAction(_stand, MatchSide.White, now);
-            StandAction blue  = human == PlayerRole.Top    ? HumanStand(probe) : StandOps.AiAction(_stand, MatchSide.Blue,  now);
+            float skill = Provider != null ? Provider.AiSkill : 0.5f;
+            StandInput white = human == PlayerRole.Bottom ? HumanStand(probe) : StandOps.AiInput(_stand, MatchSide.White, now, skill);
+            StandInput blue  = human == PlayerRole.Top    ? HumanStand(probe) : StandOps.AiInput(_stand, MatchSide.Blue,  now, skill);
 
             _standEvents.Clear();
-            _stand = StandOps.Step(_stand, white, blue, now, _standEvents);
+            _stand = StandOps.Step(_stand, white, blue, now, realDt, _standEvents);
+            if (_stand.Phase == StandPhase.Neutral) ShowStanding(false);
 
             _calls.Clear();
             Match = MatchOps.Step(Match, NoEvents, realDt, WhiteIsBottom, _calls);
@@ -201,24 +298,28 @@ namespace BJJSimulator.Platform
             {
                 case StandEventKind.ShotStarted:
                 {
+                    // When the models trade rig bodies the springs hold the other
+                    // athlete's pose: snap instead of easing out of it.
+                    bool traded = _binder != null && _binder.Swap != (e.By == MatchSide.Blue);
                     SetSwap(e.By == MatchSide.Blue);
                     var seq = BJJSequences.ById("double_leg");
                     _player.Loop = false; _player.Speed = 2f;
-                    _player.PlayFrom(SequenceIndex("double_leg"), BJJSequences.StepStartMs(seq, 1), false);
+                    _player.PlayFrom(SequenceIndex("double_leg"), BJJSequences.StepStartMs(seq, 1), traded);
                     break;
                 }
                 case StandEventKind.ShotStuffed:
-                    ShowStandingNeutral();
+                    _player.Stop();
                     break;
                 case StandEventKind.Takedown:
                     _player.Speed = 1.5f;
                     break;
                 case StandEventKind.GuardPulled:
                 {
+                    bool traded = _binder != null && _binder.Swap != (e.By == MatchSide.Blue);
                     SetSwap(e.By == MatchSide.Blue);
                     var seq = BJJSequences.ById("guard_pull");
                     _player.Loop = false; _player.Speed = 1.5f;
-                    _player.PlayFrom(SequenceIndex("guard_pull"), BJJSequences.StepStartMs(seq, 1), false);
+                    _player.PlayFrom(SequenceIndex("guard_pull"), BJJSequences.StepStartMs(seq, 1), traded);
                     break;
                 }
             }
@@ -317,6 +418,7 @@ namespace BJJSimulator.Platform
                 gameObject.AddComponent<BJJFinishDirector>();
             if (GetComponent<BJJMatchHud>() == null) gameObject.AddComponent<BJJMatchHud>();
             if (GetComponent<BJJMatchCamera>() == null) gameObject.AddComponent<BJJMatchCamera>();
+            if (GetComponent<BJJMat>() == null) gameObject.AddComponent<BJJMat>();
             if (GetComponent<BJJProtocolHud>() == null) gameObject.AddComponent<BJJProtocolHud>();
             if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJReferee>() == null)
                 gameObject.AddComponent<BJJReferee>();

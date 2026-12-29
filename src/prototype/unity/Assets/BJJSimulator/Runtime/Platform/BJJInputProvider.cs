@@ -56,6 +56,8 @@ namespace BJJSimulator.Platform
 
         // Keyboard "one move = one key" controls (protocol_layer_v1 §4). Tab
         // switches back to the classic stick-and-trigger keyboard mapping.
+        // How good the AI opponent is: 0 = white belt … 1 = black belt (opponent_ai §4.12).
+        public float AiSkill = 0.5f;
         public bool SimpleKeysEnabled = true;
         public bool SimpleKeysActive => SimpleKeysEnabled && (Gamepad.current == null || _simpleRecent);
         private SimpleKeysState _simple = SimpleKeysState.Initial;
@@ -331,7 +333,7 @@ namespace BJJSimulator.Platform
                     LastIntent = intent;
 
                     // Fetch fresh AI Top decision (so it's ready in ResolveCounterCommit).
-                    var aiTop = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Top);
+                    var aiTop = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Top, AiSkill);
                     _pendingAiTop    = aiTop;
                     _pendingAiBottom = null;
                     var defense = aiTop.Role == AIOutputRole.Top ? aiTop.Defense : DefenseIntent.Zero;
@@ -345,7 +347,7 @@ namespace BJJSimulator.Platform
                     if (SimpleKeysActive) defense = SimpleKeysOps.TopIntent(_simple, _currentGame);
                     LastDefense = defense;
 
-                    var aiBottom = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Bottom);
+                    var aiBottom = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Bottom, AiSkill);
                     _pendingAiBottom = aiBottom;
                     _pendingAiTop    = null;
                     var intent = aiBottom.Role == AIOutputRole.Bottom ? aiBottom.Intent : Intent.Zero;
@@ -354,8 +356,8 @@ namespace BJJSimulator.Platform
                 }
                 default: // Spectate
                 {
-                    var aiBottom = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Bottom);
-                    var aiTop    = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Top);
+                    var aiBottom = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Bottom, AiSkill);
+                    var aiTop    = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Top, AiSkill);
                     _pendingAiBottom = aiBottom;
                     _pendingAiTop    = aiTop;
                     var intent  = aiBottom.Role == AIOutputRole.Bottom ? aiBottom.Intent  : Intent.Zero;
