@@ -191,6 +191,7 @@ namespace BJJSimulator.Platform
         {
             ["double_leg"] = Walk((t, s) => BJJPose.ComputeTakedownPoses(t, s), 0f, 0.32f, 0.58f, 0.80f, 1f),
             ["guard_pull"] = Walk((t, s) => BJJPose.ComputeGuardPullPoses(t, s), 0f, 0.38f, 0.72f, 1f),
+            ["imanari_roll"] = Walk((t, s) => BJJPose.ComputeImanariRollPoses(t, s), 0f, 0.18f, 0.38f, 0.58f, 0.80f, 1f),
             ["triangle"] = new[]
             {
                 new P(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); })),

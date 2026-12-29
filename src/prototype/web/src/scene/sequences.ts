@@ -17,6 +17,7 @@ import {
   computeDlrGuardPoses,
   computeFinishPoses,
   computeGuardPullPoses,
+  computeImanariRollPoses,
   computeHalfGuardPoses,
   computeKneeOnBellyPoses,
   computeLassoGuardPoses,
@@ -169,6 +170,17 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       [0.58, "前の膝を相手の両足の間に踏み込んでマットに着き、両腕で相手の両膝の裏を抱える。"],
       [0.80, "頭を相手の脇腹につけ、脚を引き寄せながら前へ押し込んで倒す。", { moveMs: 700, holdMs: 400 }],
       [1, "倒れた相手の腰の上で両膝を着き、胸に手を置いて上を取る。"],
+    ]),
+  },
+  {
+    id: "imanari_roll", label: "イマナリロール", role: "下", kind: "立ち技", from: "立ち組み",
+    steps: walk(computeImanariRollPoses, [
+      [0, "握りの届かない間合いで向き合う。ねらうのは相手の前に出ている脚。"],
+      [0.18, "前足の外側へ一歩踏んで角度を作り、後ろの膝を落として沈む。内側の手を相手の膝の内側へ伸ばす。", { moveMs: 600, holdMs: 300 }],
+      [0.38, "外の手をマットに着き、頭を相手の前足の外側に入れる。首ではなく肩で回る。", { moveMs: 550, holdMs: 200 }],
+      [0.58, "肩の上で逆さになる。背中を相手の脚に向け、両脚を頭の上から振り込む。", { moveMs: 800, holdMs: 200 }],
+      [0.80, "相手の膝の下に背中で着く。外の脚を腰の前に通し、内の脚を膝の裏に掛ける。", { moveMs: 600, holdMs: 300 }],
+      [1, "足首を脇に抱え、両脚で相手の脚をはさむ。シングルレッグエックスの完成。", { moveMs: 600 }],
     ]),
   },
   {

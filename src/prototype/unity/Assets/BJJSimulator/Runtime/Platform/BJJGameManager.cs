@@ -485,7 +485,7 @@ namespace BJJSimulator.Platform
         {
             _openGuard = false; _ogNext = OgNext.None;
             LastOpenGuardEvents = System.Array.Empty<OpenGuardEvent>();
-            _standing = true;
+            _standing = true; _rolling = false;
             _stand = StandOps.Initial(NowMs());
             _stand.White.Mods = StandMods.Of(WhiteProfile, BlueProfile);
             _stand.Blue.Mods = StandMods.Of(BlueProfile, WhiteProfile);
@@ -605,8 +605,10 @@ namespace BJJSimulator.Platform
             if (Match.Over) { Lifecycle.EndSession(LifecycleEndReason.MatchDecided); return; }
 
             // The takedown / guard pull has played out: the ground exchange starts.
-            if (_stand.Phase == StandPhase.Resolving && (_player == null || _player.Finished))
+            if (_rolling) ShowRoll(false);
+            if (_stand.Phase == StandPhase.Resolving && (_rolling ? RollDone : (_player == null || _player.Finished)))
             {
+                _rolling = false;
                 bool actorOnBottom = !_stand.ActorEndsOnTop;
                 EnterGround(_stand.Actor == MatchSide.White ? actorOnBottom : !actorOnBottom);
                 // Pulled with both grips: closed guard. Pulled off a single grip:
@@ -615,7 +617,12 @@ namespace BJJSimulator.Platform
                 {
                     StandFighter puller = _stand.Actor == MatchSide.White ? _stand.White : _stand.Blue;
                     bool sl = puller.Sleeve.State == StandGripState.Held, co = puller.Collar.State == StandGripState.Held;
-                    if (_stand.LegEntry) EnterOpenGuardFormed(OpenGuardKind.SingleLegX);
+                    if (_stand.LegEntry)
+                    {
+                        // Show the guard this frame: the roll ends on exactly this picture.
+                        EnterOpenGuardFormed(OpenGuardKind.SingleLegX);
+                        ShowOpenGuard(NowMs());
+                    }
                     else if (!(sl && co)) EnterOpenGuard(sl ? 1 : 0, co);
                 }
             }
@@ -729,6 +736,55 @@ namespace BJJSimulator.Platform
         }
 
         // The sequences are authored with the rig's bottom body as the performer.
+        // The Imanari roll is driven here, not by the sequence player: it starts from the
+        // distance the fighters are really at. The stage is re-seated so that the opponent
+        // does not move when the roll's own frame (opponent at z = −0.25) takes over.
+        private bool _rolling;
+        private long _rollStartMs, _rollMissMs;
+        private float _rollGap, _rollWindowMs;
+        private const float RollEntry = 0.38f, RollRestMs = 900f, RollMissEnd = 0.80f;
+
+        private void StartRoll(MatchSide by)
+        {
+            if (_player != null) _player.Stop();
+            StandFighter fb = by == MatchSide.Blue ? _stand.Blue : _stand.White, ft = by == MatchSide.Blue ? _stand.White : _stand.Blue;
+            Vector3 pb = new Vector3(fb.X, 0f, fb.Z), pt = new Vector3(ft.X, 0f, ft.Z);
+            Vector3 axis = pb - pt;
+            _rollGap = Mathf.Max(axis.magnitude, 0.01f);
+            axis /= _rollGap;
+            BJJStage.Yaw = Mathf.Atan2(axis.x, axis.z) * Mathf.Rad2Deg;
+            BJJStage.Origin = pt + axis * 0.25f;
+            _rolling = true; _rollStartMs = NowMs(); _rollMissMs = 0;
+            _rollWindowMs = Mathf.Max(350f, _stand.ShotWindowMs);
+            ShowRoll(true);
+        }
+
+        // 0 → RollEntry while the defender can still answer, then the rest of the roll.
+        private float RollProgress()
+        {
+            float e = NowMs() - _rollStartMs;
+            float p = e < _rollWindowMs ? RollEntry * e / _rollWindowMs
+                                        : RollEntry + (1f - RollEntry) * (e - _rollWindowMs) / RollRestMs;
+            if (_rollMissMs > 0)
+            {
+                float since = NowMs() - _rollMissMs;
+                float at = RollEntry * (_rollMissMs - _rollStartMs) / _rollWindowMs;
+                p = at + (1f - RollEntry) * since / RollRestMs;
+                return Mathf.Min(p, RollMissEnd);
+            }
+            return Mathf.Clamp01(p);
+        }
+
+        private bool RollDone => !_rolling || RollProgress() >= (_rollMissMs > 0 ? RollMissEnd : 1f);
+
+        private void ShowRoll(bool snap)
+        {
+            if (_rig == null) _rig = GetComponent<BJJPoseRig>();
+            if (_rig == null) return;
+            float miss = _rollMissMs > 0 ? Mathf.Clamp01((NowMs() - _rollMissMs) / 300f) : 0f;
+            _rig.SetPoseOverride(BJJPose.ComputeImanariRollPoses(Time.time * 1000f, RollProgress(), _rollGap, miss), snap);
+        }
+
         private void PlayStandEvent(StandEvent e)
         {
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
@@ -741,9 +797,9 @@ namespace BJJSimulator.Platform
                     // athlete's pose: snap instead of easing out of it.
                     bool traded = _binder != null && _binder.Swap != (e.By == MatchSide.Blue);
                     SetSwap(e.By == MatchSide.Blue);
-                    // The Imanari roll borrows the guard pull (dropping under); the snap-down
-                    // and the foot sweep borrow the double leg until they have their own.
-                    string id = e.Attack == StandAttack.Imanari ? "guard_pull" : "double_leg";
+                    if (e.Attack == StandAttack.Imanari) { StartRoll(e.By); break; }
+                    // The snap-down and the foot sweep borrow the double leg until they have their own.
+                    string id = "double_leg";
                     var seq = BJJSequences.ById(id);
                     _player.Loop = false; _player.Speed = 2f;
                     _player.PlayFrom(SequenceIndex(id), BJJSequences.StepStartMs(seq, 1), traded);
@@ -751,6 +807,7 @@ namespace BJJSimulator.Platform
                 }
                 case StandEventKind.ShotStuffed:
                     if (e.Attack != StandAttack.Imanari) _player.Stop();
+                    else if (_rolling) _rollMissMs = NowMs();
                     break;
                 case StandEventKind.Takedown:
                     _player.Speed = 1.5f;

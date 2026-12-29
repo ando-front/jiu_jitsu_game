@@ -32,6 +32,19 @@ namespace BJJSimulator.Platform
             },
             new SequenceData
             {
+                Id = "imanari_roll", Label = "イマナリロール", Role = "下", Kind = "立ち技", From = "立ち組み",
+                Steps = new[]
+                {
+                    new StepData { Caption = "握りの届かない間合いで向き合う。ねらうのは相手の前に出ている脚。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "前足の外側へ一歩踏んで角度を作り、後ろの膝を落として沈む。内側の手を相手の膝の内側へ伸ばす。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "外の手をマットに着き、頭を相手の前足の外側に入れる。首ではなく肩で回る。", MoveMs = 550f, HoldMs = 200f, HasVia = true },
+                    new StepData { Caption = "肩の上で逆さになる。背中を相手の脚に向け、両脚を頭の上から振り込む。", MoveMs = 800f, HoldMs = 200f, HasVia = true },
+                    new StepData { Caption = "相手の膝の下に背中で着く。外の脚を腰の前に通し、内の脚を膝の裏に掛ける。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
+                    new StepData { Caption = "足首を脇に抱え、両脚で相手の脚をはさむ。シングルレッグエックスの完成。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
+                },
+            },
+            new SequenceData
+            {
                 Id = "guard_pull", Label = "ガードの引き込み", Role = "下", Kind = "立ち技", From = "立ち組み",
                 Steps = new[]
                 {
