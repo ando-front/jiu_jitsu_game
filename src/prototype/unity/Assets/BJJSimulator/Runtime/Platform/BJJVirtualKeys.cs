@@ -36,6 +36,29 @@ namespace BJJSimulator.Platform
     {
         static readonly HashSet<Key> _pad = new HashSet<Key>();
         static readonly HashSet<Key> _touch = new HashSet<Key>();
+        // Easy mode: the key the "おまかせ" button presses for the player this frame.
+        static readonly HashSet<Key> _assist = new HashSet<Key>();
+        // Easy mode is on: the on-screen controls get the おまかせ button.
+        public static bool AssistOffered;
+        public static void SetAssist(Key? k, List<Key> held)
+        {
+            _assist.Clear();
+            if (k.HasValue) _assist.Add(k.Value);
+            for (int i = 0; held != null && i < held.Count; i++) _assist.Add(held[i]);
+        }
+        // Enter on the keyboard, R3 (right stick click) on a pad, the おまかせ button on touch.
+        public static bool AssistDown
+        {
+            get
+            {
+                var kb = Keyboard.current; var pad = Gamepad.current;
+                return (kb != null && (kb[Key.Enter].isPressed || kb[Key.NumpadEnter].isPressed))
+                    || (pad != null && pad.rightStickButton.isPressed) || _touch.Contains(Key.Enter);
+            }
+        }
+        public static string AssistName =>
+            LastDevice == InputDeviceKind.Touch ? "「おまかせ」" : LastDevice == InputDeviceKind.Gamepad ? "R3（右スティック押し込み）" : "Enter";
+        public static bool KeyByName(string name, out Key k) => Names.TryGetValue(name, out k);
 
         public static InputDeviceKind LastDevice { get; private set; } =
             Application.isMobilePlatform ? InputDeviceKind.Touch : InputDeviceKind.Keyboard;
@@ -50,7 +73,7 @@ namespace BJJSimulator.Platform
         public static bool Down(Key k)
         {
             var kb = Keyboard.current;
-            return (kb != null && kb[k].isPressed) || _pad.Contains(k) || _touch.Contains(k);
+            return (kb != null && kb[k].isPressed) || _pad.Contains(k) || _touch.Contains(k) || _assist.Contains(k);
         }
 
         static PadBinding B(PadControl c, Key k) => new PadBinding(c, k);
@@ -250,7 +273,23 @@ namespace BJJSimulator.Platform
         static readonly TouchButton[] EndedTouch = { T("決定", Key.Space) };
         static readonly TouchButton[] NoTouch = new TouchButton[0];
 
+        static readonly Dictionary<InputContext, TouchButton[]> _withAssist = new Dictionary<InputContext, TouchButton[]>();
+        // The buttons drawn on screen: in easy mode the おまかせ button comes first.
         public static TouchButton[] TouchTable(InputContext ctx)
+        {
+            TouchButton[] t = BaseTouchTable(ctx);
+            bool play = ctx != InputContext.None && ctx != InputContext.Prompt && ctx != InputContext.Paused && ctx != InputContext.Ended;
+            if (!AssistOffered || !play) return t;
+            TouchButton[] w;
+            if (_withAssist.TryGetValue(ctx, out w)) return w;
+            w = new TouchButton[t.Length + 1];
+            w[0] = T("おまかせ", Key.Enter);
+            for (int i = 0; i < t.Length; i++) w[i + 1] = t[i];
+            _withAssist[ctx] = w;
+            return w;
+        }
+
+        static TouchButton[] BaseTouchTable(InputContext ctx)
         {
             switch (ctx)
             {

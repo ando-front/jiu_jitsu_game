@@ -111,6 +111,169 @@ namespace BJJSimulator.Platform
                 Until = Time.unscaledTime + 2f,
             };
         }
+        // Easy mode (match_rules_v1 §1.1): one button plays the next move of the
+        // procedure the board shows, and the opponent is slower. Normal: neither.
+        private bool _easy = true;
+        public bool Easy => _easy;
+        public void SetEasy(bool on)
+        {
+            _easy = on;
+            PlayerPrefs.SetInt("bjj.easy", on ? 1 : 0);
+            BJJVirtualKeys.AssistOffered = on;
+            ApplyAiSkill();
+        }
+        private void ApplyAiSkill()
+        {
+            if (Provider == null) return;
+            // The AI fights at the belt of the match; practice keeps the tuned default.
+            float s = Mode == GameMode.Match && !FreePlay ? (int)Belt / 4f : 0.5f;
+            // Tutorial 2: a beginner underneath, so that the cut and the pass can be learnt.
+            if (Tutorial && Course == 1) s = 0.15f;
+            else if (_easy && !Tutorial) s *= 0.5f;
+            Provider.AiSkill = s;
+        }
+        // The おまかせ button is held this frame (easy mode only).
+        public bool AssistHeld { get; private set; }
+        private float _assistAt = -9f, _assistAnswerAt = -9f;
+        private Key? _assistKey;
+        // What the button last did, in words (shown next to the hint so the move is learnt).
+        public string AssistLabel { get; private set; }
+        private string _assistPick, _assistLineName;
+        private float _assistSeenAt = -9f;
+        private string _assistAnswerKey;
+        private int _assistCount, _autoMashTick;
+        private bool _assistPrev;
+
+        // The key the next move of the player's procedure is on: first the answer
+        // to what the opponent is doing, then the next open step of the procedure
+        // the board shows. An answer is not repeated back to back, so that holding
+        // the button both defends and moves on. Direction keys are moves that are
+        // kept up ("腰を押し続ける"): they go into _assistHold and stay down.
+        private readonly System.Collections.Generic.List<Key> _assistHold = new System.Collections.Generic.List<Key>();
+        private Key? PickAssistKey(float t)
+        {
+            _assistHold.Clear();
+            InputContext ctx = CurrentInputContext;
+            bool bottom = ctx == InputContext.ClosedBottom || ctx == InputContext.OpenBottom || ctx == InputContext.PinBottom;
+            bool top = ctx == InputContext.ClosedTop || ctx == InputContext.OpenTop || ctx == InputContext.PinTop;
+            if (!bottom && !top) return null;
+            bool pin = ctx == InputContext.PinBottom || ctx == InputContext.PinTop;
+            bool og = ctx == InputContext.OpenBottom || ctx == InputContext.OpenTop;
+            long now = NowMs();
+            GameState g = CurrentGameState;
+            ProtoLine[] lines = pin ? (bottom ? PinOps.BottomLines(_pin, now) : PinOps.TopLines(_pin, now))
+                              : og ? (bottom ? OpenGuardOps.BottomLines(_og, now) : OpenGuardOps.TopLines(_og, now))
+                              : (bottom ? ProtocolOps.BottomLines(g) : ProtocolOps.TopLines(g));
+            ProtoAnswer[] answers = pin ? (bottom ? PinOps.BottomAnswers(_pin, now) : PinOps.TopAnswers(_pin, now))
+                                  : og ? (bottom ? OpenGuardOps.BottomAnswers(_og, now) : OpenGuardOps.TopAnswers(_og, now))
+                                  : (bottom ? ProtocolOps.BottomAnswers(g) : ProtocolOps.TopAnswers(g));
+            Key? pick = null;
+            Key k;
+            // The procedure: the direction keys of the step being worked on (or of the
+            // last direction step before it: "引いたまま足を開く") are held.
+            ProtoStep[] steps = null; int open = -1;
+            if (lines != null && lines.Length > 0)
+            {
+                int f = FocusIndex(lines);
+                if (f >= 0 && f < lines.Length)
+                {
+                    steps = lines[f].Steps;
+                    for (int i = 0; i < steps.Length && open < 0; i++) if (!steps[i].Done) open = i;
+                    for (int i = open; i >= 0; i--)
+                        if (AssistArrows(steps[i].Key)) break;
+                    // Closed guard: the window is open and offers a technique. Space takes it,
+                    // before anything else (the window is short).
+                    if (ctx == InputContext.ClosedBottom && g.JudgmentWindow.State == JudgmentWindowState.Open)
+                    {
+                        _assistPick = lines[f].Name + "：仕掛ける";
+                        return Key.Space;
+                    }
+                    if (open >= 0 && !AssistIsArrows(steps[open].Key))
+                    {
+                        _assistPick = lines[f].Name + "：" + steps[open].Label;
+                        if (AssistToken(steps[open].Key, out k)) pick = k;
+                    }
+                    else if (open >= 0) _assistPick = lines[f].Name + "：" + steps[open].Label;
+                }
+            }
+            for (int i = 0; answers != null && i < answers.Length; i++)
+            {
+                if (string.IsNullOrEmpty(answers[i].Key) || AssistIsArrows(answers[i].Key)) continue;
+                if (answers[i].Key == _assistAnswerKey && t - _assistAnswerAt < 1.6f) break;
+                if (!AssistToken(answers[i].Key, out k)) continue;
+                _assistAnswerKey = answers[i].Key; _assistAnswerAt = t;
+                _assistPick = answers[i].Label;
+                return k;
+            }
+            return pick;
+        }
+
+        static bool AssistIsArrows(string keys) =>
+            !string.IsNullOrEmpty(keys) && (keys.IndexOf('↑') >= 0 || keys.IndexOf('↓') >= 0 || keys.IndexOf('←') >= 0 || keys.IndexOf('→') >= 0);
+
+        // Adds the direction keys a step names ("→+↑") to the held set.
+        private bool AssistArrows(string keys)
+        {
+            if (!AssistIsArrows(keys)) return false;
+            if (keys.IndexOf('↑') >= 0) _assistHold.Add(Key.UpArrow);
+            if (keys.IndexOf('↓') >= 0) _assistHold.Add(Key.DownArrow);
+            if (keys.IndexOf('←') >= 0) _assistHold.Add(Key.LeftArrow);
+            if (keys.IndexOf('→') >= 0) _assistHold.Add(Key.RightArrow);
+            return true;
+        }
+
+        // "X / F": one of them per press, in turn.
+        private bool AssistToken(string keys, out Key k)
+        {
+            k = Key.None;
+            if (string.IsNullOrEmpty(keys)) return false;
+            string[] parts = keys.Split(new[] { " / " }, System.StringSplitOptions.None);
+            return BJJVirtualKeys.KeyByName(parts[_assistCount % parts.Length], out k);
+        }
+
+        // Grip keys latch on a press: the same one again before the hand has arrived lets go.
+        static bool AssistLatch(Key k) => k == Key.Q || k == Key.W || k == Key.E || k == Key.O || k == Key.R;
+
+        private void UpdateAssist()
+        {
+            BJJVirtualKeys.AssistOffered = _easy;
+            float t = Time.unscaledTime;
+            bool down = _easy && BJJVirtualKeys.AssistDown;
+            LifecyclePhase ph = Lifecycle.CurrentPhase;
+            AssistHeld = down && (ph == LifecyclePhase.Active || (ph == LifecyclePhase.SessionEnded && _sub.Live));
+            if (!down) _assistPrev = false;
+            Key? press = null;
+            _assistHold.Clear();
+            if (AssistHeld) _assistSeenAt = t;
+            if (AssistHeld && ph == LifecyclePhase.Active && !_standing)
+            {
+                bool edge = !_assistPrev;
+                // 0.1 s down, 0.1 s up: the next press can follow at once (a counter window is short).
+                Key? next = edge || t - _assistAt >= 0.20f ? PickAssistKey(t) : null;
+                if (next.HasValue)
+                {
+                    float gap = next == _assistKey ? (AssistLatch(next.Value) ? 1.5f : 0.45f) : 0.20f;
+                    if (edge || t - _assistAt >= gap)
+                    {
+                        _assistKey = next; _assistAt = t; _assistCount++;
+                    }
+                }
+                if (edge || t - _assistAt >= 0.20f || next.HasValue) AssistLabel = _assistPick;
+                else PickAssistHoldOnly(t);
+                if (_assistKey.HasValue && t - _assistAt < 0.10f) press = _assistKey;
+            }
+            if (down) _assistPrev = true;
+            BJJVirtualKeys.SetAssist(press, _assistHold);
+        }
+
+        // Between presses the held direction keys still have to be worked out.
+        private void PickAssistHoldOnly(float t)
+        {
+            string a = _assistAnswerKey; float at = _assistAnswerAt; string p = _assistPick;
+            PickAssistKey(t);
+            _assistAnswerKey = a; _assistAnswerAt = at; _assistPick = p;
+        }
+
         // The procedure the board shows in full: −1 = whichever has come furthest.
         private int _focus = -1;
         private bool _focusKeyPrev;
@@ -146,7 +309,14 @@ namespace BJJSimulator.Platform
             }
             if (_focus >= 0 && _focus < lines.Length) return _focus;
             int lead = ProtocolOps.Leading(lines);
-            return lead < 0 ? 0 : lead;
+            if (lead < 0) lead = 0;
+            // Easy mode: the procedure おまかせ is working on stays the one shown,
+            // instead of following whichever has come furthest.
+            if (_easy && _assistLineName != null && Time.unscaledTime - _assistSeenAt < 2f)
+                for (int i = 0; i < lines.Length; i++)
+                    if (lines[i].Name == _assistLineName) return i;
+            if (_easy && AssistHeld) _assistLineName = lines[lead].Name;
+            return lead;
         }
         public bool FocusPinned => Tutorial || _focus >= 0;
         // N: pin the next procedure (after the last one: back to automatic). In the tutorial: skip the lesson.
@@ -216,10 +386,7 @@ namespace BJJSimulator.Platform
             else if (index >= FirstMatchIndex) Belt = (Belt)(index - FirstMatchIndex);
             else Belt = Belt.Purple; // practice: the tuned default, not the last match's belt
             ResetMatchState();
-            // The AI fights at the belt of the match; practice keeps the tuned default.
-            if (Provider != null) Provider.AiSkill = Mode == GameMode.Match && !FreePlay ? (int)Belt / 4f : 0.5f;
-            // Tutorial 2: a beginner underneath, so that the cut and the pass can be learnt.
-            if (Provider != null && Tutorial && Course == 1) Provider.AiSkill = 0.15f;
+            ApplyAiSkill();
             if (PromptRow > PromptRows - 1) PromptRow = PromptRows - 1;
         }
 
@@ -248,7 +415,7 @@ namespace BJJSimulator.Platform
         // Prompt menu cursor: 0 mode, 1 role, then (match only) own weight, own
         // age, opponent's weight, opponent's age.
         public int PromptRow;
-        public int PromptRows => Tutorial ? 1 : Mode == GameMode.Match ? 6 : 2;
+        public int PromptRows => Tutorial ? 1 : Mode == GameMode.Match ? 7 : 3;
         public void PromptMove(int d) { PromptRow = Mathf.Clamp(PromptRow + d, 0, PromptRows - 1); }
         public void PromptChange(int d)
         {
@@ -256,12 +423,13 @@ namespace BJJSimulator.Platform
             {
                 case 0: SetModeIndex(ModeIndex + d); break;
                 case 1: Lifecycle.CycleRole(d); break;
-                case 2: PlayerWeight = (WeightClass)Wrap((int)PlayerWeight + d, 9); break;
-                case 3: PlayerAge = (AgeDivision)Wrap((int)PlayerAge + d, 9); break;
-                case 4: OpponentWeight = (WeightClass)Wrap((int)OpponentWeight + d, 9); break;
-                case 5: OpponentAge = (AgeDivision)Wrap((int)OpponentAge + d, 9); break;
+                case 2: SetEasy(!_easy); break;
+                case 3: PlayerWeight = (WeightClass)Wrap((int)PlayerWeight + d, 9); break;
+                case 4: PlayerAge = (AgeDivision)Wrap((int)PlayerAge + d, 9); break;
+                case 5: OpponentWeight = (WeightClass)Wrap((int)OpponentWeight + d, 9); break;
+                case 6: OpponentAge = (AgeDivision)Wrap((int)OpponentAge + d, 9); break;
             }
-            if (PromptRow >= 2) ResetMatchState();
+            if (PromptRow >= 3) ResetMatchState();
         }
         static int Wrap(int v, int n) => ((v % n) + n) % n;
 
@@ -580,6 +748,12 @@ namespace BJJSimulator.Platform
             StandInput blue  = human == PlayerRole.Top    ? HumanStand(probe) : StandOps.AiInput(_stand, MatchSide.Blue,  now, skill);
             bool standLesson = Tutorial && Course == 6;
             if (standLesson) blue = TutorialStandOpponent(now);
+            // Easy mode: while おまかせ is held, a good fighter's choices are made for the player.
+            if (AssistHeld && !standLesson)
+            {
+                if (human == PlayerRole.Bottom) white = StandOps.AiInput(_stand, MatchSide.White, now, 0.75f);
+                else if (human == PlayerRole.Top) blue = StandOps.AiInput(_stand, MatchSide.Blue, now, 0.75f);
+            }
 
             _standEvents.Clear();
             _stand = StandOps.Step(_stand, white, blue, now, realDt, _standEvents);
@@ -1401,6 +1575,10 @@ namespace BJJSimulator.Platform
                                    touch ? "次のレッスン" : "次のレッスン [N]", _menuStyle))
                         _skipAsked = true;
                 }
+                // Easy mode: the one button that plays the next move (the touch screen has it as a button).
+                if (_easy && !touch && Lifecycle.CurrentPhase != LifecyclePhase.Paused)
+                    GUI.Label(new Rect(312f, 8f, 400f, 30f), AssistHeld && !_standing && !string.IsNullOrEmpty(AssistLabel) ? "おまかせ：" + AssistLabel
+                              : "イージー：" + BJJVirtualKeys.AssistName + " で次の一手（押し続けでおまかせ）", _menuStyle);
             }
             Notice n = CurrentNotice;
             if (!n.Live) return;
@@ -1530,8 +1708,12 @@ namespace BJJSimulator.Platform
             MatchSide me = human == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
             bool humanAttacks = human != PlayerRole.Spectate && me == _sub.Attacker;
             bool humanDefends = human != PlayerRole.Spectate && me != _sub.Attacker;
-            _mashAttack = SubmissionOps.Mash(_mashAttack, (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None, realDt);
-            _mashDefend = SubmissionOps.Mash(_mashDefend, (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None, realDt);
+            // Easy mode: holding おまかせ taps for the player, eight times a second.
+            int mashTick = (int)(Time.unscaledTime * 8f);
+            bool autoMash = AssistHeld && mashTick != _autoMashTick;
+            _autoMashTick = mashTick;
+            _mashAttack = SubmissionOps.Mash(_mashAttack, (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None || (autoMash && humanAttacks), realDt);
+            _mashDefend = SubmissionOps.Mash(_mashDefend, (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None || (autoMash && humanDefends), realDt);
 
             // Choices (§8.6 入力). The side the AI plays is left on Auto.
             int keys = (BJJVirtualKeys.Down(Key.W) ? 1 : 0) | (BJJVirtualKeys.Down(Key.S) ? 2 : 0)
@@ -1811,6 +1993,8 @@ namespace BJJSimulator.Platform
 
             Lifecycle.OnRestartRequested       += HandleRestart;
             _guideOn = PlayerPrefs.GetInt("bjj.guide", 1) != 0;
+            _easy = PlayerPrefs.GetInt("bjj.easy", 1) != 0;
+            BJJVirtualKeys.AssistOffered = _easy;
             Lifecycle.OnScenarioLoadRequested  += HandleScenarioLoad;
             Lifecycle.OnPromptDismissed        += HandlePromptDismissed;
 
@@ -1907,6 +2091,7 @@ namespace BJJSimulator.Platform
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
+            UpdateAssist();
 
             // Events belong to the frame that produced them. Left in place while
             // the sim is not stepping (SessionEnded, Paused), every consumer would

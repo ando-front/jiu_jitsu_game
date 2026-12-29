@@ -37,6 +37,9 @@ life.DismissPrompt();     // 開始
 | 8 | チュートリアル 7　立ち技（白に固定） |
 | 9〜13 | 試合 白・青・紫・茶・黒 |
 
+イージーモード（おまかせボタン、相手は半分の強さ）は既定でオン。確かめる対象に合わせて `mgr.SetEasy(true/false)` を
+開始の前に呼ぶ（釣り合いの数字を測るときは必ず false）。おまかせは `Key.Enter` を押し続けると再現できる。
+
 番号は `BJJGameManager.ModeCount / TutorialIndex / FirstMatchIndex` が正。モードを足したらこの表も直す。
 
 特定の局面から始めたいときは、非公開メソッドをリフレクションで呼ぶ:

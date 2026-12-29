@@ -258,7 +258,9 @@ namespace BJJSimulator.Platform
                 "モード: " + _mgr.ModeLabel,
                 "役割: " + RoleLabel(_mgr.Lifecycle.SelectedRole),
             };
-            if (_mgr.PromptRows > 2)
+            if (!_mgr.Tutorial)
+                rows.Add("操作: " + (_mgr.Easy ? "イージー（「おまかせ」で次の一手・相手はゆっくり）" : "ノーマル（すべて自分で操作）"));
+            if (_mgr.PromptRows > 3)
             {
                 rows.Add("自分の階級: " + BJJGameManager.WeightLabel(_mgr.PlayerWeight));
                 rows.Add("自分の年齢: " + BJJGameManager.AgeLabel(_mgr.PlayerAge));
