@@ -66,6 +66,9 @@ namespace BJJSimulator.Platform
         // whatever else is on offer. With CommitOnlyPreferred nothing else can be fired (tutorial).
         // Tutorial, cutting a grip: the AI bottom grips and breaks posture but never finishes a technique.
         public bool AiBottomNoCommit;
+        // Tutorial, passing: the AI bottom waits this long (game ms) into its window before it
+        // fires, which is the time the learner has to counter.
+        public float AiBottomCommitDelayMs;
         public Technique? PreferredCommit;
         public bool CommitOnlyPreferred;
         static readonly DefenseIntent PostureUpIntent = new DefenseIntent
@@ -387,6 +390,9 @@ namespace BJJSimulator.Platform
             {
                 // Top or Spectate → Bottom is AI; use the stash from Sample().
                 if (AiBottomNoCommit) return null;
+                if (AiBottomCommitDelayMs > 0f &&
+                    (game.JudgmentWindow.State != JudgmentWindowState.Open ||
+                     game.NowMs - game.JudgmentWindow.StateEnteredMs < AiBottomCommitDelayMs)) return null;
                 return _pendingAiBottom?.Role == AIOutputRole.Bottom
                     ? _pendingAiBottom.Value.ConfirmedTechnique
                     : null;

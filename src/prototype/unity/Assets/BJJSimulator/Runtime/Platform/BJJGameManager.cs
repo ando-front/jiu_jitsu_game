@@ -1633,6 +1633,7 @@ namespace BJJSimulator.Platform
                 bool closed = !_standing && !OpenGuardActive && !PinActive;
                 Provider.CommitOnlyPreferred = Tutorial && Course == 0;
                 Provider.AiBottomNoCommit = Tutorial && Course == 1 && L == 0;
+                Provider.AiBottomCommitDelayMs = Tutorial && Course == 1 && L == 1 ? 1100f : 0f;
                 Provider.PreferredCommit =
                     Tutorial && Course == 0 ? ProtocolOps.BottomTechniques[L]
                     : Tutorial ? (Technique?)null

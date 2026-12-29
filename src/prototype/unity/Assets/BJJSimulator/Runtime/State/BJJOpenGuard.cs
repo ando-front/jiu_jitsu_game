@@ -1622,7 +1622,13 @@ namespace BJJSimulator
         // For the procedure board (same shapes as BJJProtocol.cs)
         // -----------------------------------------------------------------
 
-        static ProtoStep PStep(string label, string key, bool done) => new ProtoStep { Label = label, Key = key, Done = done };
+        static ProtoStep PStep(string label, string key, bool done, string why = null) => new ProtoStep { Label = label, Key = key, Done = done, Why = why };
+
+        static string GoalOf(OpenGuardResult r) =>
+            r == OpenGuardResult.Sweep ? "相手を返して上になる（2 点）"
+          : r == OpenGuardResult.BackTake ? "背中に回る（4 点）"
+          : r == OpenGuardResult.Submission ? "極め技に入る（一本をねらう）"
+          : "足を組み直してクローズドガードに戻す";
 
         public static string GripKey(OpenGuardGrip g)
         {
@@ -1678,12 +1684,12 @@ namespace BJJSimulator
         // The grips and the foot placement that make up a guard, as steps.
         static void AddBuildSteps(List<ProtoStep> steps, OpenGuardState s, OpenGuardSpec sp, bool standing)
         {
-            if (sp.Sleeves >= 1) steps.Add(PStep("袖をつかむ", "Q", s.Sleeves >= 1));
-            if (sp.Sleeves >= 2) steps.Add(PStep("もう片方の袖をつかむ", "Q", s.Sleeves >= 2));
-            if (sp.Collar)       steps.Add(PStep("襟をつかむ", "W", s.Collar));
-            if (sp.Ankle)        steps.Add(PStep("足首をつかむ", "E", s.Ankle));
-            if (sp.Underhook)    steps.Add(PStep("脇を差す", "R", s.Underhook));
-            steps.Add(PStep(sp.FootLabel, "F", standing));
+            if (sp.Sleeves >= 1) steps.Add(PStep("袖をつかむ", "Q", s.Sleeves >= 1, "袖を持つと相手は手を着けない。足を当てる場所にもなる"));
+            if (sp.Sleeves >= 2) steps.Add(PStep("もう片方の袖をつかむ", "Q", s.Sleeves >= 2, "両袖を持って、相手の両腕を足で操る"));
+            if (sp.Collar)       steps.Add(PStep("襟をつかむ", "W", s.Collar, "襟で上体を引きつけ、頭を下げさせる"));
+            if (sp.Ankle)        steps.Add(PStep("足首をつかむ", "E", s.Ankle, "足首を持つと相手は脚を引けない"));
+            if (sp.Underhook)    steps.Add(PStep("脇を差す", "R", s.Underhook, "脇を差して密着する。押し潰されにくくなる"));
+            steps.Add(PStep(sp.FootLabel, "F", standing, "握りがそろってから足を置く。これでガードができる"));
         }
 
         // The bottom's procedures. With a guard standing: one line per technique.
@@ -1699,8 +1705,9 @@ namespace BJJSimulator
                     var steps = new List<ProtoStep>(5);
                     AddBuildSteps(steps, s, cur, true);
                     bool going = s.BMove == OpenGuardBottomAct.Attack && s.BTech == i;
-                    steps.Add(PStep("仕掛ける", TechKey(i), going));
-                    lines.Add(new ProtoLine { Name = cur.Techs[i].Name, Steps = steps.ToArray() });
+                    steps.Add(PStep("仕掛ける", TechKey(i), going,
+                        "相手が「" + StanceLabel(cur.Techs[i].Stopper) + "」構えだと止められる。構えていない間に"));
+                    lines.Add(new ProtoLine { Name = cur.Techs[i].Name, Goal = GoalOf(cur.Techs[i].Result), Steps = steps.ToArray() });
                 }
                 return lines.ToArray();
             }
@@ -1710,7 +1717,7 @@ namespace BJJSimulator
                 if (!sp.FromScratch) continue;
                 var steps = new List<ProtoStep>(4);
                 AddBuildSteps(steps, s, sp, false);
-                lines.Add(new ProtoLine { Name = sp.Name, Steps = steps.ToArray() });
+                lines.Add(new ProtoLine { Name = sp.Name, Goal = "握りをそろえて足を置き、このガードを作る", Steps = steps.ToArray() });
             }
             return lines.ToArray();
         }
@@ -1730,16 +1737,16 @@ namespace BJJSimulator
                 bool on = Passing(s) && s.PassTech == tech;
                 var steps = new List<ProtoStep>(6);
                 if (sp == null)
-                    steps.Add(PStep("ガードを作られる前にパスを仕掛ける", n == 0 ? PassKey : PassAltKey, on));
+                    steps.Add(PStep("ガードを作られる前にパスを仕掛ける", n == 0 ? PassKey : PassAltKey, on, "握りと足がそろう前がいちばん通りやすい"));
                 else
                 {
-                    if (sp.ClearNeedsStrip) steps.Add(PStep(sp.StripLabel, "X", cleared || !Satisfies(s, sp)));
-                    steps.Add(PStep(sp.ClearLabel, "F", cleared));
-                    steps.Add(PStep("パスを仕掛ける", n == 0 ? PassKey : PassAltKey, on));
+                    if (sp.ClearNeedsStrip) steps.Add(PStep(sp.StripLabel, "X", cleared || !Satisfies(s, sp), "握られたままでは足を外せない。先に握りを切る"));
+                    steps.Add(PStep(sp.ClearLabel, "F", cleared, "足やフックを外すとガードが崩れる"));
+                    steps.Add(PStep("パスを仕掛ける", n == 0 ? PassKey : PassAltKey, on, "ガードが崩れている間に。作り直される前に仕掛ける"));
                 }
                 for (int i = 0; i < OpenGuardPassTable.Stages; i++)
-                    steps.Add(PStep(pass.StageLabel[i], "", on && s.PassStage > i + 1));
-                lines[n] = new ProtoLine { Name = pass.Name, Steps = steps.ToArray() };
+                    steps.Add(PStep(pass.StageLabel[i], "", on && s.PassStage > i + 1, "自動で進む。相手の守りで押し戻されたら、もう一度仕掛ける"));
+                lines[n] = new ProtoLine { Name = pass.Name, Goal = "足を越えて抑え込む（3 点）", Steps = steps.ToArray() };
             }
             return lines;
         }
