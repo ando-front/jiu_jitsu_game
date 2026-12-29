@@ -239,6 +239,8 @@ namespace BJJSimulator.Platform
         // The last rendered world-space skeleton of each body — joint positions
         // and bone frames. BJJHumanoidPoseBinder reads these to pose a Humanoid
         // model in place of the BlockMan primitives.
+        readonly BJJContactResolver.State _contact = new BJJContactResolver.State();
+        bool _contactSnap = true;
         public RenderPose BottomRender { get; private set; }
         public RenderPose TopRender { get; private set; }
         [field: System.NonSerialized] public bool HasRender { get; private set; }
@@ -257,6 +259,7 @@ namespace BJJSimulator.Platform
 
         private void ResetDynamics()
         {
+            _contactSnap = true;
             _bottomSprings.Reset();
             _topSprings.Reset();
             _bottomSecondary.Reset();
@@ -353,6 +356,10 @@ namespace BJJSimulator.Platform
 
             Place(_bottom, bp);
             Place(_top, tp);
+            // The stick figure above is drawn as solved. The render pose, which
+            // the Humanoid models follow, is given the bodies' thickness.
+            BJJContactResolver.Resolve(ref bp, ref tp, _contact, _contactSnap);
+            _contactSnap = false;
             BottomRender = bp; TopRender = tp; HasRender = true;
         }
 

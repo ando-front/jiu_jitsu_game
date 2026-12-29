@@ -35,6 +35,15 @@ namespace BJJSimulator.EditorTools
             };
             BuildReport report = BuildPipeline.BuildPlayer(opts);
             BuildSummary s = report.summary;
+            // Phones report a device pixel ratio of 3; drawing every pixel is the first thing to give up.
+            string index = Path.Combine(outDir, "index.html");
+            if (File.Exists(index))
+            {
+                string html = File.ReadAllText(index);
+                html = html.Replace("// config.devicePixelRatio = 1;",
+                                    "config.devicePixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);");
+                File.WriteAllText(index, html);
+            }
             Debug.Log("BJJWebBuild: " + s.result + " — " + (s.totalSize / (1024f * 1024f)).ToString("F1") + " MB, "
                       + s.totalTime.TotalSeconds.ToString("F0") + " s, " + s.totalErrors + " errors → " + outDir);
         }

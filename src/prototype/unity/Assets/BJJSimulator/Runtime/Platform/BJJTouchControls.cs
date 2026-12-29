@@ -129,6 +129,25 @@ namespace BJJSimulator.Platform
         static readonly string[] TopDirs = { "ベース", "起こす", "正対", "" };
         static readonly string[] PromptDirs = { "モード", "モード", "役割", "役割" };
 
+        float _fpsT, _fps; int _fpsN;
+
+        void LateUpdate()
+        {
+            _fpsN++; _fpsT += Time.unscaledDeltaTime;
+            if (_fpsT >= 0.5f) { _fps = _fpsN / _fpsT; _fpsN = 0; _fpsT = 0f; }
+        }
+
+        void Start()
+        {
+            if (!BJJGui.Mobile) return;
+            // Skinning runs on one CPU thread in a browser, and the Standard shader is paid per pixel.
+            QualitySettings.skinWeights = SkinWeights.TwoBones;
+            QualitySettings.antiAliasing = 0;
+            QualitySettings.shadows = ShadowQuality.Disable;
+            QualitySettings.globalTextureMipmapLimit = 1;
+            foreach (Camera cam in Camera.allCameras) { cam.allowHDR = false; cam.allowMSAA = false; }
+        }
+
         void OnGUI()
         {
             if (!Visible) return;
@@ -170,6 +189,7 @@ namespace BJJSimulator.Platform
                 }
             }
             GUI.color = prev;
+            GUI.Label(new Rect(BJJGui.Width - 70f, 2f, 66f, 18f), _fps.ToString("F0") + " fps", _dir);
         }
 
         void EnsureStyles()
