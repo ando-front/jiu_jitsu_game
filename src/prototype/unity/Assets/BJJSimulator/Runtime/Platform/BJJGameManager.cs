@@ -43,11 +43,12 @@ namespace BJJSimulator.Platform
 
         // Prompt menu: 0 = practice from the closed guard, 1 = free practice from
         // standing (the whole match flow, no clock), 2..6 = match at white..black belt.
-        public const int ModeCount = 11, TutorialIndex = 2, TutorialCourses = 4, FirstMatchIndex = 6;
+        public const int ModeCount = 14, TutorialIndex = 2, TutorialCourses = 7, FirstMatchIndex = 9;
         // Tutorial: one technique at a time against an opponent who does not fight back.
         // Course 0: the closed guard from the bottom. 1: the closed guard from the top (cut a
         // grip, pass; the bottom is the normal AI). 2: the open guards from the bottom.
-        // 3: passing each open guard.
+        // 3: passing each open guard. 4: escaping each pin. 5: attacking from each pin.
+        // 6: the standing exchange (the opponent is scripted where the lesson needs one).
         public bool Tutorial { get; private set; }
         public int Course { get; private set; }
         public int Lesson { get; private set; }
@@ -65,15 +66,39 @@ namespace BJJSimulator.Platform
                 return _ogLessons = l.ToArray();
             }
         }
+        // Kind: 0 escape (course 4), 1 advance, 2 submission (course 5). Index: the row in the position's table.
+        private struct PinLesson { public PinPosition Pos; public int Kind, Index; }
+        private static PinLesson[] _pinEscapeLessons, _pinAttackLessons;
+        private static void BuildPinLessons()
+        {
+            var esc = new System.Collections.Generic.List<PinLesson>(12);
+            var att = new System.Collections.Generic.List<PinLesson>(12);
+            foreach (PinSpec sp in PinTable.All)
+            {
+                for (int i = 0; i < sp.Escapes.Length; i++) esc.Add(new PinLesson { Pos = sp.Position, Kind = 0, Index = i });
+                for (int i = 0; i < sp.Advances.Length; i++) att.Add(new PinLesson { Pos = sp.Position, Kind = 1, Index = i });
+                for (int i = 0; i < sp.Subs.Length; i++) att.Add(new PinLesson { Pos = sp.Position, Kind = 2, Index = i });
+            }
+            _pinEscapeLessons = esc.ToArray(); _pinAttackLessons = att.ToArray();
+        }
+        private PinLesson[] PinLessons
+        {
+            get { if (_pinEscapeLessons == null) BuildPinLessons(); return Course == 4 ? _pinEscapeLessons : _pinAttackLessons; }
+        }
+        private static readonly string[] StandLessonNames =
+        {
+            "組む（袖と襟を取る）", "タックル", "引き落とし", "足払い", "引き込み", "イマナリロール", "タックルを切る", "握りを切る",
+        };
         public int LessonCount => Course == 0 ? ProtocolOps.BottomTechniques.Length : Course == 1 ? 2
-                                : Course == 2 ? OgLessons.Length : OpenGuardTable.All.Length;
+                                : Course == 2 ? OgLessons.Length : Course == 3 ? OpenGuardTable.All.Length
+                                : Course == 6 ? StandLessonNames.Length : PinLessons.Length;
         private int L => Mathf.Clamp(Lesson, 0, LessonCount - 1);
         private bool _lessonCleared;
         // A lesson that does not end the exchange (cutting a grip) moves on by itself at this time.
         private float _tutNextAt;
         // Guide mode: on = the procedure board, the key hints and the "what next" line of a
         // notice are shown; off = only the verdicts. The tutorial always shows it.
-        private bool _guideOn = true, _guideKeyPrev, _guideAsked;
+        private bool _guideOn = true, _guideKeyPrev, _guideAsked, _skipAsked;
         public bool GuideOn => _guideOn || Tutorial;
         public void SetGuide(bool on)
         {
@@ -92,6 +117,13 @@ namespace BJJSimulator.Platform
         public int FocusIndex(ProtoLine[] lines)
         {
             if (lines == null || lines.Length == 0) return -1;
+            if (Tutorial && PinActive && (Course == 4 || Course == 5))
+            {
+                PinLesson pl = PinLessons[L];
+                if (_pin.Position != pl.Pos) return 0;
+                int at = pl.Kind == 2 ? PinTable.Of(pl.Pos).Advances.Length + pl.Index : pl.Index;
+                return Mathf.Clamp(at, 0, lines.Length - 1);
+            }
             if (Tutorial && !PinActive)
             {
                 if (Course <= 1 && !OpenGuardActive) return Mathf.Clamp(Lesson, 0, lines.Length - 1);
@@ -134,7 +166,11 @@ namespace BJJSimulator.Platform
                     OpenGuardSpec sp = OpenGuardTable.Of(OgLessons[L].Kind);
                     return sp.Name + "　" + sp.Techs[OgLessons[L].Tech].Name;
                 }
-                return OpenGuardTable.All[L].Name + "をパスする";
+                if (Course == 3) return OpenGuardTable.All[L].Name + "をパスする";
+                if (Course == 6) return StandLessonNames[L];
+                PinLesson pl = PinLessons[L];
+                PinSpec ps = PinTable.Of(pl.Pos);
+                return ps.Name + "　" + (pl.Kind == 0 ? ps.Escapes[pl.Index].Name : pl.Kind == 1 ? ps.Advances[pl.Index].Name : ps.Subs[pl.Index].Name);
             }
         }
         private void TutorialDone(string what)
@@ -170,7 +206,7 @@ namespace BJJSimulator.Platform
             if (Tutorial)
             {
                 // Each course is one side's.
-                PlayerRole want = Course == 0 || Course == 2 ? PlayerRole.Bottom : PlayerRole.Top;
+                PlayerRole want = Course % 2 == 0 ? PlayerRole.Bottom : PlayerRole.Top;
                 for (int i = 0; i < 3 && Lifecycle != null && Lifecycle.SelectedRole != want; i++) Lifecycle.CycleRole(1);
             }
             if (Provider != null) Provider.PassiveOpponent = Tutorial && Course == 0;
@@ -244,7 +280,10 @@ namespace BJJSimulator.Platform
                     return Course == 0 ? "チュートリアル 1　クローズドガードの技（下）"
                          : Course == 1 ? "チュートリアル 2　握りを切る・パスガード（上）"
                          : Course == 2 ? "チュートリアル 3　オープンガードの技（下）"
-                                       : "チュートリアル 4　オープンガードのパス（上）";
+                         : Course == 3 ? "チュートリアル 4　オープンガードのパス（上）"
+                         : Course == 4 ? "チュートリアル 5　抑え込みから逃げる（下）"
+                         : Course == 5 ? "チュートリアル 6　抑え込みから攻める（上）"
+                                       : "チュートリアル 7　立ち技（組み手・投げ・引き込み）";
                 if (Mode == GameMode.Practice) return "練習（寝技から）";
                 if (FreePlay) return "練習（立ち技から・時間無制限）";
                 string[] belts = { "白帯", "青帯", "紫帯", "茶帯", "黒帯" };
@@ -287,7 +326,12 @@ namespace BJJSimulator.Platform
                 if (_lessonCleared) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; }
                 _tutNextAt = 0f;
             }
-            if (Tutorial && Course >= 2) StartOpenGuardLesson();
+            if (Tutorial && (Course == 2 || Course == 3)) StartOpenGuardLesson();
+            else if (Tutorial && (Course == 4 || Course == 5))
+            {
+                EnterGround(true);
+                EnterPin(PinLessons[L].Pos, 0);
+            }
             else if (Mode == GameMode.Match) EnterStanding();
             else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
             if (Tutorial) LessonNotice();
@@ -533,6 +577,8 @@ namespace BJJSimulator.Platform
             float skill = Provider != null ? Provider.AiSkill : 0.5f;
             StandInput white = human == PlayerRole.Bottom ? HumanStand(probe) : StandOps.AiInput(_stand, MatchSide.White, now, skill);
             StandInput blue  = human == PlayerRole.Top    ? HumanStand(probe) : StandOps.AiInput(_stand, MatchSide.Blue,  now, skill);
+            bool standLesson = Tutorial && Course == 6;
+            if (standLesson) blue = TutorialStandOpponent(now);
 
             _standEvents.Clear();
             _stand = StandOps.Step(_stand, white, blue, now, realDt, _standEvents);
@@ -545,6 +591,13 @@ namespace BJJSimulator.Platform
                 Match = MatchOps.ApplyStand(Match, _standEvents[i], _calls);
                 TellStand(_standEvents[i]);
                 PlayStandEvent(_standEvents[i]);
+                if (standLesson) TutorialStandEvent(_standEvents[i]);
+            }
+            if (standLesson && L == 0 && _tutNextAt <= 0f
+                && _stand.White.Sleeve.State == StandGripState.Held && _stand.White.Collar.State == StandGripState.Held)
+            {
+                TutorialDone("袖と襟を取った");
+                _tutNextAt = Time.unscaledTime + 2.2f;
             }
             LastStandEvents = _standEvents.ToArray();
             for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
@@ -569,6 +622,111 @@ namespace BJJSimulator.Platform
         }
 
         public StandEvent[] LastStandEvents { get; private set; } = System.Array.Empty<StandEvent>();
+
+        // Tutorial 7: the opponent stands still, except where the lesson needs something from it:
+        // a low stance to snap down, a shot to stuff, a grip to break.
+        private long _tutStandActMs;
+        private StandInput TutorialStandOpponent(long now)
+        {
+            var o = new StandInput();
+            if (_stand.Phase != StandPhase.Neutral || _tutNextAt > 0f) return o;
+            StandFighter me = _stand.Blue, you = _stand.White;
+            float gap = Mathf.Max(_stand.Gap, 0.01f);
+            float dx = (you.X - me.X) / gap, dz = (you.Z - me.Z) / gap;
+            if (L == 2) { if (!me.Low && now >= me.StanceLockMs) o.Stance = true; }
+            else if (L == 6)
+            {
+                if (gap > 1.3f) { o.MoveX = dx; o.MoveZ = dz; }
+                else if (now - _tutStandActMs > 2500) { o.Shoot = true; _tutStandActMs = now; }
+            }
+            else if (L == 7)
+            {
+                if (gap > StandOps.GripRange * 0.85f) { o.MoveX = dx; o.MoveZ = dz; }
+                else if (me.Sleeve.State == StandGripState.None && now - _tutStandActMs > 1200) { o.Sleeve = true; _tutStandActMs = now; }
+            }
+            return o;
+        }
+
+        private void TutorialStandEvent(StandEvent e)
+        {
+            if (_tutNextAt > 0f) return;
+            bool mine = e.By == MatchSide.White;
+            bool ok = false, ends = false;
+            switch (e.Kind)
+            {
+                case StandEventKind.Takedown:
+                    ends = true;
+                    ok = mine && ((L == 1 && e.Attack == StandAttack.DoubleLeg) || (L == 2 && e.Attack == StandAttack.SnapDown)
+                               || (L == 3 && e.Attack == StandAttack.FootSweep) || (L == 5 && e.Attack == StandAttack.Imanari));
+                    break;
+                case StandEventKind.GuardPulled: ends = true; ok = mine && L == 4; break;
+                case StandEventKind.LegEntry: ends = true; ok = mine && L == 5; break;
+                case StandEventKind.ShotStuffed: if (L == 6 && !mine) { ends = true; ok = true; } break;
+                case StandEventKind.GripBroken: if (L == 7 && mine) { ends = true; ok = true; } break;
+                case StandEventKind.OutOfBounds: ends = true; break;
+            }
+            if (!ends) return;
+            if (ok) TutorialDone(StandLessonNames[L]);
+            else CurrentNotice = new Notice { Verdict = -1, Title = "もう一度", Next = "左の手順を上から順に", Until = Time.unscaledTime + 2.2f };
+            _tutNextAt = Time.unscaledTime + 2.2f;
+        }
+
+        // Tutorial 7: the lesson's procedure, read off the standing state (the human is white).
+        public ProtoLine[] StandLessonLines()
+        {
+            StandFighter I = _stand.White, O = _stand.Blue;
+            float gap = _stand.Gap;
+            bool sl = I.Sleeve.State == StandGripState.Held, co = I.Collar.State == StandGripState.Held;
+            bool near = gap <= StandOps.GripRange, mid = gap <= StandOps.ShotRange;
+            bool going = _stand.Phase != StandPhase.Neutral && _stand.Actor == MatchSide.White;
+            bool incoming = _stand.Phase == StandPhase.ShotIncoming && _stand.Actor == MatchSide.Blue;
+            string walk = BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard ? "矢印キー" : "スティック";
+            ProtoStep S(string label, string key, bool done, string why) => new ProtoStep { Label = label, Key = key, Done = done, Why = why };
+            ProtoStep close = S(walk + "で近間まで近づく", "", near || going, "袖と襟は 1 m 以内でないと届かない");
+            ProtoStep sleeve = S("袖をつかむ", "Q", sl || going, "1 回押して 0.4 秒待つ。もう一度押すと離してしまう");
+            ProtoStep collar = S("襟をつかむ", "W", co || going, "襟は投げと引き落としの起点。これも 1 回押して待つ");
+            ProtoLine line;
+            switch (L)
+            {
+                case 0: line = new ProtoLine { Name = StandLessonNames[0], Goal = "組み手がすべての起点になる", Steps = new[] { close, sleeve, collar } }; break;
+                case 1: line = new ProtoLine { Name = StandLessonNames[1], Goal = "脚を取って倒す（2 点）", Steps = new[]
+                {
+                    S(walk + "で中間まで近づく", "", mid || going, "1.6 m 以内から入れる。遠いほど相手に切る時間を与える"),
+                    S("タックルに入る", "Space", going, "相手が手を伸ばした瞬間や、高い構えのときが入りやすい"),
+                }}; break;
+                case 2: line = new ProtoLine { Name = StandLessonNames[2], Goal = "頭を引き落として倒す（2 点）", Steps = new[]
+                {
+                    close, collar,
+                    S("引き落とす", "S", going, "相手が低い構えのときだけ効く。高い構えには不発"),
+                }}; break;
+                case 3: line = new ProtoLine { Name = StandLessonNames[3], Goal = "足を払って倒す（2 点）", Steps = new[]
+                {
+                    close, sleeve, collar,
+                    S("足を払う", "F", going, "袖と襟の両方が要る。歩いている相手や高い構えに効く"),
+                }}; break;
+                case 4: line = new ProtoLine { Name = StandLessonNames[4], Goal = "自分から下になってガードで戦う", Steps = new[]
+                {
+                    close, sleeve, collar,
+                    S("引き込む", "C", going, "袖と襟の両方を持って引き込むとクローズドガード。片方だけならオープンガードになる"),
+                }}; break;
+                case 5: line = new ProtoLine { Name = StandLessonNames[5], Goal = "転がって足に絡み、シングルエックスに入る", Steps = new[]
+                {
+                    S(walk + "で中間まで近づく（近すぎない）", "", (mid && gap >= StandOps.ImanariMinGap) || going, "0.9〜1.6 m の間合いから入る"),
+                    S("イマナリロール", "V", going, "相手に襟を持たれていると止められやすい"),
+                }}; break;
+                case 6: line = new ProtoLine { Name = StandLessonNames[6], Goal = "相手のタックルを止める", Steps = new[]
+                {
+                    S("相手が入ってくるのを待つ", "", incoming, "画面下に「タックルが来る！」と出る"),
+                    S("腰を引いて切る", "X", false, "出てから猶予の間に押す。低い構えだと猶予が長くなる"),
+                }}; break;
+                default: line = new ProtoLine { Name = StandLessonNames[7], Goal = "握られたままにしない", Steps = new[]
+                {
+                    S("相手が袖を握るのを待つ", "", O.Sleeve.State == StandGripState.Held, "握りは時間がたつほど深くなり、切りにくくなる"),
+                    S("握りを切る", "E", false, "握られた直後に切る。深い握りは下がりながら切る"),
+                }}; break;
+            }
+            return new[] { line };
+        }
 
         // The sequences are authored with the rig's bottom body as the performer.
         private void PlayStandEvent(StandEvent e)
@@ -1174,6 +1332,12 @@ namespace BJJSimulator.Platform
                     if (GUI.Button(new Rect(gx, 8f, touch ? 128f : 150f, touch ? 40f : 30f), gl, _menuStyle))
                         _guideAsked = true;
                 }
+                else if (Lifecycle.CurrentPhase == LifecyclePhase.Active)
+                {
+                    if (GUI.Button(new Rect(touch ? 112f : 134f, 8f, touch ? 150f : 170f, touch ? 40f : 30f),
+                                   touch ? "次のレッスン" : "次のレッスン [N]", _menuStyle))
+                        _skipAsked = true;
+                }
             }
             Notice n = CurrentNotice;
             if (!n.Live) return;
@@ -1398,7 +1562,7 @@ namespace BJJSimulator.Platform
         private bool _pinActive;
         private PinState _pin;
         private int _pinKeysPrev;
-        private enum PinNext { None, Stand, Flip, Closed, Half, Open }
+        private enum PinNext { None, Stand, Flip, Closed, Half, Open, Lesson }
         private PinNext _pinNext;
         private long _pinNextAtMs;
         private PinPosition _pinResume = PinPosition.SideControl;
@@ -1432,6 +1596,7 @@ namespace BJJSimulator.Platform
                 if (now < _pinNextAtMs) return;
                 PinNext next = _pinNext;
                 _pinNext = PinNext.None; _pinActive = false;
+                if (next == PinNext.Lesson) { StartMatch(); return; }
                 if (next == PinNext.Stand) EnterStanding();
                 else
                 {
@@ -1460,12 +1625,16 @@ namespace BJJSimulator.Platform
             int e = keys & ~_pinKeysPrev;
             _pinKeysPrev = keys;
 
-            PinBottomAction b = PinOps.BottomAi(_pin, now, skill);
-            PinTopAction t = PinOps.TopAi(_pin, now, skill);
+            // In the tutorial the other side does nothing, and only the lesson's move can be started.
+            bool pinLesson = Tutorial && (Course == 4 || Course == 5);
+            PinBottomAction b = pinLesson ? PinBottomAction.None : PinOps.BottomAi(_pin, now, skill);
+            PinTopAction t = pinLesson ? PinTopAction.None : PinOps.TopAi(_pin, now, skill);
             if (humanBottom)
             {
                 b = (e & 1) != 0 ? PinBottomAction.Escape(0) : (e & 2) != 0 ? PinBottomAction.Escape(1)
                   : (e & 4) != 0 ? PinBottomAction.Escape(2) : (keys & 8) != 0 ? PinBottomAction.Defend : PinBottomAction.None;
+                if (pinLesson && b.Act == PinBottomAct.Escape)
+                    b = _pin.Position == PinLessons[L].Pos ? PinBottomAction.Escape(PinLessons[L].Index) : PinBottomAction.None;
                 if (!PinOps.CanBottom(_pin, b, now)) b = PinBottomAction.None;
             }
             if (humanTop)
@@ -1474,6 +1643,11 @@ namespace BJJSimulator.Platform
                   : (e & 1) != 0 ? PinTopAction.Submit(0) : (e & 2) != 0 ? PinTopAction.Submit(1) : (e & 4) != 0 ? PinTopAction.Submit(2)
                   : (e & 64) != 0 ? PinTopAction.Post : (e & 128) != 0 ? PinTopAction.Tight : (e & 256) != 0 ? PinTopAction.Grapevine
                   : PinTopAction.None;
+                if (pinLesson && (t.Act == PinTopAct.Advance || t.Act == PinTopAct.Submit))
+                {
+                    PinLesson pl = PinLessons[L];
+                    t = _pin.Position != pl.Pos ? PinTopAction.None : pl.Kind == 1 ? PinTopAction.Advance(pl.Index) : PinTopAction.Submit(pl.Index);
+                }
                 if (!PinOps.CanTop(_pin, t, now)) t = PinTopAction.None;
             }
 
@@ -1491,6 +1665,19 @@ namespace BJJSimulator.Platform
                 PinEvent ev = _pinEvents[i];
                 Match = PinScoring.Apply(Match, ev, WhiteIsBottom, _calls);
                 TellPin(ev);
+                if (pinLesson)
+                {
+                    bool ends = ev.Kind == PinEventKind.Reversed || ev.Kind == PinEventKind.GuardRecovered || ev.Kind == PinEventKind.StoodUp
+                             || ev.Kind == PinEventKind.Turtled || ev.Kind == PinEventKind.TimedOut
+                             || ev.Kind == PinEventKind.PositionAdvanced || ev.Kind == PinEventKind.SubmissionEntered;
+                    if (!ends || _pinNext == PinNext.Lesson) continue;
+                    bool ok = Course == 4 ? ev.Kind != PinEventKind.TimedOut && ev.Kind != PinEventKind.PositionAdvanced && ev.Kind != PinEventKind.SubmissionEntered
+                                          : ev.Kind == PinEventKind.PositionAdvanced || ev.Kind == PinEventKind.SubmissionEntered;
+                    if (ok) TutorialDone(LessonName);
+                    else CurrentNotice = new Notice { Verdict = -1, Title = "もう一度", Next = "左の手順を上から順に", Until = Time.unscaledTime + 2.2f };
+                    _pinNext = PinNext.Lesson; _pinNextAtMs = now + 2200;
+                    continue;
+                }
                 switch (ev.Kind)
                 {
                     case PinEventKind.Reversed: HoldPin(PinNext.Flip, now); break;
@@ -1648,7 +1835,9 @@ namespace BJJSimulator.Platform
                 Provider.PassivePosturesUp = Tutorial && Course == 0 && ProtocolOps.BottomTechniques[L] == Technique.HipBump;
             // N: which procedure the board opens.
             bool nNow = BJJVirtualKeys.Down(Key.N);
-            if (nNow && !_focusKeyPrev && Lifecycle.CurrentPhase == LifecyclePhase.Active && !_standing)
+            if (_skipAsked && Tutorial) { nNow = true; _focusKeyPrev = false; }
+            _skipAsked = false;
+            if (nNow && !_focusKeyPrev && Lifecycle.CurrentPhase == LifecyclePhase.Active && (!_standing || Tutorial))
                 CycleFocus(PinActive || OpenGuardActive ? 99 : ProtocolOps.BottomTechniques.Length);
             _focusKeyPrev = nNow;
 
@@ -1740,6 +1929,7 @@ namespace BJJSimulator.Platform
                         return;
                     }
 
+                    if (Tutorial && _tutNextAt > 0f && Time.unscaledTime >= _tutNextAt) { HandleRestart(); return; }
                     if (Mode == GameMode.Match && _standing)
                     {
                         TickStanding(realDt, probe, now);
@@ -1756,7 +1946,6 @@ namespace BJJSimulator.Platform
                         return;
                     }
 
-                    if (Tutorial && _tutNextAt > 0f && Time.unscaledTime >= _tutNextAt) { HandleRestart(); return; }
                     RoundElapsedMs += realDt;
                     if (Mode == GameMode.Practice && !Tutorial && RoundElapsedMs >= roundLengthSeconds * 1000f)
                     {

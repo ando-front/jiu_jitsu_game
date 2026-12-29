@@ -28,8 +28,14 @@ namespace BJJSimulator.Platform
         void OnGUI()
         {
             BJJGui.Begin();
-            if (!Visible || !_mgr.GuideOn || _mgr.Lifecycle.CurrentPhase != LifecyclePhase.Active || _mgr.Standing) return;
+            if (!Visible || !_mgr.GuideOn || _mgr.Lifecycle.CurrentPhase != LifecyclePhase.Active) return;
             EnsureStyles();
+            if (_mgr.Standing)
+            {
+                // Standing has no procedure board, except for the tutorial's lesson.
+                if (_mgr.Tutorial && _mgr.Course == 6) DrawFocus(12f, 84f, 340f, _mgr.StandLessonLines(), 0, true);
+                return;
+            }
             GameState g = _mgr.CurrentGameState;
             PlayerRole role = _mgr.Provider.CurrentRole;
 

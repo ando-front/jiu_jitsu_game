@@ -999,12 +999,18 @@ namespace BJJSimulator
             for (int i = 0; i < sp.Advances.Length; i++)
             {
                 bool going = s.TMove == PinTopAct.Advance && s.TIndex == i;
-                lines.Add(new ProtoLine { Name = sp.Advances[i].Name, Steps = new[] { PStep("局面を進める", AdvanceKey(i), going) } });
+                int pts = PinTable.Of(sp.Advances[i].To).Points;
+                lines.Add(new ProtoLine { Name = sp.Advances[i].Name,
+                    Goal = pts > 0 ? "移った先で 3 秒抑えると " + pts + " 点" : "次の攻めにつなぐ",
+                    Steps = new[] { new ProtoStep { Label = "局面を進める", Key = AdvanceKey(i), Done = going,
+                        Why = "動いている間は抑えがゆるむ。相手が逃げに出ていない間に動く" } } });
             }
             for (int i = 0; i < sp.Subs.Length; i++)
             {
                 bool going = s.TMove == PinTopAct.Submit && s.TIndex == i;
-                lines.Add(new ProtoLine { Name = sp.Subs[i].Name, Steps = new[] { PStep("極めに入る", SubmitKey(i), going) } });
+                lines.Add(new ProtoLine { Name = sp.Subs[i].Name, Goal = "一本をねらう",
+                    Steps = new[] { new ProtoStep { Label = "極めに入る", Key = SubmitKey(i), Done = going,
+                        Why = "入ると極めの攻防になる。そこからは連打で極める" } } });
             }
             return lines.ToArray();
         }
@@ -1017,7 +1023,14 @@ namespace BJJSimulator
             for (int i = 0; i < sp.Escapes.Length; i++)
             {
                 bool going = s.BMove == PinBottomAct.Escape && s.BIndex == i;
-                lines.Add(new ProtoLine { Name = sp.Escapes[i].Name, Steps = new[] { PStep("仕掛ける", EscapeKey(i), going) } });
+                PinEscapeSpec es = sp.Escapes[i];
+                string goal = es.Result == PinEscapeResult.Reversal ? "上下を入れ替える"
+                            : es.Result == PinEscapeResult.Guard ? "足を戻してガードに戻す"
+                            : es.Result == PinEscapeResult.Turtle ? "亀になってしのぐ（次に立つか、前転でガードへ）"
+                            : "立って離れ、立ち技に戻す";
+                lines.Add(new ProtoLine { Name = es.Name, Goal = goal,
+                    Steps = new[] { new ProtoStep { Label = "仕掛ける", Key = EscapeKey(i), Done = going,
+                        Why = "相手が「" + StanceLabel(s.Position, es.Stopper) + "」構えだと止められる。構えていない間に" } } });
             }
             return lines.ToArray();
         }

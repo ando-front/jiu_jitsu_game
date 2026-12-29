@@ -32,7 +32,10 @@ life.DismissPrompt();     // 開始
 | 3 | チュートリアル 2　握りを切る・パスガード（上に固定） |
 | 4 | チュートリアル 3　オープンガードの技（下に固定） |
 | 5 | チュートリアル 4　オープンガードのパス（上に固定） |
-| 6〜10 | 試合 白・青・紫・茶・黒 |
+| 6 | チュートリアル 5　抑え込みから逃げる（下に固定） |
+| 7 | チュートリアル 6　抑え込みから攻める（上に固定） |
+| 8 | チュートリアル 7　立ち技（白に固定） |
+| 9〜13 | 試合 白・青・紫・茶・黒 |
 
 番号は `BJJGameManager.ModeCount / TutorialIndex / FirstMatchIndex` が正。モードを足したらこの表も直す。
 
@@ -47,6 +50,8 @@ life.DismissPrompt();     // 開始
 - **パッド**: `var pad = InputSystem.AddDevice<Gamepad>();` →
   `QueueStateEvent(pad, new GamepadState().WithButton(GamepadButton.X, true))` → 終わったら `RemoveDevice(pad)`。
 - 連打は `(frame / 5) % 2 == 0` のときだけキーを入れる。
+- 立ち技の袖（Q）と襟（W）は切り替え式。手を伸ばしている 0.35 秒の間にもう一度押すと引っ込める。
+  自動操作では 1 回押したら 0.9 秒空ける（連打すると永遠に握れない）。
 
 ## codedom の制約（C# 6）
 
