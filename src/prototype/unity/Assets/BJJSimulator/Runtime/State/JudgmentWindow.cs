@@ -23,6 +23,16 @@ namespace BJJSimulator
         // Match layer only (open_guard_v1 §5): entered from single-leg X. The
         // closed-guard sim never offers it — no judgment window, no counter.
         StraightAnkleLock,
+        // Submission fight only (match_rules_v1 §8.2): no judgment window of their
+        // own yet — reached by chaining from another submission, or by an entry
+        // the match layer adds. Append only; the order above must not change.
+        ArmBar,
+        Kimura,
+        Americana,
+        Guillotine,
+        RearNakedChoke,
+        BowAndArrow,
+        LoopChoke,
     }
 
     // -------------------------------------------------------------------------
