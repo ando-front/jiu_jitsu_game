@@ -97,10 +97,10 @@ namespace BJJSimulator.Platform
                 Id = "armbar", Label = "腕十字", Role = "下", Kind = "絞め・関節", From = "クローズドガード",
                 Steps = new[]
                 {
-                    new StepData { Caption = "クローズドガード。相手の片腕を両手で抱え、手首を自分の胸に押さえつける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "クローズドガード。相手の右腕を両手で抱え、手首を自分の胸に押さえつける。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "足をほどき、取った腕と同じ側の足を相手の腰に当てる。腰を浮かせて体を回し始める。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
-                    new StepData { Caption = "体を相手に対して真横まで回す。反対の脚を相手の背中に高く掛けて上体を下げさせ、腰に当てていた脚を頭の上へ振り上げる。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
-                    new StepData { Caption = "脚を相手の首に掛け、両膝を締める。手首を胸に引きつけたまま腰を突き上げ、肘を伸ばして極める。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
+                    new StepData { Caption = "体を相手に対して真横まで回す。両脚のすねを相手の胸と腹の前に当て、取った右腕を抱えたまま相手を後ろへ押し倒していく。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "相手を仰向けに倒し、右肩の横に尻をつけて直角に寝る。両脚は相手の胸と腹の上。右腕を両腿の間から上向きに引き伸ばし、手首を胸に押さえて腰を突き上げ、肘を極める。", MoveMs = 900f, HoldMs = 2200f, HasVia = true },
                 },
             },
             new SequenceData

@@ -30,7 +30,11 @@ namespace BJJSimulator.Platform
         static readonly float[] SingleXStops = { 0f, 0.4f, 0.75f, 1f };
         static readonly float[] BerimboloStops = { 0f, 0.3f, 0.6f, 0.85f, 1f };
 
-        // Armbar from closed guard, on the opponent's +x arm.
+        // Armbar from closed guard, on the opponent's right arm (rig R, world +x).
+        // 0.65 = both shins across the front of their trunk, pushing them back;
+        // 1 = the opponent flat on their back, the attacker square to them at
+        // the trapped shoulder, both legs over the chest and the belly, the arm
+        // drawn up between the thighs along the attacker's body.
         public static ScenePoses ComputeArmbarPoses(float tMs, float bar = 0f)
         {
             float a = Clamp01(bar);
@@ -38,21 +42,31 @@ namespace BJJSimulator.Platform
             RigPlacement B = BottomPlacement, T = TopPlacement;
             BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
+            float fall = Smooth((a - 0.65f) / 0.35f);
 
-            float uz = -0.35f;
-            u.PelvisY = 0.43f;
+            float uz = Keyed(a, K, -0.35f, -0.35f, -0.35f, 0.05f);
+            u.PelvisY = Keyed(a, K, 0.43f, 0.43f, 0.43f, 0.14f);
             u.PelvisZ = TopZ(uz);
-            u.PelvisPitch = Keyed(a, K, 0.05f, 0.15f, 0.30f, 0.38f);
-            u.TorsoPitch = Keyed(a, K, 0.50f, 0.70f, 0.90f, 1.00f);
-            u.TorsoYaw = Keyed(a, K, 0f, -0.10f, -0.25f, -0.30f);
-            u.HeadPitch = 0.35f;
+            u.PelvisPitch = Keyed(a, K, 0.05f, 0.15f, 0.10f, -Mathf.PI / 2f);
+            u.TorsoPitch = Keyed(a, K, 0.50f, 0.70f, 0.45f, 0.0f);
+            // On the back, turning about the spine draws the trapped shoulder up
+            // off the mat onto the attacker's hips.
+            u.TorsoYaw = Keyed(a, K, 0f, -0.10f, -0.12f, -0.24f);
+            u.HeadPitch = Keyed(a, K, 0.35f, 0.35f, 0.2f, 0.1f);
             KneelUnder(ref u, 0.02f);
+            if (fall > 0f)
+            {
+                // Knees up, soles on the mat in front of the hips.
+                LegPose kneelL = u.LegL, kneelR = u.LegR;
+                u.LegL = LerpLeg(kneelL, LegReach(u, T, 'L', V(-0.17f, 0.06f, uz + 0.52f), V(-0.22f, 1.0f, uz + 0.30f)), fall);
+                u.LegR = LerpLeg(kneelR, LegReach(u, T, 'R', V(0.17f, 0.06f, uz + 0.52f), V(0.22f, 1.0f, uz + 0.30f)), fall);
+            }
             LiftClear(ref u, T);
 
-            w.PelvisX = Keyed(a, K, 0f, 0.04f, 0.12f, 0.15f);
-            w.PelvisY = Keyed(a, K, 0.32f, 0.30f, 0.30f, 0.36f);
-            w.PelvisZ = Keyed(a, K, 0f, 0.0f, -0.03f, -0.05f);
-            w.PelvisPitch = -Mathf.PI / 2f + Keyed(a, K, SupineLockedPitch, -0.25f, -0.20f, -0.32f);
+            w.PelvisX = Keyed(a, K, 0f, 0.04f, 0.12f, 0.44f);
+            w.PelvisY = Keyed(a, K, 0.32f, 0.30f, 0.30f, 0.13f);
+            w.PelvisZ = Keyed(a, K, 0f, 0.0f, -0.03f, -0.49f);
+            w.PelvisPitch = -Mathf.PI / 2f + Keyed(a, K, SupineLockedPitch, -0.25f, -0.20f, -0.02f);
             w.PelvisRoll = Keyed(a, K, 0f, 0.45f, 1.25f, Mathf.PI / 2f);
             w.TorsoPitch = Keyed(a, K, 0.25f, 0.20f, 0.12f, 0.05f);
             w.HeadPitch = 0.4f;
@@ -60,28 +74,31 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(u, T);
             Vector3 behindP = V(0.05f, uf.PelvisPos.y + 0.05f, uf.PelvisPos.z - 0.12f);
             Vector3 behindN = V(-0.05f, uf.PelvisPos.y + 0.05f, uf.PelvisPos.z - 0.12f);
-            Vector3 neckU = uf.HeadPos + uf.TorsoRot.MulV(V(0f, -0.12f, 0f));
-            Vector3 backU = uf.TorsoPos + uf.TorsoRot.MulV(V(0f, 0.20f, -0.14f));
+            // Head-side leg (rig L): locked → foot on the hip → shin across the
+            // upper chest. Other leg: locked → knee on the flank → shin across
+            // the belly. Both stay on the front of the trunk from 0.65 on.
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, behindP, uf.PelvisPos + V(0.17f, 0.02f, 0.10f), neckU + V(-0.05f, 0.22f, 0.10f), neckU + V(-0.34f, -0.02f, 0.06f)),
-                Keyed3(a, K, V(0.42f, 0.57f, uz / 2f), V(0.50f, 0.60f, -0.05f), V(0.10f, 1.2f, 0.20f), neckU + V(0.02f, 0.50f, 0.06f)),
+                Keyed3(a, K, behindP, uf.PelvisPos + V(0.17f, 0.02f, 0.10f), ArmbarFront(uf, -0.24f, 0.40f, 0.17f), ArmbarFront(uf, -0.25f, 0.40f, 0.07f)),
+                Keyed3(a, K, V(0.42f, 0.57f, -0.175f), V(0.50f, 0.60f, -0.05f), ArmbarFront(uf, 0.10f, 0.40f, 0.60f), ArmbarFront(uf, 0.05f, 0.42f, 0.60f)),
                 Keyed(a, K, 0.55f, 0.2f, 0.3f, 0.5f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, behindN, backU + V(-0.22f, 0.14f, -0.02f), backU + V(-0.30f, 0.04f, -0.04f), backU + V(-0.34f, 0.0f, -0.04f)),
-                Keyed3(a, K, V(-0.42f, 0.57f, uz / 2f), V(-0.30f, 0.90f, -0.20f), backU + V(0.0f, 0.50f, -0.04f), backU + V(0.02f, 0.50f, -0.04f)),
+                Keyed3(a, K, behindN, uf.PelvisPos + V(-0.22f, 0.10f, -0.04f), ArmbarFront(uf, -0.24f, 0.10f, 0.17f), ArmbarFront(uf, -0.25f, 0.12f, 0.07f)),
+                Keyed3(a, K, V(-0.42f, 0.57f, -0.175f), V(-0.40f, 0.70f, -0.15f), ArmbarFront(uf, 0.10f, 0.10f, 0.60f), ArmbarFront(uf, 0.05f, 0.10f, 0.60f)),
                 Keyed(a, K, 0.55f, 0.4f, 0.5f, 0.5f));
             LiftClear(ref w, B);
 
             BodyFrames wf = ComputeBodyFrames(w, B);
-            Vector3 chestW = wf.TorsoPos + wf.TorsoRot.MulV(V(0f, 0.26f, 0.13f));
+            Vector3 chestW = wf.TorsoPos + wf.TorsoRot.MulV(V(0f, Lerp(0.26f, 0.24f, fall), Lerp(0.13f, 0.19f, fall)));
             Vector3 wrist = V3Lerp(wf.TorsoPos + wf.TorsoRot.MulV(V(-0.06f, 0.30f, 0.16f)), chestW, Smooth(a / 0.65f));
             u.ArmR = ArmReach(u, T, 'R', wrist, 0.1f, 0.5f);
-            u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), V(-0.30f, 0.04f, 0.10f), V(-0.32f, 0.04f, 0.12f), V(-0.32f, 0.04f, 0.12f)), 0.1f, 0.3f);
+            u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, wf.PelvisPos + V(-0.26f, 0.12f, -0.03f), V(-0.30f, 0.04f, 0.10f), V(-0.32f, 0.04f, 0.12f), V(-0.50f, 0.06f, uz - 0.07f)), 0.1f, 0.3f);
             BodyFrames uf2 = ComputeBodyFrames(u, T);
             w.ArmL = ArmReach(w, B, 'L', uf2.HandR + V(0.0f, 0.0f, -0.03f), 0.25f, 0.95f);
             w.ArmR = ArmReach(w, B, 'R', uf2.HandR + V(0.0f, 0.02f, 0.04f), 0.25f, 0.95f);
             return new ScenePoses { Bottom = w, Top = u };
         }
+
+        static Vector3 ArmbarFront(BodyFrames uf, float x, float y, float z) => uf.TorsoPos + uf.TorsoRot.MulV(V(x, y, z));
 
         // X-guard sweep: the opponent's −x leg on the shoulder, both feet
         // crossed on the far (+x) thigh.
