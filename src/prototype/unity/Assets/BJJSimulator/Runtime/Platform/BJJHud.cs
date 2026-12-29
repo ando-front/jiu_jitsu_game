@@ -230,6 +230,11 @@ namespace BJJSimulator.Platform
                     LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel + "\n" + _finish.HintLabel : $"終了: {_mgr.Lifecycle.EndReason}\n{BJJVirtualKeys.ConfirmWord} でもう一度"),
                     _                           => "",
                 };
+                // The box follows the number of lines (the menu has up to nine): the stylesheet's
+                // minimum alone left the first rows outside it.
+                int overlayLines = _lblOverlay.text.Split('\n').Length;
+                _lblOverlay.style.minHeight = phase == LifecyclePhase.SessionEnded ? new StyleLength(StyleKeyword.Null)
+                                                                                : new StyleLength(Mathf.Max(160f, overlayLines * 23f + 48f));
             }
         }
 
@@ -259,7 +264,7 @@ namespace BJJSimulator.Platform
                 "役割: " + RoleLabel(_mgr.Lifecycle.SelectedRole),
             };
             if (!_mgr.Tutorial)
-                rows.Add("操作: " + (_mgr.Easy ? "イージー（「おまかせ」で次の一手・相手はゆっくり）" : "ノーマル（すべて自分で操作）"));
+                rows.Add("操作: " + (_mgr.Easy ? "イージー（おまかせあり）" : "ノーマル"));
             if (_mgr.PromptRows > 3)
             {
                 rows.Add("自分の階級: " + BJJGameManager.WeightLabel(_mgr.PlayerWeight));

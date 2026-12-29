@@ -1560,19 +1560,20 @@ namespace BJJSimulator.Platform
                     _menuStyle.normal.textColor = Color.white;
                 }
                 bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
-                if (GUI.Button(new Rect(10f, 8f, touch ? 96f : 118f, touch ? 40f : 30f), touch ? "メニュー" : "メニュー [M]", _menuStyle))
+                // On a phone the scoreboard starts close to the left edge: the two buttons are stacked there.
+                if (GUI.Button(new Rect(10f, 8f, touch ? 96f : 118f, touch ? 34f : 30f), touch ? "メニュー" : "メニュー [M]", _menuStyle))
                     _menuAsked = true;
                 if (!Tutorial)
                 {
-                    float gx = touch ? 112f : 134f;
-                    string gl = "ガイド：" + (_guideOn ? "表示" : "非表示") + (touch ? "" : " [H]");
-                    if (GUI.Button(new Rect(gx, 8f, touch ? 128f : 150f, touch ? 40f : 30f), gl, _menuStyle))
+                    float gx = touch ? 10f : 134f;
+                    string gl = touch ? "ガイド" + (_guideOn ? "○" : "×") : "ガイド：" + (_guideOn ? "表示" : "非表示") + " [H]";
+                    if (GUI.Button(new Rect(gx, touch ? 46f : 8f, touch ? 96f : 150f, touch ? 34f : 30f), gl, _menuStyle))
                         _guideAsked = true;
                 }
                 else if (Lifecycle.CurrentPhase == LifecyclePhase.Active)
                 {
-                    if (GUI.Button(new Rect(touch ? 112f : 134f, 8f, touch ? 150f : 170f, touch ? 40f : 30f),
-                                   touch ? "次のレッスン" : "次のレッスン [N]", _menuStyle))
+                    if (GUI.Button(new Rect(touch ? 10f : 134f, touch ? 46f : 8f, touch ? 96f : 170f, touch ? 34f : 30f),
+                                   touch ? "次へ" : "次のレッスン [N]", _menuStyle))
                         _skipAsked = true;
                 }
                 // Easy mode: the one button that plays the next move (the touch screen has it as a button).

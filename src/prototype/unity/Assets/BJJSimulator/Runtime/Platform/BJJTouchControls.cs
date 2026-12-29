@@ -44,28 +44,48 @@ namespace BJJSimulator.Platform
         // the first buttons of a table sit on top.
         void Layout(InputContext ctx)
         {
-            _buttons = BJJVirtualKeys.TouchTable(ctx);
+            BJJVirtualKeys.TouchButton[] table = BJJVirtualKeys.TouchTable(ctx);
+            bool assist = BJJVirtualKeys.AssistShown(ctx);
             _stick = BJJVirtualKeys.TouchStick(ctx);
             _rects.Clear();
             float W = BJJGui.Width, H = BJJGui.Height;
-            int n = _buttons.Length;
+            int n = table.Length;
+            float left;   // left edge of the block
             if (n == 1)
             {
                 // One big button: confirm, tap out, mash.
                 float bw = BJJGui.Mobile ? 150f : 190f, bh = BJJGui.Mobile ? 66f : 84f;
                 _rects.Add(new Rect(W - Margin - bw, H - Margin - bh, bw, bh));
-                return;
+                left = W - Margin - bw;
             }
-            const int cols = 3;
-            int rows = (n + cols - 1) / cols;
-            for (int i = 0; i < n; i++)
+            else
             {
-                int row = i / cols, col = i % cols;
-                float x = W - Margin - (cols - col) * (ButtonW + Gap) + Gap;
-                float y = H - Margin - (rows - row) * (ButtonH + Gap) + Gap;
-                _rects.Add(new Rect(x, y, ButtonW, ButtonH));
+                const int cols = 3;
+                int rows = (n + cols - 1) / cols;
+                for (int i = 0; i < n; i++)
+                {
+                    int row = i / cols, col = i % cols;
+                    float x = W - Margin - (cols - col) * (ButtonW + Gap) + Gap;
+                    float y = H - Margin - (rows - row) * (ButtonH + Gap) + Gap;
+                    _rects.Add(new Rect(x, y, ButtonW, ButtonH));
+                }
+                left = W - Margin - cols * (ButtonW + Gap) + Gap;
             }
+            if (!assist) { _buttons = table; return; }
+            // Easy mode: おまかせ sits to the left of the block, on the bottom row, a little
+            // apart, so the block itself is the same in both modes.
+            if (_withAssist == null || _withAssistFor != table)
+            {
+                _withAssist = new BJJVirtualKeys.TouchButton[n + 1];
+                for (int i = 0; i < n; i++) _withAssist[i] = table[i];
+                _withAssist[n] = BJJVirtualKeys.AssistButton;
+                _withAssistFor = table;
+            }
+            _buttons = _withAssist;
+            float aw = ButtonW + 16f, ah = ButtonH + 10f;
+            _rects.Add(new Rect(left - 14f - aw, H - Margin - ah, aw, ah));
         }
+        BJJVirtualKeys.TouchButton[] _withAssist, _withAssistFor;
 
         void Update()
         {
@@ -127,7 +147,6 @@ namespace BJJSimulator.Platform
 
         static readonly string[] BottomDirs = { "押す", "引く", "腰を左へ", "腰を右へ" };
         static readonly string[] TopDirs = { "ベース", "起こす", "正対", "" };
-        static readonly string[] PromptDirs = { "上の項目", "下の項目", "変える", "変える" };
 
         float _fpsT, _fps; int _fpsN;
 
@@ -178,14 +197,14 @@ namespace BJJSimulator.Platform
                 InputContext ctx = BJJVirtualKeys.Context;
                 string[] dirs = ctx == InputContext.ClosedBottom ? BottomDirs
                               : ctx == InputContext.ClosedTop ? TopDirs
-                              : ctx == InputContext.Prompt ? PromptDirs : null;
+                              : null;   // the menu says what the stick does in its own last line
                 if (dirs != null)
                 {
                     GUI.color = new Color(1f, 1f, 1f, 0.9f);
-                    // Two lines above the stick: labels beside or below it sit under the thumb or off-screen.
-                    float lw = 2f * c.x + 90f;
-                    GUI.Label(new Rect(4f, c.y - StickR - 42f, lw, 20f), "↑ " + dirs[0] + "　↓ " + dirs[1], _dir);
-                    GUI.Label(new Rect(4f, c.y - StickR - 22f, lw, 20f), "← " + dirs[2] + "　→ " + dirs[3], _dir);
+                    // One line above the stick: labels beside or below it sit under the thumb or
+                    // off-screen, and a second line runs into the procedure board on a phone.
+                    string dl = "↑" + dirs[0] + "　↓" + dirs[1] + "　←" + dirs[2] + (dirs[3].Length > 0 ? "　→" + dirs[3] : "");
+                    GUI.Label(new Rect(4f, c.y - StickR - 22f, 340f, 20f), dl, _dir);
                 }
             }
             GUI.color = prev;

@@ -136,9 +136,24 @@ namespace BJJSimulator.Platform
             bool hasKey = next >= 0 && keys && ln.Steps[next].Key.Length > 0;
             bool hasWhy = next >= 0 && !string.IsNullOrEmpty(ln.Steps[next].Why);
             // In a lesson only the lesson's procedure matters.
-            bool others = !_mgr.Tutorial;
+            // On a phone the stick's labels sit under the board in the closed guard: no room for the list.
+            bool others = !_mgr.Tutorial && !(brief && BJJVirtualKeys.TouchVisible && BJJVirtualKeys.TouchStick(BJJVirtualKeys.Context) != null);
+            // The reason and the other procedures wrap: measure them, so the box holds what it shows.
+            float whyH = hasWhy ? Mathf.Max(18f, _why.CalcHeight(new GUIContent(ln.Steps[next].Why), w - 54f)) : 0f;
+            string rest = "";
+            if (others)
+            {
+                var sb = new System.Text.StringBuilder(brief ? "" : "ほかの技：");
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (i == focus) continue;
+                    sb.Append(lines[i].Name).Append(' ').Append(lines[i].DoneCount).Append('/').Append(lines[i].Steps.Length).Append("　");
+                }
+                rest = sb.ToString();
+            }
+            float restH = others ? Mathf.Max(20f, _why.CalcHeight(new GUIContent(rest), w - 20f)) : 0f;
             float h = 8f + 20f + 24f + (hasGoal ? 18f : 0f) + ln.Steps.Length * 21f
-                      + (hasKey ? 26f : 0f) + (hasWhy ? (brief ? 18f : 34f) : 0f) + (others ? (brief ? 22f : 40f) : 0f) + 6f;
+                      + (hasKey ? 26f : 0f) + whyH + (others ? restH + 2f : 0f) + 6f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
             float cy = y + 4f;
             string pick = _mgr.Tutorial ? "レッスン " + (_mgr.Lesson + 1) + " / " + _mgr.LessonCount + "（" + BJJVirtualKeys.Glyph("N") + " で飛ばす）"
@@ -161,20 +176,13 @@ namespace BJJSimulator.Platform
                 }
                 if (hasWhy)
                 {
-                    float wh = brief ? 18f : 34f;
-                    GUI.Label(new Rect(x + 44f, cy, w - 54f, wh), st.Why, _why);
-                    cy += wh;
+                    GUI.Label(new Rect(x + 44f, cy, w - 54f, whyH), st.Why, _why);
+                    cy += whyH;
                 }
             }
             if (!others) return y + h;
             // The others: name and progress only.
-            var sb = new System.Text.StringBuilder(brief ? "" : "ほかの技：");
-            for (int i = 0; i < lines.Length; i++)
-            {
-                if (i == focus) continue;
-                sb.Append(lines[i].Name).Append(' ').Append(lines[i].DoneCount).Append('/').Append(lines[i].Steps.Length).Append("　");
-            }
-            GUI.Label(new Rect(x + 10f, cy + 2f, w - 20f, brief ? 20f : 38f), sb.ToString(), _why);
+            GUI.Label(new Rect(x + 10f, cy + 2f, w - 20f, restH), rest, _why);
             return y + h;
         }
 

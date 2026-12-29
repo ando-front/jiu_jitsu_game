@@ -273,23 +273,13 @@ namespace BJJSimulator.Platform
         static readonly TouchButton[] EndedTouch = { T("決定", Key.Space) };
         static readonly TouchButton[] NoTouch = new TouchButton[0];
 
-        static readonly Dictionary<InputContext, TouchButton[]> _withAssist = new Dictionary<InputContext, TouchButton[]>();
-        // The buttons drawn on screen: in easy mode the おまかせ button comes first.
-        public static TouchButton[] TouchTable(InputContext ctx)
-        {
-            TouchButton[] t = BaseTouchTable(ctx);
-            bool play = ctx != InputContext.None && ctx != InputContext.Prompt && ctx != InputContext.Paused && ctx != InputContext.Ended;
-            if (!AssistOffered || !play) return t;
-            TouchButton[] w;
-            if (_withAssist.TryGetValue(ctx, out w)) return w;
-            w = new TouchButton[t.Length + 1];
-            w[0] = T("おまかせ", Key.Enter);
-            for (int i = 0; i < t.Length; i++) w[i + 1] = t[i];
-            _withAssist[ctx] = w;
-            return w;
-        }
+        // Easy mode: the おまかせ button is drawn beside the block of buttons, not inside it
+        // (BJJTouchControls), so that the rows of a table keep their places.
+        public static readonly TouchButton AssistButton = T("おまかせ", Key.Enter);
+        public static bool AssistShown(InputContext ctx) =>
+            AssistOffered && ctx != InputContext.None && ctx != InputContext.Prompt && ctx != InputContext.Paused && ctx != InputContext.Ended;
 
-        static TouchButton[] BaseTouchTable(InputContext ctx)
+        public static TouchButton[] TouchTable(InputContext ctx)
         {
             switch (ctx)
             {

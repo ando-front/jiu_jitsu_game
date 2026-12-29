@@ -70,6 +70,7 @@
     -unity-text-align: middle-center;
     min-width: 480px;
     min-height: 160px;
+    flex-shrink: 0;   /* a long menu must grow the box, not spill out of it */
 }
 
 .hidden {
