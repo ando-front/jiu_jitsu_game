@@ -118,8 +118,19 @@ namespace BJJSimulator
     // Step options
     // -------------------------------------------------------------------------
 
+    // Per-pair settings (athlete_attributes_v1 §7.5b). default = every module's own default.
+    public struct SimTuning
+    {
+        public bool               Set;
+        public StaminaConfig      BottomStamina, TopStamina;
+        public float              BottomGripCeiling;   // 0..1; ignored unless Set
+        public PostureBreakConfig Posture;
+        public CutTiming          Cut;
+    }
+
     public struct StepOptions
     {
+        public SimTuning        Tuning;
         public float            RealDtMs;
         public float            GameDtMs;
         public Technique?       ConfirmedTechnique;  // null = no confirm
@@ -249,7 +260,9 @@ namespace BJJSimulator
             var defense = opts.DefenseIntent;
 
             // §5.3 — clamp trigger values by stamina ceiling.
-            float bottomCeiling   = StaminaOps.GripStrengthCeiling(prev.Bottom.Stamina);
+            SimTuning tune = opts.Tuning;
+            float bottomCeiling   = StaminaOps.GripStrengthCeiling(prev.Bottom.Stamina, tune.BottomStamina);
+            if (tune.Set && tune.BottomGripCeiling > 0f) bottomCeiling = System.Math.Min(bottomCeiling, tune.BottomGripCeiling);
             // From the Intent, not the raw frame: Layer B copies the human's trigger
             // into it, and when the bottom is the AI the frame is the other player's.
             float effectiveTriggerL = System.Math.Min(intent.Grip.LGripStrength, bottomCeiling);
@@ -281,7 +294,7 @@ namespace BJJSimulator
                 AttackerRight    = prev.Bottom.RightHand,
                 AttackerTriggerL = effectiveTriggerL,
                 AttackerTriggerR = effectiveTriggerR,
-            }, cutEvents);
+            }, cutEvents, tune.Cut);
             PushCutEvents(events, cutEvents);
 
             bool cutSucceededLeft  = false;
@@ -318,7 +331,7 @@ namespace BJJSimulator
                 AttackerHip      = intent.Hip,
                 GripPulls        = gripPulls.ToArray(),
                 DefenderRecovery = defenderRecovery,
-            });
+            }, tune.Posture);
 
             // ----------------------------------------------------------------
             // 3. arm_extracted.
@@ -359,7 +372,7 @@ namespace BJJSimulator
                 TriggerL      = effectiveTriggerL,
                 TriggerR      = effectiveTriggerR,
                 BreathPressed = breathPressed,
-            });
+            }, tune.BottomStamina);
 
             float nextTopStamina = prev.Top.Stamina;
             if (defense.HasValue)
@@ -556,7 +569,7 @@ namespace BJJSimulator
 
             var bottomAfterConfirm = nextBottom;
             if (confirmedThisTick)
-                bottomAfterConfirm.Stamina = StaminaOps.ApplyConfirmCost(nextBottom.Stamina);
+                bottomAfterConfirm.Stamina = StaminaOps.ApplyConfirmCost(nextBottom.Stamina, tune.BottomStamina);
 
             bool counterConfirmedNow = false;
             foreach (var e in counterEvents)
@@ -595,7 +608,7 @@ namespace BJJSimulator
                 if (e.Kind == CounterEventKind.CounterConfirmed) { counterConfirmedThisTick = true; break; }
 
             float topStaminaFinal = counterConfirmedThisTick
-                ? StaminaOps.ApplyConfirmCost(nextTopStamina)
+                ? StaminaOps.ApplyConfirmCost(nextTopStamina, tune.TopStamina)
                 : nextTopStamina;
 
             var topAfterCounter = new ActorState

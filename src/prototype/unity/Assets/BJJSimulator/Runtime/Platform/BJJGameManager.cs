@@ -63,6 +63,9 @@ namespace BJJSimulator.Platform
         bool PlayerIsBlue => Lifecycle != null && Lifecycle.SelectedRole == PlayerRole.Top;
         public AthleteProfile WhiteProfile => PlayerIsBlue ? OpponentProfile : PlayerProfile;
         public AthleteProfile BlueProfile => PlayerIsBlue ? PlayerProfile : OpponentProfile;
+        // The two on the ground right now. Practice plays everyone at the baseline.
+        public AthleteProfile BottomProfile => Mode != GameMode.Match ? AthleteProfile.Baseline : WhiteIsBottom ? WhiteProfile : BlueProfile;
+        public AthleteProfile TopProfile => Mode != GameMode.Match ? AthleteProfile.Baseline : WhiteIsBottom ? BlueProfile : WhiteProfile;
         public int MatchMinutes => AthleteOps.MatchMinutes(PlayerProfile, OpponentProfile);
 
         private void ResetMatchState()
@@ -567,6 +570,7 @@ namespace BJJSimulator.Platform
             if (humanTop && !OpenGuardOps.CanTop(_og, t, now)) t = OpenGuardTopAction.None;
 
             _ogEvents.Clear();
+            if (Mode == GameMode.Match) _og.Mods = AthleteOps.OpenGuardModsFor(BottomProfile, TopProfile);
             _og = OpenGuardOps.Step(_og, b, t, now, _ogEvents);
             ShowOpenGuard(now);
 
@@ -1035,6 +1039,13 @@ namespace BJJSimulator.Platform
             float sb = CurrentGameState.Bottom.Stamina, st = CurrentGameState.Top.Stamina;
             float skill = Provider != null ? Provider.AiSkill : 0.5f;
             _sub = SubmissionOps.Start(tech, attacker, attackerIsTop ? st : sb, attackerIsTop ? sb : st, NowMs(), skill, skill);
+            if (Mode == GameMode.Match)
+            {
+                AthleteProfile pa = attacker == MatchSide.White ? WhiteProfile : BlueProfile;
+                AthleteProfile pd = attacker == MatchSide.White ? BlueProfile : WhiteProfile;
+                _sub.AttackMul = AthleteOps.Matchup(pa, pd).SubmissionFinish;
+                _sub.DefendMul = AthleteOps.Matchup(pd, pa).SubmissionEscape;
+            }
             _subAttackerTop = attackerIsTop;
             _subEscape = SubmissionEscape.Hold;
             _subKeysPrev = ~0;
@@ -1226,6 +1237,7 @@ namespace BJJSimulator.Platform
 
             PinPosition before = _pin.Position;
             _pinEvents.Clear();
+            if (Mode == GameMode.Match) _pin.Mods = AthleteOps.PinModsFor(BottomProfile, TopProfile);
             _pin = PinOps.Step(_pin, b, t, now, _pinEvents);
             ShowPin(now);
 
@@ -1485,7 +1497,8 @@ namespace BJJSimulator.Platform
                     // probe above isn't wasted (LayerAState.PrevButtons would
                     // double-count edges otherwise — but Sample recomputes
                     // from the same snapshot which is exactly what we want).
-                    var res = FixedStepOps.Advance(_simState, realDt, Provider);
+                    SimTuning tuning = Mode == GameMode.Match ? AthleteOps.SimTuningFor(BottomProfile, TopProfile) : default(SimTuning);
+                    var res = FixedStepOps.Advance(_simState, realDt, Provider, 0f, 0, tuning);
                     _simState        = res.Next;
                     LastStepEvents   = res.Events;
                     LastStepsRun     = res.StepsRun;

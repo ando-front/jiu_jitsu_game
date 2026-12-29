@@ -259,8 +259,12 @@ namespace BJJSimulator
     // State
     // ---------------------------------------------------------------------
 
+    // athlete_attributes_v1 §7.5b: time multipliers for this pair (0 = 1).
+    public struct PinMods { public float Escape, Advance, Submit; }
+
     public struct PinState
     {
+        public PinMods Mods;
         public bool Over;
         public long StartMs;
         public long LastMs;              // the previous Step (stamina uses the difference)
@@ -428,6 +432,13 @@ namespace BJJSimulator
         static long Tired(long ms, float stamina)
             => (long)(ms * (1f + TiredFactor * (1f - Clamp01(stamina))) + 0.5f);
 
+        static long Scaled(long ms, float mul)
+        {
+            if (mul <= 0f || ms <= 0) return ms;
+            long v = (long)(ms * mul + 0.5f);
+            return v < 1 ? 1 : v;
+        }
+
         // An escape goes in faster while the top is busy advancing / attacking,
         // or while the top holds the stance that stops the other kind.
         public static long EscapeMs(PinState s, int index)
@@ -438,7 +449,7 @@ namespace BJJSimulator
                                && (s.Stance == PinStance.Post || s.Stance == PinStance.Tight)
                                && s.Stance != e.Stopper;
             long ms = (handsBusy || wrongStance) ? e.Ms * FastPct / 100 : e.Ms;
-            return Tired(ms, s.BottomStamina);
+            return Scaled(Tired(ms, s.BottomStamina), s.Mods.Escape);
         }
 
         static long BottomDuration(PinState s, PinBottomAction a)
@@ -453,10 +464,10 @@ namespace BJJSimulator
                 {
                     long ms = sp.Advances[a.Index].Ms;
                     if (s.Defending) ms = ms * FastPct / 100;   // no frames in the way
-                    return Tired(ms, s.TopStamina);
+                    return Scaled(Tired(ms, s.TopStamina), s.Mods.Advance);
                 }
                 case PinTopAct.Submit:
-                    return Tired(sp.Subs[a.Index].Ms, s.TopStamina);
+                    return Scaled(Tired(sp.Subs[a.Index].Ms, s.TopStamina), s.Mods.Submit);
                 default:
                     return StanceSetMs + (TopWorking(s.TMove) ? StanceCancelExtraMs : 0);
             }

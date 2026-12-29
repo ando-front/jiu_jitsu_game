@@ -233,6 +233,18 @@ export type StepOptions = Readonly<{
   defenseIntent?: DefenseIntent | null;
   // §D.2 — defender counter commit resolved by Layer D_defense.
   confirmedCounter?: CounterTechnique | null;
+  // Per-pair settings (athlete_attributes_v1 §7.5b). Omitted = every module's
+  // own default. Stage 1 has no athlete attributes, so nothing here sets it;
+  // it exists so the Stage 2 port has the same seam.
+  tuning?: SimTuning;
+}>;
+
+export type SimTuning = Readonly<{
+  bottomStamina?: import("./stamina.js").StaminaConfig;
+  topStamina?: import("./stamina.js").StaminaConfig;
+  bottomGripCeiling?: number;
+  posture?: import("./posture_break.js").PostureBreakConfig;
+  cut?: typeof import("./cut_attempt.js").CUT_TIMING;
 }>;
 
 export function stepSimulation(
@@ -248,7 +260,11 @@ export function stepSimulation(
   // §5.3 — clamp trigger values by the stamina ceiling BEFORE FSMs read
   // them. This enforces "cross-collar at strength ≥ 0.7 becomes impossible
   // below stamina 0.2" naturally.
-  const bottomCeiling = gripStrengthCeiling(prev.bottom.stamina);
+  const tune = opts.tuning ?? {};
+  const bottomCeiling = Math.min(
+    gripStrengthCeiling(prev.bottom.stamina, tune.bottomStamina),
+    tune.bottomGripCeiling ?? 1,
+  );
   // Read the attacker's grip strength from the Intent, not the raw frame: for
   // a human Layer B copies the trigger into it, and when the bottom is the AI
   // the frame belongs to the other player (opponent_ai_v1 §1.2).
@@ -277,7 +293,7 @@ export function stepSimulation(
     attackerRight: prev.bottom.rightHand,
     attackerTriggerL: effectiveTriggerL,
     attackerTriggerR: effectiveTriggerR,
-  });
+  }, tune.cut);
   for (const e of cutResult.events) events.push(e);
   const cutSucceededLeft = cutResult.events.some(
     (e) => e.kind === "CUT_SUCCEEDED" && "attackerSide" in e && e.attackerSide === "L",
@@ -311,6 +327,7 @@ export function stepSimulation(
       gripPulls,
       defenderRecovery,
     },
+    tune.posture,
   );
 
   // 3. arm_extracted (sits on the TOP actor — that's whose arm gets pulled).
@@ -343,7 +360,7 @@ export function stepSimulation(
     triggerL: effectiveTriggerL,
     triggerR: effectiveTriggerR,
     breathPressed,
-  });
+  }, tune.bottomStamina);
   const nextTopStamina = defense !== null
     ? updateStaminaDefender(prev.top.stamina, {
         dtMs: opts.gameDtMs,
@@ -353,7 +370,7 @@ export function stepSimulation(
         weightForward: defense.hip.weight_forward,
         weightLateral: defense.hip.weight_lateral,
         breathPressed: defense.discrete.some((d) => d.kind === "BREATH_START"),
-      })
+      }, tune.topStamina)
     : prev.top.stamina;
 
   // 5. Sustained counters (hip_bump's 300ms rolling push).
@@ -485,7 +502,7 @@ export function stepSimulation(
   // 5.2 last row — confirming a technique deducts a flat stamina cost.
   const confirmedThisTick = winResult.events.some((e) => e.kind === "TECHNIQUE_CONFIRMED");
   let bottomAfterConfirm: ActorState = confirmedThisTick
-    ? Object.freeze({ ...nextBottom, stamina: applyConfirmCost(nextBottom.stamina) })
+    ? Object.freeze({ ...nextBottom, stamina: applyConfirmCost(nextBottom.stamina, tune.bottomStamina) })
     : nextBottom;
 
   // Counter success (defense §D.2): the defender strips the attacker's most
@@ -532,7 +549,7 @@ export function stepSimulation(
     (e) => e.kind === "COUNTER_CONFIRMED",
   );
   const topStaminaFinal = counterConfirmedThisTick
-    ? applyConfirmCost(nextTopStamina)
+    ? applyConfirmCost(nextTopStamina, tune.topStamina)
     : nextTopStamina;
   const topAfterCounter: ActorState = Object.freeze({
     ...nextTop,

@@ -307,6 +307,20 @@ IBJJF の規定（分）。試合は 2 人が同じ帯・同じ年齢区分で�
 | `FootFSM.cs` 25 行 `RehookDelayMs` 900 | `ScaleMs(…, 1 / mBottom.GuardRecovery)` |
 | `OpponentAI.OpponentIntentFor(game, role, skill)`（192 行）の遅れ | `skill` は `AiSkill`、遅れに `× ReactionTimeMul(tA)` |
 
+### 7.5b 寝技へのつなぎ込み（実装済み・簡略版）
+
+試合モードでだけ効く（練習は全員が基準値）。上下が入れ替わるたびに、下の選手・上の選手の属性から作り直す。
+
+| 層 | 入れたもの | 入れていないもの |
+|---|---|---|
+| 極めの攻防 | 締まる速さ `× mA.SubmissionFinish`、ゆるむ速さ `× mD.SubmissionEscape`（`SubmissionState.AttackMul / DefendMul`） | 保持の上限時間 |
+| オープンガード | 下の動作全般 `× ActionTimeMul(tBottom)`、スイープ `÷ mBottom.Sweep`、クローズドに戻す・リテンションの応手 `÷ mBottom.GuardRecovery`、握り切り `÷ mTop.GripBreak`、足を外す `÷ mTop.Pressure`、パスの各段階 `÷ mTop.Pass`（`OpenGuardState.Mods`） | 立て直しの時間、AI の遅れと技の重み |
+| 抑え込み | 逃げ `× ActionTimeMul(tBottom) ÷ mBottom.GuardRecovery`、局面を進める `× ActionTimeMul(tTop) ÷ mTop.Pressure`、極めに入る `× ActionTimeMul(tTop)`（`PinState.Mods`） | スタミナの減り方 |
+| クローズドガード（sim） | スタミナの設定を選手ごとに（`StaminaFor`）、握りの強さの上限、崩しの係数 `× mBottom.PostureBreak`、姿勢の戻り `× mTop.Pressure`、握り切りの時間と閾値（`StepOptions.Tuning`） | 手を伸ばす時間、AI の握りの強さ |
+
+`StepOptions.Tuning` は Web（`game_state.ts` の `StepOptions.tuning`）にも同じ形で入れた。Web には選手の属性が
+無いので、Web では常に既定値で動く。
+
 ### 7.6 入れる順番（提案）
 
 1. 試合時間と `AiSkill`（§7.4）。動きは変わらない。

@@ -78,6 +78,8 @@ namespace BJJSimulator
         public bool                SwitchFailed;   // the last Switch had nothing to go to
         public SubmissionFinish    Finish;
         public SubmissionAftermath After;          // valid when Result == Escaped
+        // athlete_attributes_v1 §7.3: the pair's multipliers (0 = 1).
+        public float AttackMul, DefendMul;
     }
 
     public static class SubmissionOps
@@ -368,8 +370,9 @@ namespace BJJSimulator
             float zone = s.Tightness < EarlyLine ? p.EarlyDefend : s.Tightness >= DangerLine ? p.DangerDefend : 1f;
             float attackScale = s.Adjusting ? AdjustScale : 1f;
 
-            s.Tightness += (p.Base + p.Attack * attackScale * Clamp01(attackEffort)
-                            - p.Defend * fx * zone * Clamp01(defendEffort) + feed) * dt;
+            float am = s.AttackMul > 0f ? s.AttackMul : 1f, dm = s.DefendMul > 0f ? s.DefendMul : 1f;
+            s.Tightness += (p.Base + p.Attack * am * attackScale * Clamp01(attackEffort)
+                            - p.Defend * dm * fx * zone * Clamp01(defendEffort) + feed) * dt;
 
             if (s.Tightness >= DangerLine) s.DangerMs += dtMs; else s.DangerMs = 0f;
 

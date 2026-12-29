@@ -92,7 +92,8 @@ namespace BJJSimulator
             float          realDtMs,
             IStepProvider  provider,
             float          fixedDtMs = 0f,
-            int            maxSteps  = 0)
+            int            maxSteps  = 0,
+            SimTuning      tuning    = default)
         {
             if (fixedDtMs <= 0f) fixedDtMs = FixedStepMs;
             if (maxSteps  <= 0)  maxSteps  = MaxStepsPerAdvance;
@@ -135,6 +136,7 @@ namespace BJJSimulator
                     ConfirmedTechnique = confirmed,
                     DefenseIntent      = defense,
                     ConfirmedCounter   = confirmedC,
+                    Tuning             = tuning,
                 };
 
                 var res  = GameStateOps.Step(game, frame, intent, opts);

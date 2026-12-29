@@ -219,6 +219,51 @@ namespace BJJSimulator
 
         // ── two athletes ──────────────────────────────────────────────────────
 
+        // §7.5b: the closed-guard sim's settings for this pair.
+        public static SimTuning SimTuningFor(AthleteProfile bottom, AthleteProfile top)
+        {
+            AthleteTraits tb = TraitsFor(bottom), tt = TraitsFor(top);
+            AthleteMatchup mb = Matchup(tb, tt), mt = Matchup(tt, tb);
+            PostureBreakConfig pc = PostureBreakConfig.Default;
+            pc.KHipImpact *= mb.PostureBreak; pc.KGripImpact *= mb.PostureBreak; pc.KRecovery *= mt.Pressure;
+            CutTiming ct = CutTiming.Default;
+            ct.AttemptMs = (int)ScaleMs(ct.AttemptMs, ActionTimeMul(tt));
+            ct.SuccessStrengthThreshold *= mt.GripBreak;
+            return new SimTuning
+            {
+                Set = true,
+                BottomStamina = StaminaFor(tb), TopStamina = StaminaFor(tt),
+                BottomGripCeiling = GripCeiling(tb),
+                Posture = pc, Cut = ct,
+            };
+        }
+
+        // §7.5b: time multipliers for the open-guard exchange.
+        public static OpenGuardMods OpenGuardModsFor(AthleteProfile bottom, AthleteProfile top)
+        {
+            AthleteTraits tb = TraitsFor(bottom), tt = TraitsFor(top);
+            AthleteMatchup mb = Matchup(tb, tt), mt = Matchup(tt, tb);
+            float ab = ActionTimeMul(tb), at = ActionTimeMul(tt);
+            return new OpenGuardMods
+            {
+                Bottom = ab, Sweep = ab / mb.Sweep, Recover = ab / mb.GuardRecovery,
+                Top = at, Strip = at / mt.GripBreak, Clear = at / mt.Pressure, Pass = at / mt.Pass,
+            };
+        }
+
+        // §7.5b: time multipliers for the pin exchange.
+        public static PinMods PinModsFor(AthleteProfile bottom, AthleteProfile top)
+        {
+            AthleteTraits tb = TraitsFor(bottom), tt = TraitsFor(top);
+            AthleteMatchup mb = Matchup(tb, tt), mt = Matchup(tt, tb);
+            return new PinMods
+            {
+                Escape = ActionTimeMul(tb) / mb.GuardRecovery,
+                Advance = ActionTimeMul(tt) / mt.Pressure,
+                Submit = ActionTimeMul(tt),
+            };
+        }
+
         static float Ratio(float mine, float theirs)
             => Clamp(mine / theirs, 1f / MatchupMax, MatchupMax);
 

@@ -395,8 +395,16 @@ namespace BJJSimulator
     // State
     // ---------------------------------------------------------------------
 
+    // athlete_attributes_v1 §7.5b: time multipliers for this pair (0 = 1).
+    public struct OpenGuardMods
+    {
+        public float Bottom, Sweep, Recover;       // the bottom's moves / sweeps / closing the guard and retention
+        public float Top, Strip, Clear, Pass;      // the top's stances / grip strips / hook clears / pass stages
+    }
+
     public struct OpenGuardState
     {
+        public OpenGuardMods Mods;
         public bool Over;
         public long StartMs;
 
@@ -741,7 +749,7 @@ namespace BJJSimulator
             OpenGuardSpec sp = OpenGuardTable.Of(s.LastKind);
             long ms = (sp != null ? sp.PassMs : DefaultPassMs) * p.StagePct[stage - 1] / 100 * PassStretchPct / 100;
             ms = ms * (100 + GripDragPct * TotalGrips(s)) / 100;
-            return Tired(ms, s.TopStamina);
+            return Scaled(Tired(ms, s.TopStamina), s.Mods.Pass);
         }
 
         // What this answer does against this pass at this stage.
@@ -764,7 +772,7 @@ namespace BJJSimulator
         }
 
         static long RetainMs(OpenGuardState s, OpenGuardRetention move, bool easy)
-            => Tired(OpenGuardPassTable.Move(move).Ms, s.BottomStamina) + (easy ? AutoRetainExtraMs : 0);
+            => Scaled(Tired(OpenGuardPassTable.Move(move).Ms, s.BottomStamina), s.Mods.Recover) + (easy ? AutoRetainExtraMs : 0);
 
         static bool RetainOk(OpenGuardState s, OpenGuardRetention move)
         {
@@ -848,17 +856,26 @@ namespace BJJSimulator
             OpenGuardTech t = OpenGuardTable.Of(s.Kind).Techs[tech];
             bool wrongStance = s.TMove == OpenGuardTopAction.None && s.Stance != OpenGuardStance.Neutral && s.Stance != t.Stopper;
             bool handsBusy = s.TMove == OpenGuardTopAction.Strip || s.TMove == OpenGuardTopAction.Clear;
-            return (wrongStance || handsBusy) ? t.Ms * FastPct / 100 : t.Ms;
+            long ms = (wrongStance || handsBusy) ? t.Ms * FastPct / 100 : t.Ms;
+            return Scaled(ms, t.Result == OpenGuardResult.Sweep ? s.Mods.Sweep
+                            : t.Result == OpenGuardResult.CloseGuard ? s.Mods.Recover : s.Mods.Bottom);
+        }
+
+        static long Scaled(long ms, float mul)
+        {
+            if (mul <= 0f || ms <= 0) return ms;
+            long v = (long)(ms * mul + 0.5f);
+            return v < 1 ? 1 : v;
         }
 
         static long BottomDuration(OpenGuardState s, OpenGuardBottomAction a, long nowMs)
         {
             switch (a.Act)
             {
-                case OpenGuardBottomAct.Grip:    return GripMs;
-                case OpenGuardBottomAct.Enter:   return EnterMode(s, a.Target, nowMs) == 1 ? OpenGuardTable.Of(a.Target).EnterMs : SwitchMs;
+                case OpenGuardBottomAct.Grip:    return Scaled(GripMs, s.Mods.Bottom);
+                case OpenGuardBottomAct.Enter:   return Scaled(EnterMode(s, a.Target, nowMs) == 1 ? OpenGuardTable.Of(a.Target).EnterMs : SwitchMs, s.Mods.Bottom);
                 case OpenGuardBottomAct.Attack:  return AttackMs(s, a.Tech);
-                case OpenGuardBottomAct.StandUp: return StandUpMs;
+                case OpenGuardBottomAct.StandUp: return Scaled(StandUpMs, s.Mods.Bottom);
                 default:                         return 0;
             }
         }
@@ -870,8 +887,8 @@ namespace BJJSimulator
         {
             switch (a)
             {
-                case OpenGuardTopAction.Strip: return StripMs;
-                case OpenGuardTopAction.Clear: return OpenGuardTable.Of(s.Kind).ClearMs;
+                case OpenGuardTopAction.Strip: return Scaled(StripMs, s.Mods.Strip);
+                case OpenGuardTopAction.Clear: return Scaled(OpenGuardTable.Of(s.Kind).ClearMs, s.Mods.Clear);
                 case OpenGuardTopAction.Pass:
                 case OpenGuardTopAction.PassAlt:
                 {
@@ -881,7 +898,7 @@ namespace BJJSimulator
                 }
                 case OpenGuardTopAction.Base:
                 case OpenGuardTopAction.Posture:
-                    return StanceSetMs + (TopWorking(s.TMove) ? StanceCancelExtraMs : 0);
+                    return Scaled(StanceSetMs, s.Mods.Top) + (TopWorking(s.TMove) ? StanceCancelExtraMs : 0);
                 default: return 0;
             }
         }
