@@ -43,12 +43,34 @@ namespace BJJSimulator.Platform
 
         // Prompt menu: 0 = practice from the closed guard, 1 = free practice from
         // standing (the whole match flow, no clock), 2..6 = match at white..black belt.
-        public const int ModeCount = 8, TutorialIndex = 2, FirstMatchIndex = 3;
-        // Tutorial: practice from the closed guard, one bottom technique at a time, the top passive.
+        public const int ModeCount = 11, TutorialIndex = 2, TutorialCourses = 4, FirstMatchIndex = 6;
+        // Tutorial: one technique at a time against an opponent who does not fight back.
+        // Course 0: the closed guard from the bottom. 1: the closed guard from the top (cut a
+        // grip, pass; the bottom is the normal AI). 2: the open guards from the bottom.
+        // 3: passing each open guard.
         public bool Tutorial { get; private set; }
+        public int Course { get; private set; }
         public int Lesson { get; private set; }
-        public int LessonCount => ProtocolOps.BottomTechniques.Length;
+        private struct OgLesson { public OpenGuardKind Kind; public int Tech; }
+        private static OgLesson[] _ogLessons;
+        private static OgLesson[] OgLessons
+        {
+            get
+            {
+                if (_ogLessons != null) return _ogLessons;
+                var l = new System.Collections.Generic.List<OgLesson>(16);
+                foreach (OpenGuardSpec sp in OpenGuardTable.All)
+                    for (int i = 0; i < sp.Techs.Length; i++)
+                        if (sp.Techs[i].Tech != OpenGuardTechnique.CloseGuard) l.Add(new OgLesson { Kind = sp.Kind, Tech = i });
+                return _ogLessons = l.ToArray();
+            }
+        }
+        public int LessonCount => Course == 0 ? ProtocolOps.BottomTechniques.Length : Course == 1 ? 2
+                                : Course == 2 ? OgLessons.Length : OpenGuardTable.All.Length;
+        private int L => Mathf.Clamp(Lesson, 0, LessonCount - 1);
         private bool _lessonCleared;
+        // A lesson that does not end the exchange (cutting a grip) moves on by itself at this time.
+        private float _tutNextAt;
         // Guide mode: on = the procedure board, the key hints and the "what next" line of a
         // notice are shown; off = only the verdicts. The tutorial always shows it.
         private bool _guideOn = true, _guideKeyPrev, _guideAsked;
@@ -70,7 +92,26 @@ namespace BJJSimulator.Platform
         public int FocusIndex(ProtoLine[] lines)
         {
             if (lines == null || lines.Length == 0) return -1;
-            if (Tutorial && !OpenGuardActive && !PinActive) return Mathf.Clamp(Lesson, 0, lines.Length - 1);
+            if (Tutorial && !PinActive)
+            {
+                if (Course <= 1 && !OpenGuardActive) return Mathf.Clamp(Lesson, 0, lines.Length - 1);
+                if (Course == 3) return 0;
+                if (Course == 2 && OpenGuardActive)
+                {
+                    OgLesson ls = OgLessons[L];
+                    if (_og.Kind == ls.Kind) return Mathf.Clamp(ls.Tech, 0, lines.Length - 1);
+                    if (_og.Kind != OpenGuardKind.None) return 0;
+                    // No guard yet: the lines are the guards that can be built, in table order.
+                    int n = 0;
+                    foreach (OpenGuardSpec sp in OpenGuardTable.All)
+                    {
+                        if (!sp.FromScratch) continue;
+                        if (sp.Kind == ls.Kind) return Mathf.Clamp(n, 0, lines.Length - 1);
+                        n++;
+                    }
+                    return 0;
+                }
+            }
             if (_focus >= 0 && _focus < lines.Length) return _focus;
             int lead = ProtocolOps.Leading(lines);
             return lead < 0 ? 0 : lead;
@@ -79,45 +120,69 @@ namespace BJJSimulator.Platform
         // N: pin the next procedure (after the last one: back to automatic). In the tutorial: skip the lesson.
         private void CycleFocus(int count)
         {
-            if (Tutorial) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; LessonNotice(); return; }
+            if (Tutorial) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; _tutNextAt = 0f; HandleRestart(); return; }
             _focus = _focus + 1 >= count ? -1 : _focus + 1;
         }
-        private string LessonName => ProtocolOps.BottomLines(CurrentGameState)[Mathf.Clamp(Lesson, 0, LessonCount - 1)].Name;
+        private string LessonName
+        {
+            get
+            {
+                if (Course == 0) return ProtocolOps.BottomLines(CurrentGameState)[L].Name;
+                if (Course == 1) return L == 0 ? "握りを切る" : "パスガード";
+                if (Course == 2)
+                {
+                    OpenGuardSpec sp = OpenGuardTable.Of(OgLessons[L].Kind);
+                    return sp.Name + "　" + sp.Techs[OgLessons[L].Tech].Name;
+                }
+                return OpenGuardTable.All[L].Name + "をパスする";
+            }
+        }
+        private void TutorialDone(string what)
+        {
+            _lessonCleared = true;
+            CurrentNotice = new Notice { Verdict = 1, Title = "できた！", Next = what + "。次のレッスンへ進む", Until = Time.unscaledTime + 2.2f };
+        }
         private void LessonNotice()
         {
             CurrentNotice = new Notice
             {
-                Title = "レッスン " + (Lesson + 1) + " / " + LessonCount + "　" + LessonName,
-                Next = "左の手順を上から順に。黄色の行がいま押すキー",
+                Title = "レッスン " + (Lesson + 1) + " / " + LessonCount,
+                Next = LessonName + "。左の黄色の行がいま押すキー",
                 Until = Time.unscaledTime + 5f,
             };
         }
         // What the end-of-exchange screen says in the tutorial.
         public string TutorialEndHint =>
             _lessonCleared ? "できた！　" + BJJVirtualKeys.ConfirmWord + " で次の技へ"
-                           : "ねらった技ではなかった。" + BJJVirtualKeys.ConfirmWord + " でもう一度";
+                           : "うまくいかなかった。" + BJJVirtualKeys.ConfirmWord + " でもう一度";
         // Free practice: the match machinery without the clock and the stalling calls.
         public bool FreePlay { get; private set; }
-        public int ModeIndex => Tutorial ? TutorialIndex : Mode == GameMode.Practice ? 0 : FreePlay ? 1 : FirstMatchIndex + (int)Belt;
+        public int ModeIndex => Tutorial ? TutorialIndex + Course : Mode == GameMode.Practice ? 0 : FreePlay ? 1 : FirstMatchIndex + (int)Belt;
         public void SetModeIndex(int index)
         {
             index = ((index % ModeCount) + ModeCount) % ModeCount;
-            Tutorial = index == TutorialIndex;
-            Mode = index == 0 || Tutorial ? GameMode.Practice : GameMode.Match;
+            Tutorial = index >= TutorialIndex && index < FirstMatchIndex;
+            Course = Tutorial ? index - TutorialIndex : 0;
+            // The open-guard courses run on the match machinery (without the clock).
+            Mode = index == 0 || (Tutorial && Course <= 1) ? GameMode.Practice : GameMode.Match;
             FreePlay = index == 1;
+            Lesson = 0; _lessonCleared = false; _tutNextAt = 0f;
             if (Tutorial)
             {
-                // The lessons are the bottom's: play white.
-                for (int i = 0; i < 3 && Lifecycle != null && Lifecycle.SelectedRole != PlayerRole.Bottom; i++) Lifecycle.CycleRole(1);
+                // Each course is one side's.
+                PlayerRole want = Course == 0 || Course == 2 ? PlayerRole.Bottom : PlayerRole.Top;
+                for (int i = 0; i < 3 && Lifecycle != null && Lifecycle.SelectedRole != want; i++) Lifecycle.CycleRole(1);
             }
-            if (Provider != null) Provider.PassiveOpponent = Tutorial;
+            if (Provider != null) Provider.PassiveOpponent = Tutorial && Course == 0;
             if (Lifecycle != null) Lifecycle.RestartLockMs = Tutorial ? 1200f : 0f;
             _focus = -1;
-            if (FreePlay) Belt = Belt.Purple;
+            if (FreePlay || Tutorial) Belt = Belt.Purple;
             else if (index >= FirstMatchIndex) Belt = (Belt)(index - FirstMatchIndex);
             ResetMatchState();
             // The AI fights at the belt of the match; practice keeps the tuned default.
             if (Provider != null) Provider.AiSkill = Mode == GameMode.Match && !FreePlay ? (int)Belt / 4f : 0.5f;
+            // Tutorial 2: a beginner underneath, so that the cut and the pass can be learnt.
+            if (Provider != null && Tutorial && Course == 1) Provider.AiSkill = 0.15f;
             if (PromptRow > PromptRows - 1) PromptRow = PromptRows - 1;
         }
 
@@ -139,7 +204,7 @@ namespace BJJSimulator.Platform
         {
             MatchState m = MatchOps.Initial(Belt);
             if (Mode == GameMode.Match) m.LengthMs = MatchMinutes * 60f * 1000f;
-            m.Free = FreePlay;
+            m.Free = FreePlay || Tutorial;
             Match = m;
         }
 
@@ -175,7 +240,11 @@ namespace BJJSimulator.Platform
         {
             get
             {
-                if (Tutorial) return "チュートリアル（下の技を 1 つずつ）";
+                if (Tutorial)
+                    return Course == 0 ? "チュートリアル 1　クローズドガードの技（下）"
+                         : Course == 1 ? "チュートリアル 2　握りを切る・パスガード（上）"
+                         : Course == 2 ? "チュートリアル 3　オープンガードの技（下）"
+                                       : "チュートリアル 4　オープンガードのパス（上）";
                 if (Mode == GameMode.Practice) return "練習（寝技から）";
                 if (FreePlay) return "練習（立ち技から・時間無制限）";
                 string[] belts = { "白帯", "青帯", "紫帯", "茶帯", "黒帯" };
@@ -213,13 +282,15 @@ namespace BJJSimulator.Platform
             ResetMatchState();
             _sub = default(SubmissionState);
             BJJStage.Reset();
-            if (Mode == GameMode.Match) EnterStanding();
-            else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
             if (Tutorial)
             {
                 if (_lessonCleared) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; }
-                LessonNotice();
+                _tutNextAt = 0f;
             }
+            if (Tutorial && Course >= 2) StartOpenGuardLesson();
+            else if (Mode == GameMode.Match) EnterStanding();
+            else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
+            if (Tutorial) LessonNotice();
             Call(new RefCall { Kind = RefCallKind.Combate });
         }
 
@@ -542,7 +613,34 @@ namespace BJJSimulator.Platform
         // Open-guard exchange (open_guard_v1)
         // ---------------------------------------------------------------------
 
-        private enum OgNext { None, Flip, Stand, Closed, Pin, Back }
+        private enum OgNext { None, Flip, Stand, Closed, Pin, Back, Lesson }
+
+        // Tutorial courses 2 and 3: the lesson's guard. A guard that can be built from nothing
+        // starts with nothing held (building it is part of the lesson); the others start formed.
+        private void StartOpenGuardLesson()
+        {
+            EnterGround(true);
+            if (Course == 2)
+            {
+                OgLesson ls = OgLessons[L];
+                if (OpenGuardTable.Of(ls.Kind).FromScratch) EnterOpenGuard(0, false);
+                else EnterOpenGuardFormed(ls.Kind);
+            }
+            else EnterOpenGuardFormed(OpenGuardTable.All[L].Kind);
+        }
+
+        // Tutorial course 2: only the lesson's guard and the lesson's technique can be started.
+        private OpenGuardBottomAction TutorialOpenBottom(OpenGuardBottomAction b, long now)
+        {
+            OgLesson ls = OgLessons[L];
+            if (b.Act == OpenGuardBottomAct.Enter)
+                return System.Array.IndexOf(OpenGuardOps.Enterable(_og, now), ls.Kind) >= 0
+                    ? OpenGuardBottomAction.Enter(ls.Kind) : OpenGuardBottomAction.None;
+            if (b.Act == OpenGuardBottomAct.Attack)
+                return _og.Kind == ls.Kind ? OpenGuardBottomAction.Attack(ls.Tech) : OpenGuardBottomAction.None;
+            if (b.Act == OpenGuardBottomAct.StandUp) return OpenGuardBottomAction.None;
+            return b;
+        }
         private bool _openGuard;
         private OpenGuardState _og;
         private OgNext _ogNext;
@@ -645,6 +743,7 @@ namespace BJJSimulator.Platform
                 if (now < _ogNextAtMs) return;
                 OgNext next = _ogNext;
                 _ogNext = OgNext.None;
+                if (next == OgNext.Lesson) { StartMatch(); return; }
                 if (next == OgNext.Stand) EnterStanding();
                 else if (next == OgNext.Pin) { EnterGround(WhiteIsBottom); EnterPin(PinPosition.SideControl, 0); }
                 else if (next == OgNext.Back)
@@ -664,8 +763,12 @@ namespace BJJSimulator.Platform
             int keys = OpenGuardKeys();
             int edges = keys & ~_ogKeysPrev;
             _ogKeysPrev = keys;
-            OpenGuardBottomAction b = humanBottom ? HumanOpenBottom(edges, now) : OpenGuardOps.BottomAi(_og, now, skill);
-            OpenGuardTopAction t = humanTop ? HumanOpenTop(edges) : OpenGuardOps.TopAi(_og, now, skill);
+            // In the tutorial the other side does nothing.
+            OpenGuardBottomAction b = humanBottom ? HumanOpenBottom(edges, now)
+                                    : Tutorial ? OpenGuardBottomAction.None : OpenGuardOps.BottomAi(_og, now, skill);
+            OpenGuardTopAction t = humanTop ? HumanOpenTop(edges)
+                                 : Tutorial ? OpenGuardTopAction.None : OpenGuardOps.TopAi(_og, now, skill);
+            if (Tutorial && Course == 2 && humanBottom) b = TutorialOpenBottom(b, now);
             if (humanBottom && !OpenGuardOps.CanBottom(_og, b, now)) b = OpenGuardBottomAction.None;
             if (humanTop && !OpenGuardOps.CanTop(_og, t, now)) t = OpenGuardTopAction.None;
 
@@ -682,6 +785,22 @@ namespace BJJSimulator.Platform
                 OpenGuardEvent e = _ogEvents[i];
                 Match = MatchOps.ApplyOpenGuard(Match, e, WhiteIsBottom, _calls);
                 TellOpenGuard(e);
+                if (Tutorial)
+                {
+                    // Whatever ends the exchange ends the lesson: on to the next one, or again.
+                    bool ends = e.Kind == OpenGuardEventKind.Swept || e.Kind == OpenGuardEventKind.BackTaken
+                             || e.Kind == OpenGuardEventKind.Passed || e.Kind == OpenGuardEventKind.StoodUp
+                             || e.Kind == OpenGuardEventKind.TimedOut || e.Kind == OpenGuardEventKind.ClosedGuardRecovered
+                             || e.Kind == OpenGuardEventKind.SubmissionEntered;
+                    if (!ends) continue;
+                    bool ok = Course == 3 ? e.Kind == OpenGuardEventKind.Passed
+                            : e.By == OpenGuardRole.Bottom && e.Kind != OpenGuardEventKind.StoodUp && e.Kind != OpenGuardEventKind.TimedOut
+                              && e.Kind != OpenGuardEventKind.Passed;
+                    if (ok) TutorialDone(LessonName);
+                    else CurrentNotice = new Notice { Verdict = -1, Title = "もう一度", Next = "左の手順を上から順に", Until = Time.unscaledTime + 2.2f };
+                    _ogNext = OgNext.Lesson; _ogNextAtMs = now + 2200;
+                    continue;
+                }
                 switch (e.Kind)
                 {
                     case OpenGuardEventKind.Swept: Hold(OgNext.Flip, now); break;
@@ -1512,9 +1631,11 @@ namespace BJJSimulator.Platform
             if (Provider != null)
             {
                 bool closed = !_standing && !OpenGuardActive && !PinActive;
-                Provider.CommitOnlyPreferred = Tutorial;
+                Provider.CommitOnlyPreferred = Tutorial && Course == 0;
+                Provider.AiBottomNoCommit = Tutorial && Course == 1 && L == 0;
                 Provider.PreferredCommit =
-                    Tutorial ? ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)]
+                    Tutorial && Course == 0 ? ProtocolOps.BottomTechniques[L]
+                    : Tutorial ? (Technique?)null
                     : closed && _focus >= 0 && _focus < ProtocolOps.BottomTechniques.Length ? ProtocolOps.BottomTechniques[_focus]
                     : (Technique?)null;
             }
@@ -1523,7 +1644,7 @@ namespace BJJSimulator.Platform
             if ((hNow && !_guideKeyPrev) || _guideAsked) { _guideAsked = false; SetGuide(!_guideOn); }
             _guideKeyPrev = hNow;
             if (Provider != null)
-                Provider.PassivePosturesUp = Tutorial && ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)] == Technique.HipBump;
+                Provider.PassivePosturesUp = Tutorial && Course == 0 && ProtocolOps.BottomTechniques[L] == Technique.HipBump;
             // N: which procedure the board opens.
             bool nNow = BJJVirtualKeys.Down(Key.N);
             if (nNow && !_focusKeyPrev && Lifecycle.CurrentPhase == LifecyclePhase.Active && !_standing)
@@ -1634,6 +1755,7 @@ namespace BJJSimulator.Platform
                         return;
                     }
 
+                    if (Tutorial && _tutNextAt > 0f && Time.unscaledTime >= _tutNextAt) { HandleRestart(); return; }
                     RoundElapsedMs += realDt;
                     if (Mode == GameMode.Practice && !Tutorial && RoundElapsedMs >= roundLengthSeconds * 1000f)
                     {
@@ -1657,8 +1779,16 @@ namespace BJJSimulator.Platform
                     foreach (var ev in res.Events)
                     {
                         TellSim(ev);
-                        if (Tutorial && ev.Kind == SimEventKind.TechniqueConfirmed
-                            && ev.ConfirmedTechnique == ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)])
+                        if (!Tutorial) continue;
+                        if (Course == 0 && ev.Kind == SimEventKind.TechniqueConfirmed
+                            && ev.ConfirmedTechnique == ProtocolOps.BottomTechniques[L])
+                            _lessonCleared = true;
+                        if (Course == 1 && L == 0 && ev.Kind == SimEventKind.CutSucceeded && !_lessonCleared)
+                        {
+                            TutorialDone("握りを切った");
+                            _tutNextAt = Time.unscaledTime + 2.2f;
+                        }
+                        if (Course == 1 && L == 1 && (ev.Kind == SimEventKind.PassSucceeded || ev.Kind == SimEventKind.GuardPassed))
                             _lessonCleared = true;
                     }
 
@@ -1721,7 +1851,7 @@ namespace BJJSimulator.Platform
             ResetSim(GameStateOps.InitialGameState(NowMs()));
             _lastUpdateTimeMs = NowMs();
             // A decided match starts over; otherwise only the exchange restarts.
-            if (Match.Over || Mode != GameMode.Match) { StartMatch(); return; }
+            if (Match.Over || Mode != GameMode.Match || Tutorial) { StartMatch(); return; }
             if (_next == NextStart.Standing) EnterStanding();
             else if (_next == NextStart.GroundFlipped) EnterGround(!WhiteIsBottom);
             else if (_next == NextStart.Pin) { EnterGround(WhiteIsBottom); EnterPin(_pinResume, _pinResumeMask); }

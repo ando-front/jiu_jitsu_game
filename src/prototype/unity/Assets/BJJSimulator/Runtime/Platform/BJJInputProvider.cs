@@ -64,6 +64,8 @@ namespace BJJSimulator.Platform
         public bool PassivePosturesUp;
         // The technique the player is aiming for: Space fires it when the window offers it,
         // whatever else is on offer. With CommitOnlyPreferred nothing else can be fired (tutorial).
+        // Tutorial, cutting a grip: the AI bottom grips and breaks posture but never finishes a technique.
+        public bool AiBottomNoCommit;
         public Technique? PreferredCommit;
         public bool CommitOnlyPreferred;
         static readonly DefenseIntent PostureUpIntent = new DefenseIntent
@@ -384,6 +386,7 @@ namespace BJJSimulator.Platform
             if (CurrentRole != PlayerRole.Bottom)
             {
                 // Top or Spectate → Bottom is AI; use the stash from Sample().
+                if (AiBottomNoCommit) return null;
                 return _pendingAiBottom?.Role == AIOutputRole.Bottom
                     ? _pendingAiBottom.Value.ConfirmedTechnique
                     : null;

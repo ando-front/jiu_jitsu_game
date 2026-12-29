@@ -123,13 +123,21 @@ namespace BJJSimulator
         {
             bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
             bool passing = g.PassAttempt.Kind == PassAttemptKind.InProgress;
+            bool gripL = g.Bottom.LeftHand.State == HandState.Gripped, gripR = g.Bottom.RightHand.State == HandState.Gripped;
+            bool cutting = g.CutAttempts.Left.Kind == CutSlotKind.InProgress || g.CutAttempts.Right.Kind == CutSlotKind.InProgress;
             return new[]
             {
-                new ProtoLine { Name = "パスガード", Steps = new[]
+                new ProtoLine { Name = "握りを切る", Goal = "握られたままだと崩される。まず切る", Steps = new[]
                 {
-                    Step("カウンターで足のロックを外させる", "Space", footOff || passing),
-                    Step("二頭と膝を抑えてパスを仕掛ける", "Space", passing),
-                    Step("5 秒抑え切る", "", false),
+                    Step("相手が握るのを待つ", "", gripL || gripR || cutting, "袖や襟を握られると姿勢を崩される。握られたらすぐ切る"),
+                    Step("握られた手を切る", gripL || !gripR ? "Q" : "E", cutting, "Q は画面の相手の左手、E は右手。握っている方を選ぶ"),
+                    Step("1.5 秒かけて切り落とす", "", false, "相手が握り直すと耐えられる。次に切れるまで 1.5 秒かかる"),
+                }},
+                new ProtoLine { Name = "パスガード", Goal = "足を越えてサイドへ（3 点）", Steps = new[]
+                {
+                    Step("カウンターで足のロックを外させる", "Space", footOff || passing, "相手が技を仕掛けると右に「カウンター！」と出る。その間に押す"),
+                    Step("二頭と膝を抑えてパスを仕掛ける", "Space", passing, "相手の足のロックが外れている間だけ仕掛けられる"),
+                    Step("5 秒抑え切る", "", false, "握り直されたり足を戻されると止まる。止まったらやり直す"),
                 }},
             };
         }

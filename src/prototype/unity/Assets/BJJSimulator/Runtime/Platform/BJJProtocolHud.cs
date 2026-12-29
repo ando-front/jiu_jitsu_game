@@ -61,12 +61,15 @@ namespace BJJSimulator.Platform
             ProtoLine[] mine = iAmBottom ? bottom : top;
             float yl = mine.Length > 1 ? DrawFocus(xl, y0, w, mine, _mgr.FocusIndex(mine), keys)
                                        : DrawLines(xl, y0, w, "自分の手順", mine, keys);
-            if (!keys)
+            // The keyboard's other control scheme: no use on a phone or with touch.
+            if (!keys && !BJJGui.Mobile && BJJVirtualKeys.LastDevice != InputDeviceKind.Touch)
             {
                 GUI.Box(new Rect(xl, yl + 8f, w, 26f), GUIContent.none, _box);
                 GUI.Label(new Rect(xl + 10f, yl + 11f, w - 20f, 20f), BJJVirtualKeys.Glyph("Tab") + " で簡単操作に切り替え", _line);
             }
 
+            // A tutorial opponent who does nothing has no aims to read and needs no answers.
+            if (_mgr.Tutorial && _mgr.Course != 1) return;
             ProtoLine[] theirs = iAmBottom ? top : bottom;
             int lead = ProtocolOps.Leading(theirs);
             string read = lead < 0 ? "まだ読めない" : theirs[lead].Name + "　" + theirs[lead].DoneCount + " / " + theirs[lead].Steps.Length;
@@ -126,8 +129,10 @@ namespace BJJSimulator.Platform
             bool hasGoal = !brief && !string.IsNullOrEmpty(ln.Goal);
             bool hasKey = next >= 0 && keys && ln.Steps[next].Key.Length > 0;
             bool hasWhy = next >= 0 && !string.IsNullOrEmpty(ln.Steps[next].Why);
+            // In a lesson only the lesson's procedure matters.
+            bool others = !_mgr.Tutorial;
             float h = 8f + 20f + 24f + (hasGoal ? 18f : 0f) + ln.Steps.Length * 21f
-                      + (hasKey ? 26f : 0f) + (hasWhy ? (brief ? 18f : 34f) : 0f) + (brief ? 22f : 40f) + 6f;
+                      + (hasKey ? 26f : 0f) + (hasWhy ? (brief ? 18f : 34f) : 0f) + (others ? (brief ? 22f : 40f) : 0f) + 6f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
             float cy = y + 4f;
             string pick = _mgr.Tutorial ? "レッスン " + (_mgr.Lesson + 1) + " / " + _mgr.LessonCount + "（" + BJJVirtualKeys.Glyph("N") + " で飛ばす）"
@@ -155,7 +160,7 @@ namespace BJJSimulator.Platform
                     cy += wh;
                 }
             }
-            if (next < 0) { }
+            if (!others) return y + h;
             // The others: name and progress only.
             var sb = new System.Text.StringBuilder(brief ? "" : "ほかの技：");
             for (int i = 0; i < lines.Length; i++)
