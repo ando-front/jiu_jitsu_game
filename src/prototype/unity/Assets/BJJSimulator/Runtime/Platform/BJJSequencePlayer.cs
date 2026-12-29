@@ -94,6 +94,7 @@ namespace BJJSimulator.Platform
 
         void OnGUI()
         {
+            BJJGui.Begin();
             if (!_active || !ShowCaption) return;
             if (_style == null)
             {
@@ -106,9 +107,9 @@ namespace BJJSimulator.Platform
             }
             TechniqueSequence seq = Current;
             string text = seq.Label + "  " + (_stepIndex + 1) + " / " + seq.Steps.Length + "\n" + seq.Steps[_stepIndex].Caption;
-            float w = Mathf.Min(Screen.width - 40f, 900f);
+            float w = Mathf.Min(BJJGui.Width - (BJJVirtualKeys.TouchVisible ? 460f : 40f), 900f);
             float h = _style.CalcHeight(new GUIContent(text), w);
-            GUI.Box(new Rect((Screen.width - w) * 0.5f, Screen.height - h - 24f, w, h), text, _style);
+            GUI.Box(new Rect((BJJGui.Width - w) * 0.5f, BJJGui.Height - h - 24f, w, h), text, _style);
         }
     }
 }

@@ -27,6 +27,7 @@ namespace BJJSimulator.Platform
 
         void OnGUI()
         {
+            BJJGui.Begin();
             if (!Visible || _mgr.Lifecycle.CurrentPhase != LifecyclePhase.Active || _mgr.Standing) return;
             EnsureStyles();
             GameState g = _mgr.CurrentGameState;
@@ -41,7 +42,7 @@ namespace BJJSimulator.Platform
             ProtoAnswer[] topAnswers = og ? OpenGuardOps.TopAnswers(ogs, ogNow) : ProtocolOps.TopAnswers(g);
             ProtoAnswer[] bottomAnswers = og ? OpenGuardOps.BottomAnswers(ogs, ogNow) : ProtocolOps.BottomAnswers(g);
             const float w = 330f, y0 = 84f;
-            float xl = 12f, xr = Screen.width - w - 12f;
+            float xl = 12f, xr = BJJGui.Width - w - 12f;
 
             if (role == PlayerRole.Spectate)
             {
@@ -57,7 +58,7 @@ namespace BJJSimulator.Platform
             if (!keys)
             {
                 GUI.Box(new Rect(xl, yl + 8f, w, 26f), GUIContent.none, _box);
-                GUI.Label(new Rect(xl + 10f, yl + 11f, w - 20f, 20f), "Tab でキーボードの簡単操作に切り替え", _line);
+                GUI.Label(new Rect(xl + 10f, yl + 11f, w - 20f, 20f), BJJVirtualKeys.Glyph("Tab") + " で簡単操作に切り替え", _line);
             }
 
             ProtoLine[] theirs = iAmBottom ? top : bottom;
@@ -77,7 +78,9 @@ namespace BJJSimulator.Platform
             // show their next move, so five procedures still fit on the screen.
             int lead = ProtocolOps.Leading(lines);
             int rows = 1;
-            for (int i = 0; i < lines.Length; i++) rows += 1 + (i == lead || lines.Length == 1 ? lines[i].Steps.Length : 1);
+            // On a phone the other procedures are just their names.
+            bool brief = BJJGui.Mobile;
+            for (int i = 0; i < lines.Length; i++) rows += 1 + (i == lead || lines.Length == 1 ? lines[i].Steps.Length : brief ? 0 : 1);
             float h = rows * 20f + 10f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
             float cy = y + 4f;
@@ -95,8 +98,8 @@ namespace BJJSimulator.Platform
                     var st = ln.Steps[s];
                     bool isNext = !st.Done && !nextShown;
                     if (isNext) nextShown = true;
-                    if (!expanded && !isNext) continue;
-                    string key = keys && st.Key.Length > 0 && isNext ? "　[" + st.Key + "]" : "";
+                    if (!expanded && (!isNext || brief)) continue;
+                    string key = keys && st.Key.Length > 0 && isNext ? "　[" + BJJVirtualKeys.Glyph(st.Key) + "]" : "";
                     GUI.Label(new Rect(x + 24f, cy, w - 34f, 20f),
                         (st.Done ? "✓ " : isNext ? "▶ " : "・ ") + st.Label + key,
                         st.Done ? _done : isNext ? _line : _done);
@@ -118,7 +121,7 @@ namespace BJJSimulator.Platform
             for (int i = 0; i < answers.Length; i++)
             {
                 var a = answers[i];
-                string key = keys && a.Key.Length > 0 ? "　[" + a.Key + "]" : "";
+                string key = keys && a.Key.Length > 0 ? "　[" + BJJVirtualKeys.Glyph(a.Key) + "]" : "";
                 GUI.Label(new Rect(x + 24f, cy, w - 34f, 20f), "▶ " + a.Label + key, _line); cy += 20f;
                 if (a.Warn.Length > 0) { GUI.Label(new Rect(x + 38f, cy, w - 48f, 20f), "！ " + a.Warn, _warn); cy += 20f; }
             }

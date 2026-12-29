@@ -47,6 +47,7 @@ namespace BJJSimulator.Platform
 
         void OnGUI()
         {
+            BJJGui.Begin();
             if (_style == null)
             {
                 _style = new GUIStyle(GUI.skin.label)
@@ -112,7 +113,7 @@ namespace BJJSimulator.Platform
             sb.AppendLine("[H] tutorial   [Esc] pause   [1-7] scenario   [0] reset");
             sb.AppendLine("Bottom: WASD腰  ↑↓←→ザ狙い  F/J トリガー  R/U 足");
             sb.AppendLine("Space=A  X=B  C=Y  V=X");
-            float w = 360f, h = 70f, x = Screen.width - w - 8f, y = 8f;
+            float w = 360f, h = 70f, x = BJJGui.Width - w - 8f, y = 8f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none);
             GUI.Label(new Rect(x + 6, y + 6, w - 12, h - 12), sb.ToString(), _style);
         }
@@ -129,7 +130,7 @@ namespace BJJSimulator.Platform
             sb.AppendLine($"hands gripped: L={g.Bottom.LeftHand.State == HandState.Gripped} R={g.Bottom.RightHand.State == HandState.Gripped}");
             sb.AppendLine($"break magnitude: {Mathf.Sqrt(g.Top.PostureBreak.X * g.Top.PostureBreak.X + g.Top.PostureBreak.Y * g.Top.PostureBreak.Y):0.00}");
             sb.AppendLine($"sustainedHipPush: {g.Sustained.HipPushMs:F0}ms / 300");
-            float w = 280f, h = 110f, x = 8f, y = Screen.height - h - 8f;
+            float w = 280f, h = 110f, x = 8f, y = BJJGui.Height - h - 8f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none);
             GUI.Label(new Rect(x + 6, y + 6, w - 12, h - 12), sb.ToString(), _style);
         }
@@ -144,7 +145,7 @@ namespace BJJSimulator.Platform
                 float ageS = Mathf.Max(0f, (now - ms) / 1000f);
                 sb.AppendLine($"-{ageS:0.0}s  {ev.Kind}");
             }
-            float w = 280f, h = 240f, x = Screen.width - w - 8f, y = Screen.height - h - 8f;
+            float w = 280f, h = 240f, x = BJJGui.Width - w - 8f, y = BJJGui.Height - h - 8f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none);
             GUI.Label(new Rect(x + 6, y + 6, w - 12, h - 12), sb.ToString(), _style);
 
@@ -162,8 +163,8 @@ namespace BJJSimulator.Platform
         private void DrawCenteredOverlay(string text)
         {
             float w = 480f, h = 160f;
-            float x = (Screen.width  - w) * 0.5f;
-            float y = (Screen.height - h) * 0.5f;
+            float x = (BJJGui.Width  - w) * 0.5f;
+            float y = (BJJGui.Height - h) * 0.5f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none);
             var s = new GUIStyle(_style)
             {

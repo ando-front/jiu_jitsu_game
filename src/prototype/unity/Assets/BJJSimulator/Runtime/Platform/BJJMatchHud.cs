@@ -51,12 +51,13 @@ namespace BJJSimulator.Platform
 
         void OnGUI()
         {
+            BJJGui.Begin();
             if (_mgr.Mode != GameMode.Match || _mgr.Lifecycle.CurrentPhase == LifecyclePhase.Prompt) return;
             EnsureStyles();
             var m = _mgr.Match;
 
             const float w = 520f, h = 64f;
-            float x = (Screen.width - w) * 0.5f, y = 8f;
+            float x = (BJJGui.Width - w) * 0.5f, y = 8f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
 
             // Each tally sits on the side of the screen its fighter is on.
@@ -75,16 +76,18 @@ namespace BJJSimulator.Platform
             string hint = _mgr.StandHint;
             if (hint.Length > 0)
             {
-                float hw = Mathf.Min(Screen.width - 40f, 760f);
+                float hw = Mathf.Min(BJJGui.Width - 40f, 760f);
                 float hh = hint.IndexOf('\n') >= 0 ? 62f : 34f;
-                GUI.Box(new Rect((Screen.width - hw) * 0.5f, Screen.height - hh - 12f, hw, hh), hint, _callStyle);
+                // With on-screen controls along the bottom, the hint goes under the scoreboard.
+                float hy = BJJVirtualKeys.TouchVisible ? y + h + 44f : BJJGui.Height - hh - 12f;
+                GUI.Box(new Rect((BJJGui.Width - hw) * 0.5f, hy, hw, hh), hint, _callStyle);
             }
 
             // Submission fight: how close the hold is to a tap.
             var sub = _mgr.Submission;
             if (sub.Live)
             {
-                float bw = 360f, bx = (Screen.width - bw) * 0.5f, by = Screen.height - 96f;
+                float bw = 360f, bx = (BJJGui.Width - bw) * 0.5f, by = BJJGui.Height - 96f;
                 GUI.Box(new Rect(bx, by, bw, 14f), GUIContent.none, _box);
                 Color prev = GUI.color;
                 GUI.color = Color.Lerp(new Color(0.95f, 0.8f, 0.3f), new Color(0.95f, 0.25f, 0.2f), sub.Tightness);
@@ -96,8 +99,8 @@ namespace BJJSimulator.Platform
 
             if (Time.time < _callUntil)
             {
-                float cw = Mathf.Min(Screen.width - 40f, 620f);
-                GUI.Box(new Rect((Screen.width - cw) * 0.5f, y + h + 6f, cw, 34f), _call, _callStyle);
+                float cw = Mathf.Min(BJJGui.Width - 40f, 620f);
+                GUI.Box(new Rect((BJJGui.Width - cw) * 0.5f, y + h + 6f, cw, 34f), _call, _callStyle);
             }
         }
 
@@ -120,6 +123,8 @@ namespace BJJSimulator.Platform
         void DrawSide(Rect r, string name, SideTally t, Color c, float stallMs)
         {
             _score.normal.textColor = c;
+            // A long position name ("白（スパイダー）") in smaller type, so it stays on one line.
+            _score.fontSize = name.Length > 5 ? 17 : 24;
             GUI.Label(new Rect(r.x, r.y + 4f, r.width, 34f), name + "  " + t.Points, _score);
             // Warn when the 20-second stalling clock is two thirds gone.
             bool warn = stallMs >= MatchOps.StallLimitMs * 0.66f;

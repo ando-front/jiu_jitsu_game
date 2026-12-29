@@ -52,6 +52,7 @@ namespace BJJSimulator.Platform
 
         void OnGUI()
         {
+            BJJGui.Begin();
             EnsureStyles();
             var score = _mgr.CurrentGameState.Score;
 

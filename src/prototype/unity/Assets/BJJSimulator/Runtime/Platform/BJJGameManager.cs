@@ -125,13 +125,15 @@ namespace BJJSimulator.Platform
                              + "　｜　" + (r == PlayerRole.Spectate ? "青" : "相手") + "  袖 " + Mark(O.Sleeve) + " 襟 " + Mark(O.Collar)
                              + "　｜　間合い " + _stand.Gap.ToString("F1") + " m";
                 if (r == PlayerRole.Spectate) return _stand.Phase == StandPhase.Neutral ? grips : "";
-                if (_stand.Phase == StandPhase.ShotIncoming) return _stand.Actor != me ? "X でタックルを切る！" : "タックル！";
+                if (_stand.Phase == StandPhase.ShotIncoming)
+                    return _stand.Actor != me ? (BJJVirtualKeys.LastDevice == InputDeviceKind.Touch ? "タックルを切る！" : BJJVirtualKeys.Glyph("X") + " でタックルを切る！") : "タックル！";
                 if (_stand.Phase != StandPhase.Neutral) return "";
                 string keys;
-                if (_stand.Gap > StandOps.ShotRange) keys = "遠間：矢印で間合いを詰める（下がる・回るも自由）";
+                bool kbd = BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard;
+                if (_stand.Gap > StandOps.ShotRange) keys = "遠間：" + (kbd ? "矢印" : "スティック") + "で間合いを詰める（下がる・回るも自由）";
                 else if (_stand.Gap > StandOps.GripRange)
-                    keys = "中間：Space タックル（切られる猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）　詰めれば Q 袖・W 襟";
-                else keys = "近間：Q 袖　W 襟" + (O.Tied ? "　E 握りを切る" : "") + "　Space タックル（猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）" + (I.Tied ? "　C 引き込む" : "");
+                    keys = "中間：" + BJJVirtualKeys.Tag("Space", "タックル") + "（切られる猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）　詰めれば " + BJJVirtualKeys.Tag("Q", "袖") + "・" + BJJVirtualKeys.Tag("W", "襟");
+                else keys = "近間：" + BJJVirtualKeys.Tag("Q", "袖") + "　" + BJJVirtualKeys.Tag("W", "襟") + (O.Tied ? "　" + BJJVirtualKeys.Tag("E", "握りを切る") : "") + "　" + BJJVirtualKeys.Tag("Space", "タックル") + "（猶予 " + (StandOps.ShotWindow(I, O, _stand.Gap) / 1000f).ToString("F1") + " 秒）" + (I.Tied ? "　" + BJJVirtualKeys.Tag("C", "引き込む") : "");
                 return grips + "\n" + keys;
             }
         }
@@ -228,24 +230,26 @@ namespace BJJSimulator.Platform
         private StandInput HumanStand(InputFrame probe)
         {
             var o = new StandInput();
-            var kb = Keyboard.current; var pad = Gamepad.current;
+            var pad = Gamepad.current;
             float mx = 0f, my = 0f; int keys = 0;
-            if (kb != null)
+            // The on-screen stick is analog; its arrow keys are not added on top.
+            Vector2 tm = BJJVirtualKeys.TouchMove;
+            if (tm.sqrMagnitude > 0.04f) { mx += tm.x; my += tm.y; }
+            else
             {
-                mx += (kb.rightArrowKey.isPressed ? 1f : 0f) - (kb.leftArrowKey.isPressed ? 1f : 0f);
-                my += (kb.upArrowKey.isPressed ? 1f : 0f) - (kb.downArrowKey.isPressed ? 1f : 0f);
-                if (kb.qKey.isPressed) keys |= 1;
-                if (kb.wKey.isPressed) keys |= 2;
-                if (kb.eKey.isPressed) keys |= 4;
+                mx += (BJJVirtualKeys.Down(Key.RightArrow) ? 1f : 0f) - (BJJVirtualKeys.Down(Key.LeftArrow) ? 1f : 0f);
+                my += (BJJVirtualKeys.Down(Key.UpArrow) ? 1f : 0f) - (BJJVirtualKeys.Down(Key.DownArrow) ? 1f : 0f);
             }
+            if (BJJVirtualKeys.Down(Key.Q)) keys |= 1;
+            if (BJJVirtualKeys.Down(Key.W)) keys |= 2;
+            if (BJJVirtualKeys.Down(Key.E)) keys |= 4;
             if (pad != null)
             {
                 Vector2 ls = pad.leftStick.ReadValue();
                 if (ls.sqrMagnitude > 0.04f) { mx += ls.x; my += ls.y; }
-                if (pad.leftTrigger.ReadValue() > 0.5f) keys |= 1;
-                if (pad.rightTrigger.ReadValue() > 0.5f) keys |= 2;
-                if (pad.rightShoulder.isPressed) keys |= 4;
             }
+            float mm = Mathf.Sqrt(mx * mx + my * my);
+            if (mm > 1f) { mx /= mm; my /= mm; }
             int edges = keys & ~_standKeysPrev;
             _standKeysPrev = keys;
             o.Sleeve = (edges & 1) != 0; o.Collar = (edges & 2) != 0; o.Break = (edges & 4) != 0;
@@ -373,21 +377,19 @@ namespace BJJSimulator.Platform
         // only key presses (edges) issue actions.
         private int OpenGuardKeys()
         {
-            var kb = Keyboard.current;
             int k = 0;
-            if (kb == null) return 0;
-            if (kb.qKey.isPressed) k |= 1 << 0;
-            if (kb.wKey.isPressed) k |= 1 << 1;
-            if (kb.eKey.isPressed) k |= 1 << 2;
-            if (kb.rKey.isPressed) k |= 1 << 3;
-            if (kb.fKey.isPressed) k |= 1 << 4;
-            if (kb.cKey.isPressed) k |= 1 << 5;
-            if (kb.spaceKey.isPressed) k |= 1 << 6;
-            if (kb.vKey.isPressed) k |= 1 << 7;
-            if (kb.bKey.isPressed) k |= 1 << 8;
-            if (kb.upArrowKey.isPressed) k |= 1 << 9;
-            if (kb.xKey.isPressed) k |= 1 << 10;
-            if (kb.sKey.isPressed) k |= 1 << 11;
+            if (BJJVirtualKeys.Down(Key.Q)) k |= 1 << 0;
+            if (BJJVirtualKeys.Down(Key.W)) k |= 1 << 1;
+            if (BJJVirtualKeys.Down(Key.E)) k |= 1 << 2;
+            if (BJJVirtualKeys.Down(Key.R)) k |= 1 << 3;
+            if (BJJVirtualKeys.Down(Key.F)) k |= 1 << 4;
+            if (BJJVirtualKeys.Down(Key.C)) k |= 1 << 5;
+            if (BJJVirtualKeys.Down(Key.Space)) k |= 1 << 6;
+            if (BJJVirtualKeys.Down(Key.V)) k |= 1 << 7;
+            if (BJJVirtualKeys.Down(Key.B)) k |= 1 << 8;
+            if (BJJVirtualKeys.Down(Key.UpArrow)) k |= 1 << 9;
+            if (BJJVirtualKeys.Down(Key.X)) k |= 1 << 10;
+            if (BJJVirtualKeys.Down(Key.S)) k |= 1 << 11;
             return k;
         }
 
@@ -576,7 +578,9 @@ namespace BJJSimulator.Platform
                 var r = Lifecycle.SelectedRole;
                 if (r == PlayerRole.Spectate) return "";
                 MatchSide me = r == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
-                return me == _sub.Attacker ? "Space 連打で極める！" : "X 連打で外す！";
+                bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
+                return me == _sub.Attacker ? (touch ? "「極める」を連打！" : BJJVirtualKeys.Glyph("Space") + " 連打で極める！")
+                                           : (touch ? "「外す」を連打！" : BJJVirtualKeys.Glyph("X") + " 連打で外す！");
             }
         }
 
@@ -670,6 +674,7 @@ namespace BJJSimulator.Platform
             if (GetComponent<BJJHumanoidPoseBinder>() != null && GetComponent<BJJFighterLook>() == null)
                 gameObject.AddComponent<BJJFighterLook>();
             if (GetComponent<BJJProtocolHud>() == null) gameObject.AddComponent<BJJProtocolHud>();
+            if (GetComponent<BJJTouchControls>() == null) gameObject.AddComponent<BJJTouchControls>();
             if (GetComponent<BJJPoseRig>() != null && GetComponent<BJJReferee>() == null)
                 gameObject.AddComponent<BJJReferee>();
         }
@@ -684,10 +689,39 @@ namespace BJJSimulator.Platform
             }
         }
 
+        // What the human is doing right now: decides what the pad buttons and
+        // the on-screen buttons mean (BJJVirtualKeys).
+        public InputContext CurrentInputContext
+        {
+            get
+            {
+                if (Lifecycle == null) return InputContext.None;
+                LifecyclePhase ph = Lifecycle.CurrentPhase;
+                PlayerRole role = Lifecycle.SelectedRole;
+                if (ph == LifecyclePhase.Prompt) return InputContext.Prompt;
+                if (ph == LifecyclePhase.Paused || ph == LifecyclePhase.Tutorial) return InputContext.Paused;
+                if (ph == LifecyclePhase.SessionEnded)
+                {
+                    if (_sub.Live && role != PlayerRole.Spectate)
+                    {
+                        MatchSide me = role == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
+                        return me == _sub.Attacker ? InputContext.SubmissionAttack : InputContext.SubmissionDefend;
+                    }
+                    return InputContext.Ended;
+                }
+                if (role == PlayerRole.Spectate) return InputContext.None;
+                if (Mode == GameMode.Match && _standing) return InputContext.Standing;
+                if (Mode == GameMode.Match && _openGuard)
+                    return (role == PlayerRole.Bottom) == WhiteIsBottom ? InputContext.OpenBottom : InputContext.OpenTop;
+                return EffectiveRole() == PlayerRole.Bottom ? InputContext.ClosedBottom : InputContext.ClosedTop;
+            }
+        }
+
         void Update()
         {
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
+            BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
 
             // Events belong to the frame that produced them. Left in place while
             // the sim is not stepping (SessionEnded, Paused), every consumer would

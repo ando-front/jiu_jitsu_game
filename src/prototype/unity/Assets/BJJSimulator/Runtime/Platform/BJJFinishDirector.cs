@@ -55,7 +55,7 @@ namespace BJJSimulator.Platform
                 else if (_mgr.Match.Over && _mgr.Match.ResultKind == MatchResultKind.Submission)
                 {
                     ResultLabel = MatchResultLabel(_mgr.Match);
-                    HintLabel = "Space で新しい試合";
+                    HintLabel = BJJVirtualKeys.ConfirmWord + " で新しい試合";
                 }
             }
         }
@@ -99,16 +99,16 @@ namespace BJJSimulator.Platform
                     break;
             }
 
-            HintLabel = "Space でもう一度";
+            HintLabel = BJJVirtualKeys.ConfirmWord + " でもう一度";
             if (_mgr.Mode == GameMode.Match)
             {
                 var m = _mgr.Match;
-                if (m.Over) { ResultLabel = MatchResultLabel(m); HintLabel = "Space で新しい試合"; }
+                if (m.Over) { ResultLabel = MatchResultLabel(m); HintLabel = BJJVirtualKeys.ConfirmWord + " で新しい試合"; }
                 else
                 {
                     if (life.EndReason == LifecycleEndReason.TechniqueFinished) ResultLabel = ResultLabel.Replace("　成功", "　2 点");
                     else if (life.EndReason == LifecycleEndReason.PassSuccess) ResultLabel = "パスガード　3 点";
-                    HintLabel = _mgr.NextStartLabel + "（Space で飛ばす）";
+                    HintLabel = _mgr.NextStartLabel + "（" + BJJVirtualKeys.ConfirmWord + " で飛ばす）";
                 }
             }
 

@@ -1,0 +1,50 @@
+// EDITOR — WebGL build for distribution on the web.
+//
+// BJJ → Build WebGL writes a static site (index.html + Build/) to
+// ~/GitHub/jjg-web-build (outside the iCloud-synced project), or to the
+// folder given with -bjjWebOut. Gzip with the decompression fallback, so the
+// files work on hosts that cannot set Content-Encoding (GitHub Pages).
+
+using System.IO;
+using UnityEditor;
+using UnityEditor.Build.Reporting;
+using UnityEngine;
+
+namespace BJJSimulator.EditorTools
+{
+    public static class BJJWebBuild
+    {
+        [MenuItem("BJJ/Build WebGL")]
+        public static void Build()
+        {
+            string outDir = ArgValue("-bjjWebOut")
+                ?? Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), "GitHub/jjg-web-build");
+            Directory.CreateDirectory(outDir);
+
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.dataCaching = true;
+            PlayerSettings.runInBackground = true;
+
+            var opts = new BuildPlayerOptions
+            {
+                scenes = new[] { "Assets/Scenes/BJJ.unity" },
+                locationPathName = outDir,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None,
+            };
+            BuildReport report = BuildPipeline.BuildPlayer(opts);
+            BuildSummary s = report.summary;
+            Debug.Log("BJJWebBuild: " + s.result + " — " + (s.totalSize / (1024f * 1024f)).ToString("F1") + " MB, "
+                      + s.totalTime.TotalSeconds.ToString("F0") + " s, " + s.totalErrors + " errors → " + outDir);
+        }
+
+        static string ArgValue(string flag)
+        {
+            string[] args = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length - 1; i++)
+                if (args[i] == flag) return args[i + 1];
+            return null;
+        }
+    }
+}

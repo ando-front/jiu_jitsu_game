@@ -59,7 +59,10 @@ namespace BJJSimulator.Platform
         // How good the AI opponent is: 0 = white belt … 1 = black belt (opponent_ai §4.12).
         public float AiSkill = 0.5f;
         public bool SimpleKeysEnabled = true;
-        public bool SimpleKeysActive => SimpleKeysEnabled && (Gamepad.current == null || _simpleRecent);
+        // The easy controls are the default on every device; Tab (Select on a
+        // pad) switches the closed guard to the analog layers.
+        public bool SimpleKeysActive => SimpleKeysEnabled;
+        static bool K(Key k) => BJJVirtualKeys.Down(k);
         private SimpleKeysState _simple = SimpleKeysState.Initial;
         private bool _simpleRecent = true;
         private long _simpleLastMs = BJJConst.SentinelTimeMs;
@@ -194,37 +197,34 @@ namespace BJJSimulator.Platform
                     devKind = DeviceKind.DualSense;
             }
 
-            // Keyboard: read directly from Keyboard.current so we know which
-            // keys are physically down (independent of the gamepad merging).
+            // Keys: the keyboard, plus whatever the gamepad and the on-screen
+            // buttons press for it (BJJVirtualKeys).
             var kb = Keyboard.current;
-            bool wDown = kb != null && kb.wKey.isPressed;
-            bool sDown = kb != null && kb.sKey.isPressed;
-            bool aDown = kb != null && kb.aKey.isPressed;
-            bool dDown = kb != null && kb.dKey.isPressed;
-            bool upDown    = kb != null && kb.upArrowKey.isPressed;
-            bool downDown  = kb != null && kb.downArrowKey.isPressed;
-            bool leftDown  = kb != null && kb.leftArrowKey.isPressed;
-            bool rightDown = kb != null && kb.rightArrowKey.isPressed;
+            bool wDown = K(Key.W);
+            bool sDown = K(Key.S);
+            bool aDown = K(Key.A);
+            bool dDown = K(Key.D);
+            bool upDown    = K(Key.UpArrow);
+            bool downDown  = K(Key.DownArrow);
+            bool leftDown  = K(Key.LeftArrow);
+            bool rightDown = K(Key.RightArrow);
 
             ButtonBit kbBtns = ButtonBit.None;
-            if (kb != null)
-            {
-                if (kb.rKey.isPressed)      kbBtns |= ButtonBit.LBumper;
-                if (kb.uKey.isPressed)      kbBtns |= ButtonBit.RBumper;
-                if (kb.spaceKey.isPressed)  kbBtns |= ButtonBit.BtnBase;
-                if (kb.xKey.isPressed)      kbBtns |= ButtonBit.BtnRelease;
-                if (kb.cKey.isPressed)      kbBtns |= ButtonBit.BtnBreath;
-                if (kb.vKey.isPressed)      kbBtns |= ButtonBit.BtnReserved;
-                if (kb.escapeKey.isPressed) kbBtns |= ButtonBit.BtnPause;
-            }
+            if (K(Key.R))      kbBtns |= ButtonBit.LBumper;
+            if (K(Key.U))      kbBtns |= ButtonBit.RBumper;
+            if (K(Key.Space))  kbBtns |= ButtonBit.BtnBase;
+            if (K(Key.X))      kbBtns |= ButtonBit.BtnRelease;
+            if (K(Key.C))      kbBtns |= ButtonBit.BtnBreath;
+            if (K(Key.V))      kbBtns |= ButtonBit.BtnReserved;
+            if (K(Key.Escape)) kbBtns |= ButtonBit.BtnPause;
 
             var kbNow = new KeyboardSnapshot
             {
                 Buttons  = kbBtns,
                 LsUp     = wDown, LsDown   = sDown,    LsLeft   = aDown,    LsRight  = dDown,
                 RsUp     = upDown, RsDown  = downDown, RsLeft   = leftDown, RsRight  = rightDown,
-                LTrigger = kb != null && kb.fKey.isPressed,
-                RTrigger = kb != null && kb.jKey.isPressed,
+                LTrigger = K(Key.F),
+                RTrigger = K(Key.J),
             };
             if (!kbNow.Equals(_kbPrev))
             {
@@ -232,21 +232,15 @@ namespace BJJSimulator.Platform
                 _kbPrev = kbNow;
             }
 
-            // Scenario digit polling — Digit0..Digit7 read directly so they
-            // stay independent of the Player action map and don't share edges
-            // with the gameplay buttons.
             // Simple keys: latch toggles and one-shots once per rendered frame.
             var sk = new SimpleKeys();
-            if (kb != null)
-            {
-                sk.Q = kb.qKey.isPressed; sk.W = wDown; sk.E = kb.eKey.isPressed; sk.O = kb.oKey.isPressed;
-                sk.S = sDown; sk.A = aDown; sk.F = kb.fKey.isPressed; sk.G = kb.gKey.isPressed; sk.C = kb.cKey.isPressed; sk.V = kb.vKey.isPressed;
-                sk.Space = kb.spaceKey.isPressed;
-                sk.Up = upDown; sk.Down = downDown; sk.Left = leftDown; sk.Right = rightDown;
-                bool tab = kb.tabKey.isPressed;
-                if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
-                _tabPrev = tab;
-            }
+            sk.Q = K(Key.Q); sk.W = wDown; sk.E = K(Key.E); sk.O = K(Key.O);
+            sk.S = sDown; sk.A = aDown; sk.F = K(Key.F); sk.G = K(Key.G); sk.C = K(Key.C); sk.V = K(Key.V);
+            sk.Space = K(Key.Space);
+            sk.Up = upDown; sk.Down = downDown; sk.Left = leftDown; sk.Right = rightDown;
+            bool tab = K(Key.Tab);
+            if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
+            _tabPrev = tab;
             if (sk.Any) _simpleLastMs = nowMs;
             _simpleRecent = !padConnected || (_simpleLastMs != BJJConst.SentinelTimeMs && nowMs - _simpleLastMs < 5000);
             if (CurrentRole != PlayerRole.Spectate)

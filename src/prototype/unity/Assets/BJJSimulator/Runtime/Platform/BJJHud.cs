@@ -27,6 +27,7 @@ namespace BJJSimulator.Platform
 
         private BJJGameManager _mgr;
         private UIDocument     _doc;
+        private bool           _scaled;
 
         // Cached element references — queried once in Start.
         private Label         _lblPhase, _lblRound;
@@ -62,6 +63,17 @@ namespace BJJSimulator.Platform
 
             var root = _doc != null ? _doc.rootVisualElement : null;
             if (root == null) return false;
+
+            // A font with Japanese (WebGL has no system fonts), at a size that
+            // reads on a phone. The settings asset is copied, not edited.
+            if (BJJGui.Font != null) root.style.unityFontDefinition = new StyleFontDefinition(BJJGui.Font);
+            if (_doc.panelSettings != null && !_scaled)
+            {
+                _scaled = true;
+                _doc.panelSettings = Instantiate(_doc.panelSettings);
+                _doc.panelSettings.scale = BJJGui.Scale;
+                return false;   // the root is rebuilt for the new settings; bind on the next frame
+            }
 
             _lblPhase      = root.Q<Label>("lbl-phase");
             _lblRound      = root.Q<Label>("lbl-round");
@@ -211,10 +223,11 @@ namespace BJJSimulator.Platform
             {
                 _lblOverlay.text = phase switch
                 {
-                    LifecyclePhase.Prompt       => $"モード: {_mgr.ModeLabel}　（W / S で切替）\n役割: {RoleLabel(_mgr.Lifecycle.SelectedRole)}　（A / D で切替）\n\nSpace で開始",
-                    LifecyclePhase.Paused       => "PAUSED\n\nEscで再開",
+                    LifecyclePhase.Prompt       => PromptText(),
+                    LifecyclePhase.Paused       => BJJVirtualKeys.LastDevice == InputDeviceKind.Keyboard ? "一時停止\n\nEsc で再開"
+                                                 : BJJVirtualKeys.LastDevice == InputDeviceKind.Gamepad ? "一時停止\n\nStart で再開" : "一時停止\n\n「再開」で戻る",
                     LifecyclePhase.Tutorial     => "TUTORIAL\n\n(see docs)\n\nHで戻る",
-                    LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel + "\n" + _finish.HintLabel : $"終了: {_mgr.Lifecycle.EndReason}\nSpace でもう一度"),
+                    LifecyclePhase.SessionEnded => (_finish != null && _finish.ResultLabel.Length > 0 ? _finish.ResultLabel + "\n" + _finish.HintLabel : $"終了: {_mgr.Lifecycle.EndReason}\n{BJJVirtualKeys.ConfirmWord} でもう一度"),
                     _                           => "",
                 };
             }
@@ -236,6 +249,20 @@ namespace BJJSimulator.Platform
         {
             int total = Mathf.Max(0, Mathf.CeilToInt(remainMs / 1000f));
             return $"{total / 60}:{(total % 60):D2}";
+        }
+
+        string PromptText()
+        {
+            string mode = "モード: " + _mgr.ModeLabel, role = "役割: " + RoleLabel(_mgr.Lifecycle.SelectedRole);
+            switch (BJJVirtualKeys.LastDevice)
+            {
+                case InputDeviceKind.Gamepad:
+                    return mode + "　（左スティック上下で切替）\n" + role + "　（左スティック左右で切替）\n\nA で開始";
+                case InputDeviceKind.Touch:
+                    return mode + "　（スティック上下で切替）\n" + role + "　（スティック左右で切替）\n\n「開始」で始める";
+                default:
+                    return mode + "　（W / S で切替）\n" + role + "　（A / D で切替）\n\nSpace で開始";
+            }
         }
     }
 }
