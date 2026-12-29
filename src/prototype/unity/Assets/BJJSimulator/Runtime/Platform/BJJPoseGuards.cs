@@ -119,24 +119,24 @@ namespace BJJSimulator.Platform
             u.PelvisRoll = Keyed(a, K, 0f, -0.15f, -0.30f, -0.20f);
             u.TorsoPitch = Keyed(a, K, 0.40f, 0.45f, 0.35f, 0.20f);
             u.HeadPitch = 0.3f;
-            Vector3 heldAnkle = Keyed3(a, K, V(-0.24f, 0.10f, 0.26f), V(-0.24f, 0.12f, 0.24f), V(-0.14f, 0.34f, 0.02f), V(-0.02f, 0.50f, -0.22f));
+            Vector3 heldAnkle = Keyed3(a, K, V(-0.34f, 0.10f, 0.16f), V(-0.34f, 0.12f, 0.14f), V(-0.14f, 0.34f, 0.02f), V(-0.02f, 0.50f, -0.22f));
             u.LegL = LegReach(u, T, 'L', heldAnkle, V(-0.5f, 0.6f, uz + 0.5f), 0f);
             Vector3 farFoot = Keyed3(a, K, V(0.34f, 0.07f, -0.24f), V(0.62f, 0.28f, -0.50f), V(1.02f, 0.10f, -0.88f), V(1.16f, 0.08f, -0.98f));
             u.LegR = LegReach(u, T, 'R', farFoot, V(farFoot.x * 1.1f, 0.75f, uz + 0.4f), 0f);
             LiftClear(ref u, T);
             BodyFrames uf = ComputeBodyFrames(u, T);
 
-            w.PelvisX = Keyed(a, K, -0.04f, -0.04f, -0.06f, 0.22f);
+            w.PelvisX = Keyed(a, K, 0.06f, 0.06f, -0.06f, 0.22f);
             // Sitting → combat base goes through a lift off the posted hand.
             float riseX = Mathf.Sin(Mathf.PI * Clamp01((a - 0.7f) / 0.3f));
             w.PelvisY = Keyed(a, K, 0.19f, 0.24f, 0.22f, 0.42f) + riseX * 0.06f;
-            w.PelvisZ = Keyed(a, K, -0.12f, -0.14f, -0.08f, -0.28f);
+            w.PelvisZ = Keyed(a, K, -0.105f, -0.125f, -0.08f, -0.28f);
             w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.20f, -Mathf.PI / 2f - 0.30f, -0.55f, 0.10f);
             w.PelvisRoll = Keyed(a, K, -0.25f, -0.25f, -0.10f, 0f);
             w.TorsoPitch = Keyed(a, K, 0.30f, 0.22f, 0.45f, 0.35f);
             w.HeadPitch = 0.35f;
-            Vector3 behindKnee = uf.KneeR + V(-0.02f, 0.02f, -0.07f);
-            Vector3 hipCrease = uf.PelvisPos + uf.PelvisRot.MulV(V(0.12f, -0.10f, 0.10f));
+            Vector3 behindKnee = uf.KneeR + V(-0.03f, -0.08f, 0.03f);
+            Vector3 hipCrease = uf.PelvisPos + uf.PelvisRot.MulV(V(0.22f, -0.06f, 0.10f));
             w.LegL = LegReach(w, B, 'L',
                 Keyed3(a, K, behindKnee, behindKnee, V(0.30f, 0.05f, -0.30f), V(0.42f, 0.04f, 0.02f)),
                 Keyed3(a, K, V(0.6f, 0.5f, 0.1f), V(0.6f, 0.5f, 0.0f), V(0.45f, 0.6f, 0.0f), V(0.42f, 0.0f, -0.45f)),
@@ -244,16 +244,16 @@ namespace BJJSimulator.Platform
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             // Attacker: hips tight to the trapped hip, turned a little toward the leg.
-            w.PelvisX = 0.20f; w.PelvisY = 0.17f + 0.05f * k; w.PelvisZ = -0.26f - 0.04f * k;
+            w.PelvisX = 0.30f; w.PelvisY = 0.17f + 0.05f * k; w.PelvisZ = -0.20f - 0.04f * k;
             w.PelvisPitch = -Mathf.PI / 2f - 0.20f - 0.20f * k;
-            w.PelvisRoll = -0.25f;
+            w.PelvisRoll = -0.325f;
             w.TorsoPitch = 0.30f - 0.40f * k; w.HeadPitch = 0.35f - 0.35f * k;
             // The outside (+x) leg goes over the top of the thigh at the hip; the inside
             // leg comes up between the legs and its foot locks under that knee: the triangle.
-            Vector3 hipTop = uf.PelvisPos + uf.PelvisRot.MulV(V(0.02f, 0.20f, 0.16f));
+            Vector3 hipTop = uf.PelvisPos + uf.PelvisRot.MulV(V(0.10f, 0.20f, 0.115f));
             w.LegL = LegReach(w, B, 'L', hipTop, V(0.60f, 0.55f, -0.35f), 0.4f);
             BodyFrames wl = ComputeBodyFrames(w, B);
-            w.LegR = LegReach(w, B, 'R', wl.KneeL + V(-0.02f, -0.12f, -0.04f), V(-0.10f, 0.45f, -0.50f), 0.8f);
+            w.LegR = LegReach(w, B, 'R', wl.KneeL + V(0.055f, -0.12f, -0.04f), V(-0.10f, 0.45f, -0.50f), 0.8f);
             LiftClear(ref w, B);
             // Both arms hold the foot to the chest on the far side.
             w.ArmR = ArmReach(w, B, 'R', trapped + V(-0.03f, 0.04f, 0.02f), 0.25f, 0.95f);

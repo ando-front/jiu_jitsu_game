@@ -1582,7 +1582,7 @@ export function computeOpponentMountPoses(tMs: number, mount = 1, deep = 0): Sce
   const over: Draft = { ...sc };
   const arc = Math.sin(Math.PI * m);
   over.pelvisX = mix(-0.44, 0, e);
-  over.pelvisY = mix(0.33, 0.39, e) + arc * 0.10 - dp * 0.03;
+  over.pelvisY = mix(0.38, 0.39, e) + arc * 0.10 - dp * 0.03;
   over.pelvisZ = topZ(mix(0.28, 0.12, e));
   over.pelvisPitch = mix(Math.PI / 2, 0.25, e) + dp * 0.45;
   over.pelvisRoll = mix(-Math.PI / 2, 0, e);
@@ -1601,7 +1601,7 @@ export function computeOpponentMountPoses(tMs: number, mount = 1, deep = 0): Sce
   // Hands: from cross-face / hip block to both in the collar.
   const uf = computeBodyFrames(under, B);
   const collarAt = (x: number): V3 => v3add(uf.torsoPos, m3MulV(uf.torsoRot, [x, 0.44, 0.11]));
-  over.armL = armReach(over, T, "L", mix3([0.16, 0.06, 0.66], collarAt(0.06), e), dp * 0.4, 0.95);
+  over.armL = armReach(over, T, "L", mix3([0.16, 0.14, 0.66], collarAt(0.06), e), dp * 0.4, 0.95);
   over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], collarAt(-0.06), e), dp * 0.4, mix(0.3, 0.95, e));
   // Underneath: the frames move from the chest to the hips, then push at
   // the elbows as the choke comes on.
@@ -1640,7 +1640,7 @@ export function computeAmericanaPoses(tMs: number, pin = 0, crank = 0): ScenePos
   under[armKey(far)] = armReach(under, B, far, wrist, 0.2 + cr * 0.5, 0.8);
   // Head-side hand pins that wrist; hip-side hand threads under the upper
   // arm and takes its own wrist.
-  over.armL = armReach(over, T, "L", mix3([0.16, 0.06, 0.66], v3add(wrist, [0, 0.04, 0]), pinned), 0.2 + cr * 0.3, 0.95);
+  over.armL = armReach(over, T, "L", mix3([0.16, 0.14, 0.66], v3add(wrist, [0, 0.04, 0]), pinned), 0.2 + cr * 0.3, 0.95);
   over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], v3add(wrist, [-0.05, 0.05, -0.05]), threaded), 0.2 + cr * 0.3, mix(0.3, 0.95, threaded));
   return { bottom: under, top: over };
 }
@@ -1654,7 +1654,7 @@ export function computeKneeOnBellyPoses(tMs: number, kob = 1): ScenePoses {
   const under: Draft = { ...computeSideControlBottomPose(tMs) };
   const over: Draft = { ...computeSideControlTopPose(tMs, 1) };
   over.pelvisX = mix(-0.44, -0.20, e);
-  over.pelvisY = mix(0.33, 0.52, e);
+  over.pelvisY = mix(0.38, 0.52, e);
   over.pelvisZ = topZ(mix(0.28, 0.10, e));
   over.pelvisPitch = mix(Math.PI / 2, 0.20, e);
   over.pelvisRoll = mix(-Math.PI / 2, 0, e);
@@ -1672,7 +1672,7 @@ export function computeKneeOnBellyPoses(tMs: number, kob = 1): ScenePoses {
   // One hand on the collar, the other on the near knee.
   const uf = computeBodyFrames(under, B);
   const nearKnee = uf.kneeL[0] < uf.kneeR[0] ? uf.kneeL : uf.kneeR;
-  over.armL = armReach(over, T, "L", mix3([0.16, 0.06, 0.66], v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.05, 0.44, 0.11])), e), 0.1, 0.95);
+  over.armL = armReach(over, T, "L", mix3([0.16, 0.14, 0.66], v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.05, 0.44, 0.11])), e), 0.1, 0.95);
   over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], v3add(nearKnee, [0, 0.05, 0]), e), 0.1, mix(0.3, 0.9, e));
   // Underneath: hands come to the knee on the belly to push it off.
   for (const side of ["L", "R"] as const) {
@@ -2215,7 +2215,7 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
   u.torsoPitch = keyed(a, K, [0.40, 0.45, 0.35, 0.20]);
   u.headPitch = 0.3;
   // The leg on the shoulder, then carried up as the guard player rises.
-  const heldAnkle = keyed3(a, K, [[-0.24, 0.10, 0.26], [-0.24, 0.12, 0.24], [-0.14, 0.34, 0.02], [-0.02, 0.50, -0.22]]);
+  const heldAnkle = keyed3(a, K, [[-0.34, 0.10, 0.16], [-0.34, 0.12, 0.14], [-0.14, 0.34, 0.02], [-0.02, 0.50, -0.22]]);
   u.legL = legReach(u, T, "L", heldAnkle, [-0.5, 0.6, uz + 0.5], 0);
   const farFoot = keyed3(a, K, [[0.34, 0.07, -0.24], [0.62, 0.28, -0.50], [1.02, 0.10, -0.88], [1.16, 0.08, -0.98]]);
   u.legR = legReach(u, T, "R", farFoot, [farFoot[0] * 1.1, 0.75, uz + 0.4], 0);
@@ -2223,19 +2223,19 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
   if (sunkU > 0) u.pelvisY += sunkU;
   const uf = computeBodyFrames(u, T);
 
-  w.pelvisX = keyed(a, K, [-0.04, -0.04, -0.06, 0.22]);
+  w.pelvisX = keyed(a, K, [0.06, 0.06, -0.06, 0.22]);
   // Sitting → combat base goes through a lift off the posted hand.
   const riseX = Math.sin(Math.PI * clamp01((a - 0.7) / 0.3));
   w.pelvisY = keyed(a, K, [0.19, 0.24, 0.22, 0.42]) + riseX * 0.06;
-  w.pelvisZ = keyed(a, K, [-0.12, -0.14, -0.08, -0.28]);
+  w.pelvisZ = keyed(a, K, [-0.105, -0.125, -0.08, -0.28]);
   w.pelvisPitch = keyed(a, K, [-Math.PI / 2 - 0.20, -Math.PI / 2 - 0.30, -0.55, 0.10]);
   w.pelvisRoll = keyed(a, K, [-0.25, -0.25, -0.10, 0]);
   w.torsoPitch = keyed(a, K, [0.30, 0.22, 0.45, 0.35]);
   w.headPitch = 0.35;
   // Feet crossed on the far thigh → planted to sit up → combat base: the
   // knee nearer the opponent down, the other foot planted in front.
-  const behindKnee = v3add(uf.kneeR, [-0.02, 0.02, -0.07]);
-  const hipCrease = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.12, -0.10, 0.10]));
+  const behindKnee = v3add(uf.kneeR, [-0.03, -0.08, 0.03]);
+  const hipCrease = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.22, -0.06, 0.10]));
   w.legL = legReach(w, B, "L",
     keyed3(a, K, [behindKnee, behindKnee, [0.30, 0.05, -0.30], [0.42, 0.04, 0.02]]),
     keyed3(a, K, [[0.6, 0.5, 0.1], [0.6, 0.5, 0.0], [0.45, 0.6, 0.0], [0.42, 0.0, -0.45]]),
@@ -2298,16 +2298,16 @@ export function computeSaddlePoses(tMs: number, out = 0, lock = 0, pass = 0): Sc
   const uf = computeBodyFrames(u, T);
 
   // Attacker: hips tight to the trapped hip, turned a little toward the leg.
-  w.pelvisX = 0.20; w.pelvisY = 0.17 + 0.05 * k; w.pelvisZ = -0.26 - 0.04 * k;
+  w.pelvisX = 0.30; w.pelvisY = 0.17 + 0.05 * k; w.pelvisZ = -0.20 - 0.04 * k;
   w.pelvisPitch = -Math.PI / 2 - 0.20 - 0.20 * k;
-  w.pelvisRoll = -0.25;
+  w.pelvisRoll = -0.325;
   w.torsoPitch = 0.30 - 0.40 * k; w.headPitch = 0.35 - 0.35 * k;
   // The outside (+x) leg goes over the top of the thigh at the hip; the inside
   // leg comes up between the legs and its foot locks under that knee: the triangle.
-  const hipTop = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.02, 0.20, 0.16]));
+  const hipTop = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [0.10, 0.20, 0.115]));
   w.legL = legReach(w, B, "L", hipTop, [0.60, 0.55, -0.35], 0.4);
   const wl = computeBodyFrames(w, B);
-  w.legR = legReach(w, B, "R", v3add(wl.kneeL, [-0.02, -0.12, -0.04]), [-0.10, 0.45, -0.50], 0.8);
+  w.legR = legReach(w, B, "R", v3add(wl.kneeL, [0.055, -0.12, -0.04]), [-0.10, 0.45, -0.50], 0.8);
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
   // Both arms hold the foot to the chest on the far side.
@@ -3771,7 +3771,7 @@ function computeSideControlBottomPose(nowMs: number): BodyPose {
   };
   // The frames sit under the body lying across the chest, not up through
   // it: the far hand at the side of their neck, the near hand on their hip.
-  const far = { ...armReach(pose, BOTTOM_PLACEMENT, "L", [0.20, 0.23, 0.36], 0.15, 1) };
+  const far = { ...armReach(pose, BOTTOM_PLACEMENT, "L", [0.195, 0.24, 0.31], 0.15, 1) };
   const near = { ...armReach(pose, BOTTOM_PLACEMENT, "R", [-0.38, 0.24, 0.30], 0.15, 1) };
   return { ...pose, armL: far, armR: near };
 }
@@ -3782,7 +3782,7 @@ function computeSideControlBottomPose(nowMs: number): BodyPose {
 function computeSideControlTopPose(nowMs: number, arrive = 1): BodyPose {
   const at = {
     pelvisX: mix(-0.24, -0.44, arrive),
-    pelvisY: mix(0.40, 0.33, arrive),
+    pelvisY: mix(0.40, 0.38, arrive),
     pelvisZ: mix(0.35, 0.78, arrive),
     pitch: mix(0.35, Math.PI / 2, arrive),
     roll: mix(0, -Math.PI / 2, arrive),
@@ -3822,7 +3822,7 @@ function computeSideControlTopPose(nowMs: number, arrive = 1): BodyPose {
   // (Sides are fixed by where the body ends up, not re-read while it turns.)
   const headSide: "L" | "R" = "L";
   const hipSide: "L" | "R" = headSide === "L" ? "R" : "L";
-  const crossFace = armReach(pose, TOP_PLACEMENT, headSide, [0.16, 0.06, 0.66], 0, 1);
+  const crossFace = armReach(pose, TOP_PLACEMENT, headSide, [0.16, 0.14, 0.66], 0, 1);
   const hipBlock = armReach(pose, TOP_PLACEMENT, hipSide, [0.26, 0.04, 0.02], 0, 0.3);
   // Legs by world target too: hip-side knee tucked against the opponent's
   // hip, head-side leg sprawled back on the toes. Offsets ride the pelvis so

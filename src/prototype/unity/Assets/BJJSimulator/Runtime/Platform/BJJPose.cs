@@ -1164,7 +1164,7 @@ namespace BJJSimulator.Platform
             // The frames sit under the body lying across the chest, not up
             // through it: the far hand at the side of their neck, the near hand
             // on their hip.
-            ArmPose far = ArmReach(pose, BottomPlacement, 'L', new Vector3(0.20f, 0.23f, 0.36f), 0.15f, 1f);
+            ArmPose far = ArmReach(pose, BottomPlacement, 'L', new Vector3(0.195f, 0.24f, 0.31f), 0.15f, 1f);
             ArmPose near = ArmReach(pose, BottomPlacement, 'R', new Vector3(-0.38f, 0.24f, 0.30f), 0.15f, 1f);
             pose.ArmL = far; pose.ArmR = near;
             return pose;
@@ -1180,7 +1180,7 @@ namespace BJJSimulator.Platform
             var pose = new BodyPose
             {
                 PelvisX = Lerp(-0.24f, -0.44f, arrive),
-                PelvisY = Lerp(0.40f, 0.33f, arrive) + breath * 0.006f,
+                PelvisY = Lerp(0.40f, 0.38f, arrive) + breath * 0.006f,
                 PelvisZ = Lerp(0.35f, 0.78f, arrive),
                 PelvisPitch = Lerp(0.35f, Mathf.PI / 2f, arrive),
                 PelvisYaw = 0f,
@@ -1199,7 +1199,7 @@ namespace BJJSimulator.Platform
             // the mat past the far hip. Hip-side knee tucked against the hip,
             // head-side leg sprawled on the toes. All by world target.
             BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
-            ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.16f, 0.06f, 0.66f), 0f, 1f);
+            ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.16f, 0.14f, 0.66f), 0f, 1f);
             ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', new Vector3(0.26f, 0.04f, 0.02f), 0f, 0.3f);
             float px = fr.PelvisPos.x, pz = fr.PelvisPos.z;
             LegPose tucked = LegAim(pose, TopPlacement, 'R', new Vector3(px + 0.18f, KneeOnMat, pz - 0.26f), new Vector3(px - 0.16f, 0.05f, pz - 0.28f), 0.6f);
