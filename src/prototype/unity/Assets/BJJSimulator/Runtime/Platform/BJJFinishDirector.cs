@@ -123,6 +123,8 @@ namespace BJJSimulator.Platform
                     ResultLabel = (byBottom == humanBottom ? "成功　" : "相手の") + ResultLabel.Replace("　成功", "");
             }
 
+            if (_mgr.Tutorial) HintLabel = _mgr.TutorialEndHint;
+
             if (id == null) return;
             var seq = BJJSequences.ById(id);
             int index = System.Array.IndexOf(BJJSequences.All, seq);

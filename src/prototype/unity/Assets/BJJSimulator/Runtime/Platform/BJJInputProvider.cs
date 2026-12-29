@@ -58,6 +58,19 @@ namespace BJJSimulator.Platform
         // switches back to the classic stick-and-trigger keyboard mapping.
         // How good the AI opponent is: 0 = white belt … 1 = black belt (opponent_ai §4.12).
         public float AiSkill = 0.5f;
+        // Tutorial: the AI top does nothing (no cuts, no counters, no pass).
+        public bool PassiveOpponent;
+        // Tutorial, hip bump: the otherwise passive top sits back up, which is what the technique needs.
+        public bool PassivePosturesUp;
+        // The technique the player is aiming for: Space fires it when the window offers it,
+        // whatever else is on offer. With CommitOnlyPreferred nothing else can be fired (tutorial).
+        public Technique? PreferredCommit;
+        public bool CommitOnlyPreferred;
+        static readonly DefenseIntent PostureUpIntent = new DefenseIntent
+        {
+            Hip = TopHipIntent.Zero, Base = TopBaseIntent.Zero,
+            Discrete = new[] { new DefenseDiscreteIntent { Kind = DefenseDiscreteIntentKind.RecoveryHold } },
+        };
         public bool SimpleKeysEnabled = true;
         // The easy controls are the default on every device; Tab (Select on a
         // pad) switches the closed guard to the analog layers.
@@ -330,9 +343,10 @@ namespace BJJSimulator.Platform
 
                     // Fetch fresh AI Top decision (so it's ready in ResolveCounterCommit).
                     var aiTop = OpponentAI.OpponentIntentFor(_currentGame, AIOutputRole.Top, AiSkill);
-                    _pendingAiTop    = aiTop;
+                    _pendingAiTop    = PassiveOpponent ? (AIOutput?)null : aiTop;
                     _pendingAiBottom = null;
-                    var defense = aiTop.Role == AIOutputRole.Top ? aiTop.Defense : DefenseIntent.Zero;
+                    var defense = PassiveOpponent ? (PassivePosturesUp ? PostureUpIntent : DefenseIntent.Zero)
+                                : aiTop.Role == AIOutputRole.Top ? aiTop.Defense : DefenseIntent.Zero;
                     LastDefense = defense;
                     return (frame, intent, defense);
                 }
@@ -375,7 +389,18 @@ namespace BJJSimulator.Platform
                     : null;
             }
 
-            if (SimpleKeysActive) return SimpleKeysOps.BottomCommit(_simple, game);
+            if (SimpleKeysActive)
+            {
+                Technique? pick = SimpleKeysOps.BottomCommit(_simple, game);
+                if (pick.HasValue && PreferredCommit.HasValue)
+                {
+                    var cands = game.JudgmentWindow.Candidates;
+                    bool offered = cands != null && System.Array.IndexOf(cands, PreferredCommit.Value) >= 0;
+                    if (offered) return PreferredCommit;
+                    if (CommitOnlyPreferred) return null;
+                }
+                return pick;
+            }
 
             bool windowIsOpen = game.JudgmentWindow.State == JudgmentWindowState.Open;
             var (next, confirmed) = LayerDOps.Resolve(_dState, new LayerDInputs

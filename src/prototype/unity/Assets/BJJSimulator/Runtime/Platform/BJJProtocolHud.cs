@@ -15,7 +15,7 @@ namespace BJJSimulator.Platform
         public bool Visible = true;
 
         BJJGameManager _mgr;
-        GUIStyle _title, _line, _done, _next, _warn, _box;
+        GUIStyle _title, _line, _done, _next, _warn, _box, _big, _key, _why;
 
         void Awake() { _mgr = GetComponent<BJJGameManager>(); }
 
@@ -28,7 +28,7 @@ namespace BJJSimulator.Platform
         void OnGUI()
         {
             BJJGui.Begin();
-            if (!Visible || _mgr.Lifecycle.CurrentPhase != LifecyclePhase.Active || _mgr.Standing) return;
+            if (!Visible || !_mgr.GuideOn || _mgr.Lifecycle.CurrentPhase != LifecyclePhase.Active || _mgr.Standing) return;
             EnsureStyles();
             GameState g = _mgr.CurrentGameState;
             PlayerRole role = _mgr.Provider.CurrentRole;
@@ -45,7 +45,7 @@ namespace BJJSimulator.Platform
             ProtoLine[] top = pin ? PinOps.TopLines(ps, pinNow) : og ? OpenGuardOps.TopLines(ogs, ogNow) : ProtocolOps.TopLines(g);
             ProtoAnswer[] topAnswers = pin ? PinOps.TopAnswers(ps, pinNow) : og ? OpenGuardOps.TopAnswers(ogs, ogNow) : ProtocolOps.TopAnswers(g);
             ProtoAnswer[] bottomAnswers = pin ? PinOps.BottomAnswers(ps, pinNow) : og ? OpenGuardOps.BottomAnswers(ogs, ogNow) : ProtocolOps.BottomAnswers(g);
-            const float w = 330f, y0 = 84f;
+            const float w = 340f, y0 = 84f;
             float xl = 12f, xr = BJJGui.Width - w - 12f;
 
             if (role == PlayerRole.Spectate)
@@ -58,7 +58,9 @@ namespace BJJSimulator.Platform
 
             bool iAmBottom = role == PlayerRole.Bottom;
             bool keys = _mgr.Provider.SimpleKeysActive;
-            float yl = DrawLines(xl, y0, w, "自分の手順", iAmBottom ? bottom : top, keys);
+            ProtoLine[] mine = iAmBottom ? bottom : top;
+            float yl = mine.Length > 1 ? DrawFocus(xl, y0, w, mine, _mgr.FocusIndex(mine), keys)
+                                       : DrawLines(xl, y0, w, "自分の手順", mine, keys);
             if (!keys)
             {
                 GUI.Box(new Rect(xl, yl + 8f, w, 26f), GUIContent.none, _box);
@@ -113,6 +115,58 @@ namespace BJJSimulator.Platform
             return y + h;
         }
 
+        // One procedure opened in full — every step, the key for the move to make
+        // now, and what that move is for — and the others as a single line.
+        float DrawFocus(float x, float y, float w, ProtoLine[] lines, int focus, bool keys)
+        {
+            bool brief = BJJGui.Mobile;
+            ProtoLine ln = lines[focus];
+            int next = -1;
+            for (int s = 0; s < ln.Steps.Length; s++) if (!ln.Steps[s].Done) { next = s; break; }
+            bool hasGoal = !brief && !string.IsNullOrEmpty(ln.Goal);
+            bool hasKey = next >= 0 && keys && ln.Steps[next].Key.Length > 0;
+            bool hasWhy = next >= 0 && !string.IsNullOrEmpty(ln.Steps[next].Why);
+            float h = 8f + 20f + 24f + (hasGoal ? 18f : 0f) + ln.Steps.Length * 21f
+                      + (hasKey ? 26f : 0f) + (hasWhy ? (brief ? 18f : 34f) : 0f) + (brief ? 22f : 40f) + 6f;
+            GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
+            float cy = y + 4f;
+            string pick = _mgr.Tutorial ? "レッスン " + (_mgr.Lesson + 1) + " / " + _mgr.LessonCount + "（" + BJJVirtualKeys.Glyph("N") + " で飛ばす）"
+                        : "ねらう技（" + BJJVirtualKeys.Glyph("N") + " で切替" + (_mgr.FocusPinned ? "" : "・自動") + "）";
+            GUI.Label(new Rect(x + 10f, cy, w - 20f, 20f), pick, _title); cy += 20f;
+            GUI.Label(new Rect(x + 10f, cy, w - 20f, 24f), ln.Name + "　" + ln.DoneCount + " / " + ln.Steps.Length, _big); cy += 24f;
+            if (hasGoal) { GUI.Label(new Rect(x + 10f, cy, w - 20f, 18f), ln.Goal, _why); cy += 18f; }
+            for (int s = 0; s < ln.Steps.Length; s++)
+            {
+                var st = ln.Steps[s];
+                bool isNext = s == next;
+                GUI.Label(new Rect(x + 14f, cy, w - 24f, 21f),
+                    (st.Done ? "✓ " : isNext ? "▶ " : "　 ") + (s + 1) + "　" + st.Label, st.Done ? _done : isNext ? _next : _line);
+                cy += 21f;
+                if (!isNext) continue;
+                if (hasKey)
+                {
+                    GUI.Label(new Rect(x + 44f, cy, w - 54f, 26f), "押す：" + BJJVirtualKeys.Glyph(st.Key), _key);
+                    cy += 26f;
+                }
+                if (hasWhy)
+                {
+                    float wh = brief ? 18f : 34f;
+                    GUI.Label(new Rect(x + 44f, cy, w - 54f, wh), st.Why, _why);
+                    cy += wh;
+                }
+            }
+            if (next < 0) { }
+            // The others: name and progress only.
+            var sb = new System.Text.StringBuilder(brief ? "" : "ほかの技：");
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (i == focus) continue;
+                sb.Append(lines[i].Name).Append(' ').Append(lines[i].DoneCount).Append('/').Append(lines[i].Steps.Length).Append("　");
+            }
+            GUI.Label(new Rect(x + 10f, cy + 2f, w - 20f, brief ? 20f : 38f), sb.ToString(), _why);
+            return y + h;
+        }
+
         void DrawAnswers(float x, float y, float w, string title, ProtoAnswer[] answers, bool keys)
         {
             int rows = 1 + Mathf.Max(1, answers.Length);
@@ -145,6 +199,11 @@ namespace BJJSimulator.Platform
             _next.normal.textColor = new Color(1f, 0.86f, 0.45f);
             _done = new GUIStyle(_line);
             _done.normal.textColor = new Color(0.62f, 0.62f, 0.62f);
+            _big = new GUIStyle(_next) { fontSize = 17 };
+            _key = new GUIStyle(_next) { fontSize = 17 };
+            _key.normal.textColor = new Color(1f, 0.92f, 0.35f);
+            _why = new GUIStyle(_line) { fontSize = 12, wordWrap = true };
+            _why.normal.textColor = new Color(0.72f, 0.80f, 0.90f);
             _warn = new GUIStyle(_line) { fontSize = 12 };
             _warn.normal.textColor = new Color(1f, 0.55f, 0.4f);
         }

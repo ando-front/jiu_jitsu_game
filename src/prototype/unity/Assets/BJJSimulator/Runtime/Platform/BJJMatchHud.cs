@@ -73,7 +73,7 @@ namespace BJJSimulator.Platform
             GUI.Label(new Rect(x + 198f, y + 38f, w - 396f, 20f), m.Free ? "時間無制限" : _mgr.ModeLabel, _small);
 
             // Standing phase: what the human can do.
-            string hint = _mgr.StandHint;
+            string hint = _mgr.GuideOn ? _mgr.StandHint : "";
             if (hint.Length > 0)
             {
                 float hw = Mathf.Min(BJJGui.Width - 40f, 760f);

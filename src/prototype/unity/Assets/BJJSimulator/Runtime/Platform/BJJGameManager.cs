@@ -43,15 +43,76 @@ namespace BJJSimulator.Platform
 
         // Prompt menu: 0 = practice from the closed guard, 1 = free practice from
         // standing (the whole match flow, no clock), 2..6 = match at white..black belt.
-        public const int ModeCount = 7, FirstMatchIndex = 2;
+        public const int ModeCount = 8, TutorialIndex = 2, FirstMatchIndex = 3;
+        // Tutorial: practice from the closed guard, one bottom technique at a time, the top passive.
+        public bool Tutorial { get; private set; }
+        public int Lesson { get; private set; }
+        public int LessonCount => ProtocolOps.BottomTechniques.Length;
+        private bool _lessonCleared;
+        // Guide mode: on = the procedure board, the key hints and the "what next" line of a
+        // notice are shown; off = only the verdicts. The tutorial always shows it.
+        private bool _guideOn = true, _guideKeyPrev, _guideAsked;
+        public bool GuideOn => _guideOn || Tutorial;
+        public void SetGuide(bool on)
+        {
+            _guideOn = on;
+            PlayerPrefs.SetInt("bjj.guide", on ? 1 : 0);
+            CurrentNotice = new Notice
+            {
+                Title = on ? "ガイド：表示" : "ガイド：非表示",
+                Next = on ? "手順とキーの案内を出す" : null,
+                Until = Time.unscaledTime + 2f,
+            };
+        }
+        // The procedure the board shows in full: −1 = whichever has come furthest.
+        private int _focus = -1;
+        private bool _focusKeyPrev;
+        public int FocusIndex(ProtoLine[] lines)
+        {
+            if (lines == null || lines.Length == 0) return -1;
+            if (Tutorial && !OpenGuardActive && !PinActive) return Mathf.Clamp(Lesson, 0, lines.Length - 1);
+            if (_focus >= 0 && _focus < lines.Length) return _focus;
+            int lead = ProtocolOps.Leading(lines);
+            return lead < 0 ? 0 : lead;
+        }
+        public bool FocusPinned => Tutorial || _focus >= 0;
+        // N: pin the next procedure (after the last one: back to automatic). In the tutorial: skip the lesson.
+        private void CycleFocus(int count)
+        {
+            if (Tutorial) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; LessonNotice(); return; }
+            _focus = _focus + 1 >= count ? -1 : _focus + 1;
+        }
+        private string LessonName => ProtocolOps.BottomLines(CurrentGameState)[Mathf.Clamp(Lesson, 0, LessonCount - 1)].Name;
+        private void LessonNotice()
+        {
+            CurrentNotice = new Notice
+            {
+                Title = "レッスン " + (Lesson + 1) + " / " + LessonCount + "　" + LessonName,
+                Next = "左の手順を上から順に。黄色の行がいま押すキー",
+                Until = Time.unscaledTime + 5f,
+            };
+        }
+        // What the end-of-exchange screen says in the tutorial.
+        public string TutorialEndHint =>
+            _lessonCleared ? "できた！　" + BJJVirtualKeys.ConfirmWord + " で次の技へ"
+                           : "ねらった技ではなかった。" + BJJVirtualKeys.ConfirmWord + " でもう一度";
         // Free practice: the match machinery without the clock and the stalling calls.
         public bool FreePlay { get; private set; }
-        public int ModeIndex => Mode == GameMode.Practice ? 0 : FreePlay ? 1 : FirstMatchIndex + (int)Belt;
+        public int ModeIndex => Tutorial ? TutorialIndex : Mode == GameMode.Practice ? 0 : FreePlay ? 1 : FirstMatchIndex + (int)Belt;
         public void SetModeIndex(int index)
         {
             index = ((index % ModeCount) + ModeCount) % ModeCount;
-            Mode = index == 0 ? GameMode.Practice : GameMode.Match;
+            Tutorial = index == TutorialIndex;
+            Mode = index == 0 || Tutorial ? GameMode.Practice : GameMode.Match;
             FreePlay = index == 1;
+            if (Tutorial)
+            {
+                // The lessons are the bottom's: play white.
+                for (int i = 0; i < 3 && Lifecycle != null && Lifecycle.SelectedRole != PlayerRole.Bottom; i++) Lifecycle.CycleRole(1);
+            }
+            if (Provider != null) Provider.PassiveOpponent = Tutorial;
+            if (Lifecycle != null) Lifecycle.RestartLockMs = Tutorial ? 1200f : 0f;
+            _focus = -1;
             if (FreePlay) Belt = Belt.Purple;
             else if (index >= FirstMatchIndex) Belt = (Belt)(index - FirstMatchIndex);
             ResetMatchState();
@@ -85,7 +146,7 @@ namespace BJJSimulator.Platform
         // Prompt menu cursor: 0 mode, 1 role, then (match only) own weight, own
         // age, opponent's weight, opponent's age.
         public int PromptRow;
-        public int PromptRows => Mode == GameMode.Match ? 6 : 2;
+        public int PromptRows => Tutorial ? 1 : Mode == GameMode.Match ? 6 : 2;
         public void PromptMove(int d) { PromptRow = Mathf.Clamp(PromptRow + d, 0, PromptRows - 1); }
         public void PromptChange(int d)
         {
@@ -114,6 +175,7 @@ namespace BJJSimulator.Platform
         {
             get
             {
+                if (Tutorial) return "チュートリアル（下の技を 1 つずつ）";
                 if (Mode == GameMode.Practice) return "練習（寝技から）";
                 if (FreePlay) return "練習（立ち技から・時間無制限）";
                 string[] belts = { "白帯", "青帯", "紫帯", "茶帯", "黒帯" };
@@ -142,6 +204,7 @@ namespace BJJSimulator.Platform
             ResetMatchState();
             CurrentNotice = default(Notice);
             PromptRow = 0;
+            Lesson = 0; _lessonCleared = false; _focus = -1;
             Lifecycle.ReturnToPrompt();
         }
 
@@ -152,6 +215,11 @@ namespace BJJSimulator.Platform
             BJJStage.Reset();
             if (Mode == GameMode.Match) EnterStanding();
             else { _standing = false; WhiteIsBottom = true; SetSwap(false); }
+            if (Tutorial)
+            {
+                if (_lessonCleared) { Lesson = (Lesson + 1) % LessonCount; _lessonCleared = false; }
+                LessonNotice();
+            }
             Call(new RefCall { Kind = RefCallKind.Combate });
         }
 
@@ -980,6 +1048,13 @@ namespace BJJSimulator.Platform
                 bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
                 if (GUI.Button(new Rect(10f, 8f, touch ? 96f : 118f, touch ? 40f : 30f), touch ? "メニュー" : "メニュー [M]", _menuStyle))
                     _menuAsked = true;
+                if (!Tutorial)
+                {
+                    float gx = touch ? 112f : 134f;
+                    string gl = "ガイド：" + (_guideOn ? "表示" : "非表示") + (touch ? "" : " [H]");
+                    if (GUI.Button(new Rect(gx, 8f, touch ? 128f : 150f, touch ? 40f : 30f), gl, _menuStyle))
+                        _guideAsked = true;
+                }
             }
             Notice n = CurrentNotice;
             if (!n.Live) return;
@@ -994,7 +1069,7 @@ namespace BJJSimulator.Platform
                 _noticeNext.normal.textColor = Color.white;
                 _noticeBg = new Texture2D(1, 1); _noticeBg.SetPixel(0, 0, Color.white); _noticeBg.Apply();
             }
-            bool hasNext = !string.IsNullOrEmpty(n.Next);
+            bool hasNext = GuideOn && !string.IsNullOrEmpty(n.Next);
             float w = Mathf.Min(BJJGui.Width - 40f, 520f), h = hasNext ? 66f : 40f;
             // Under the scoreboard and the referee's call in a match, at the top edge in practice.
             float x = (BJJGui.Width - w) * 0.5f, y = Mode == GameMode.Match ? 112f : 10f;
@@ -1366,6 +1441,7 @@ namespace BJJSimulator.Platform
             Provider  = GetComponent<BJJInputProvider>();
 
             Lifecycle.OnRestartRequested       += HandleRestart;
+            _guideOn = PlayerPrefs.GetInt("bjj.guide", 1) != 0;
             Lifecycle.OnScenarioLoadRequested  += HandleScenarioLoad;
             Lifecycle.OnPromptDismissed        += HandlePromptDismissed;
 
@@ -1432,6 +1508,27 @@ namespace BJJSimulator.Platform
             bool mNow = (Keyboard.current != null && Keyboard.current[Key.M].isPressed) || BJJVirtualKeys.PadMenu;
             if (_menuAsked || (mNow && !_menuKeyPrev)) { _menuAsked = false; ReturnToMenu(); }
             _menuKeyPrev = mNow;
+
+            if (Provider != null)
+            {
+                bool closed = !_standing && !OpenGuardActive && !PinActive;
+                Provider.CommitOnlyPreferred = Tutorial;
+                Provider.PreferredCommit =
+                    Tutorial ? ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)]
+                    : closed && _focus >= 0 && _focus < ProtocolOps.BottomTechniques.Length ? ProtocolOps.BottomTechniques[_focus]
+                    : (Technique?)null;
+            }
+            // H: the guide (procedure board, key hints, "what next" lines) on or off.
+            bool hNow = BJJVirtualKeys.Down(Key.H);
+            if ((hNow && !_guideKeyPrev) || _guideAsked) { _guideAsked = false; SetGuide(!_guideOn); }
+            _guideKeyPrev = hNow;
+            if (Provider != null)
+                Provider.PassivePosturesUp = Tutorial && ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)] == Technique.HipBump;
+            // N: which procedure the board opens.
+            bool nNow = BJJVirtualKeys.Down(Key.N);
+            if (nNow && !_focusKeyPrev && Lifecycle.CurrentPhase == LifecyclePhase.Active && !_standing)
+                CycleFocus(PinActive || OpenGuardActive ? 99 : ProtocolOps.BottomTechniques.Length);
+            _focusKeyPrev = nNow;
 
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
@@ -1538,7 +1635,7 @@ namespace BJJSimulator.Platform
                     }
 
                     RoundElapsedMs += realDt;
-                    if (Mode == GameMode.Practice && RoundElapsedMs >= roundLengthSeconds * 1000f)
+                    if (Mode == GameMode.Practice && !Tutorial && RoundElapsedMs >= roundLengthSeconds * 1000f)
                     {
                         Lifecycle.EndSession(LifecycleEndReason.RoundTimeUp);
                         return;
@@ -1557,7 +1654,13 @@ namespace BJJSimulator.Platform
                     LastStepsRun     = res.StepsRun;
                     CurrentGameState = res.Next.Game;
 
-                    foreach (var ev in res.Events) TellSim(ev);
+                    foreach (var ev in res.Events)
+                    {
+                        TellSim(ev);
+                        if (Tutorial && ev.Kind == SimEventKind.TechniqueConfirmed
+                            && ev.ConfirmedTechnique == ProtocolOps.BottomTechniques[Mathf.Clamp(Lesson, 0, LessonCount - 1)])
+                            _lessonCleared = true;
+                    }
 
                     // Route SessionEnded events into the lifecycle.
                     bool exchangeEnded = false;

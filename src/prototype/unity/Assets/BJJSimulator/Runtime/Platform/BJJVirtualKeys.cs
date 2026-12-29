@@ -66,7 +66,7 @@ namespace BJJSimulator.Platform
         {
             B(PadControl.LT, Key.Q), B(PadControl.LB, Key.W), B(PadControl.RB, Key.E), B(PadControl.RT, Key.O),
             B(PadControl.West, Key.F), B(PadControl.East, Key.G), B(PadControl.North, Key.C),
-            B(PadControl.South, Key.Space), B(PadControl.DUp, Key.V),
+            B(PadControl.South, Key.Space), B(PadControl.DUp, Key.V), B(PadControl.DRight, Key.N),
             B(PadControl.LSUp, Key.UpArrow), B(PadControl.LSDown, Key.DownArrow),
             B(PadControl.LSLeft, Key.LeftArrow), B(PadControl.LSRight, Key.RightArrow),
         };
@@ -210,6 +210,7 @@ namespace BJJSimulator.Platform
             T("袖", Key.Q), T("左襟", Key.W), T("右襟", Key.O),
             T("帯", Key.E), T("足", Key.F), T("握り直す", Key.G),
             T("仕掛ける", Key.Space), T("別の技", Key.V), T("息", Key.C),
+            T("技を選ぶ", Key.N),
         };
         static readonly TouchButton[] ClosedTopTouch =
         {
@@ -292,7 +293,7 @@ namespace BJJSimulator.Platform
             { "↑", Key.UpArrow }, { "↓", Key.DownArrow }, { "←", Key.LeftArrow }, { "→", Key.RightArrow },
             { "Q", Key.Q }, { "W", Key.W }, { "E", Key.E }, { "R", Key.R }, { "O", Key.O }, { "S", Key.S },
             { "A", Key.A }, { "D", Key.D }, { "F", Key.F }, { "G", Key.G }, { "C", Key.C }, { "V", Key.V },
-            { "B", Key.B }, { "X", Key.X }, { "T", Key.T },
+            { "B", Key.B }, { "X", Key.X }, { "T", Key.T }, { "N", Key.N }, { "M", Key.M }, { "H", Key.H },
         };
 
         static string PadName(PadControl c)

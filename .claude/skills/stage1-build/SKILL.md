@@ -35,7 +35,7 @@ reporting back to the user.
 
 ## Notes
 
-- The prototype lives in `c:/Users/angie/git/jiu_jitsu_game/src/prototype/web/`.
+- The prototype lives in `src/prototype/web/` (relative to the repo root).
   All commands run from there.
 - Use `cd` inline (`cd path && npm run ...`) — do NOT rely on persistent
   shell state, because parallel tool calls can reset the cwd.
