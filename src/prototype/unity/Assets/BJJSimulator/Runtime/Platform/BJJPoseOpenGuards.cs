@@ -29,7 +29,7 @@ namespace BJJSimulator.Platform
         }
 
         // Where a sole pushes on a bicep: just under and in front of the arm.
-        static Vector3 SoleOn(Vector3 bicep) => bicep + V(0f, -0.03f, 0.02f);
+        static Vector3 SoleOn(Vector3 bicep) => bicep + V(0f, -0.03f, 0.07f);
 
         // Combat base: the +x knee on the mat with the shin lying back, the −x
         // foot planted in front.
@@ -39,13 +39,13 @@ namespace BJJSimulator.Platform
         static Vector3 CbHint(float px, float uz) => V(px - 0.34f, 0.60f, uz + 0.45f);
 
         // The sleeves as the guard player holds them.
-        static Vector3 GuardSleeveR(bool lasso) => lasso ? V(0.30f, 0.44f, 0.10f) : V(0.36f, 0.52f, 0.16f);
-        static readonly Vector3 GuardSleeveL = new Vector3(-0.36f, 0.52f, 0.16f);
+        static Vector3 GuardSleeveR(bool lasso) => lasso ? V(0.325f, 0.52f, 0.045f) : V(0.42f, 0.58f, 0.16f);
+        static readonly Vector3 GuardSleeveL = new Vector3(-0.42f, 0.58f, 0.16f);
 
         // Lasso: the +x leg goes outside the opponent's +x arm, the shin lies
         // behind the upper arm and the foot ends behind the armpit.
-        static Vector3 LassoAnkle(BodyFrames uf) => uf.ShoulderR + uf.TorsoRot.MulV(V(-0.04f, -0.10f, -0.07f));
-        static Vector3 LassoHint(BodyFrames uf) => uf.BicepR + V(0.40f, 0.0f, 0.10f);
+        static Vector3 LassoAnkle(BodyFrames uf) => uf.ShoulderR + uf.TorsoRot.MulV(V(-0.11f, -0.02f, -0.15f));
+        static Vector3 LassoHint(BodyFrames uf) => uf.BicepR + V(0.40f, 0.0f, 0.17f);
 
         // Spider / lasso sweep toward +x.
         static ScenePoses KneelGuardSweep(float tMs, float sweep, bool lasso)
@@ -315,23 +315,23 @@ namespace BJJSimulator.Platform
                 : Keyed(a, K, -Mathf.PI / 2f - 0.10f, -Mathf.PI / 2f - 0.30f, -0.50f, 0.12f);
             w.TorsoPitch = passing ? Keyed(a, K, 0.55f, 0.40f, 0.10f) : Keyed(a, K, 0.55f, 0.30f, 0.40f, 0.35f);
             w.HeadPitch = 0.35f;
-            Vector3 dlrHook = uf.KneeR + V(-0.10f, 0.08f, 0.0f);
-            Vector3 farKnee = uf.KneeL + V(0.02f, 0.06f, 0.08f);
+            Vector3 dlrHook = uf.KneeR + V(-0.02f, 0.12f, 0.055f);
+            Vector3 farKnee = uf.KneeL + V(-0.05f, 0.03f, 0.11f);
             w.LegL = LegReach(w, B, 'L',
                 passing
                     ? Keyed3(a, K, dlrHook, V(0.42f, 0.07f, -0.42f), V(0.55f, 0.06f, -0.58f))
                     : Keyed3(a, K, dlrHook, dlrHook, V(wx + 0.22f, 0.05f, wz + 0.10f), V(wx + 0.17f, 0.04f, wz + 0.30f)),
                 passing
-                    ? Keyed3(a, K, V(1.05f, 0.35f, 0.45f), V(1.05f, 0.35f, 0.45f), V(0.40f, 0.40f, -0.20f))
-                    : Keyed3(a, K, V(1.05f, 0.35f, 0.45f), V(0.70f, 0.45f, 0.0f), V(0.70f, 0.40f, -0.30f), V(wx + 0.17f, 0.0f, wz - 0.45f)),
+                    ? Keyed3(a, K, V(1.05f, 0.35f, 0.37f), V(1.05f, 0.35f, 0.37f), V(0.40f, 0.40f, -0.20f))
+                    : Keyed3(a, K, V(1.05f, 0.35f, 0.37f), V(0.70f, 0.45f, 0.0f), V(0.70f, 0.40f, -0.30f), V(wx + 0.17f, 0.0f, wz - 0.45f)),
                 passing ? Keyed(a, K, 0.9f, 0.2f, 0f) : Keyed(a, K, 0.9f, 0.9f, 0.2f, 0.6f));
             w.LegR = LegReach(w, B, 'R',
                 passing
                     ? Keyed3(a, K, farKnee, V(-0.10f, 0.30f, -0.42f), V(0.36f, 0.08f, -0.60f))
                     : Keyed3(a, K, farKnee, farKnee, V(-0.24f, 0.05f, wz - 0.10f), V(wx - 0.22f, 0.05f, wz - 0.32f)),
                 passing
-                    ? Keyed3(a, K, V(-0.20f, 1.20f, 0.0f), V(-0.10f, 1.00f, -0.20f), V(0.18f, 0.55f, -0.25f))
-                    : Keyed3(a, K, V(-0.20f, 1.20f, 0.0f), V(-0.20f, 1.20f, -0.20f), V(-0.50f, 0.50f, wz - 0.10f), V(wx - 0.24f, 0.70f, wz - 0.35f)),
+                    ? Keyed3(a, K, V(-0.20f, 1.20f, -0.08f), V(-0.10f, 1.00f, -0.20f), V(0.18f, 0.55f, -0.25f))
+                    : Keyed3(a, K, V(-0.20f, 1.20f, -0.08f), V(-0.20f, 1.20f, -0.20f), V(-0.50f, 0.50f, wz - 0.10f), V(wx - 0.24f, 0.70f, wz - 0.35f)),
                 0.2f);
             LiftClear(ref w, B);
             BodyFrames wf = ComputeBodyFrames(w, B);
@@ -418,7 +418,7 @@ namespace BJJSimulator.Platform
             ULegL = ReachLeg(new Vector3(-0.26f, 0.07f, -0.45f), new Vector3(-0.30f, 0.50f, 0.20f)),
             UHandR = PassHand.Collar, UHandL = PassHand.KneeR,
             WPos = new Vector3(0.03f, 0.16f, -0.05f), WPitch = -HalfPi - 0.05f, WYaw = 0f, WTorso = 0.40f,
-            WLegL = ReachLeg(new Vector3(0.42f, 0.07f, -0.42f), new Vector3(1.05f, 0.35f, 0.45f), 0.2f),
+            WLegL = ReachLeg(new Vector3(0.42f, 0.07f, -0.42f), new Vector3(1.05f, 0.35f, 0.37f), 0.2f),
             WLegR = ReachLeg(new Vector3(-0.10f, 0.30f, -0.42f), new Vector3(-0.10f, 1.00f, -0.20f), 0.2f),
             WHandL = FrameL, WHandR = FrameR,
         };
@@ -540,7 +540,7 @@ namespace BJJSimulator.Platform
             u.ArmR = ArmReach(u, T, 'R',
                 Keyed3(a, K, V(0.30f, 0.45f, -0.12f), V(0.44f, 0.28f, -0.06f), V(1.52f, 0.06f, uz + 0.20f), V(1.66f, 0.05f, uz + 0.10f)), 0.1f, 0.3f);
             u.ArmL = ArmReach(u, T, 'L',
-                Keyed3(a, K, V(-0.26f, 0.62f, -0.02f), V(-0.20f, 0.66f, 0.06f), V(0.60f, 0.05f, uz + 0.62f), V(0.60f, 0.05f, uz + 0.62f)), 0.1f, 0.3f);
+                Keyed3(a, K, V(-0.26f, 0.665f, -0.02f), V(-0.20f, 0.66f, 0.06f), V(0.60f, 0.05f, uz + 0.62f), V(0.60f, 0.05f, uz + 0.62f)), 0.1f, 0.3f);
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             float wx = Keyed(a, K, 0f, 0.16f, 0.32f, 0.74f);
@@ -563,7 +563,7 @@ namespace BJJSimulator.Platform
                 Keyed(a, K, 0.9f, 0.9f, 0.3f, 0.6f));
             LiftClear(ref w, B);
 
-            Vector3 back = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.12f, 0.26f, -0.13f));
+            Vector3 back = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.145f, 0.26f, -0.05f));
             Vector3 pinShoulder = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.10f, 0.36f, 0.14f));
             Vector3 pinHip = uf.PelvisPos + uf.PelvisRot.MulV(V(-0.12f, 0.05f, 0.12f));
             w.ArmL = ArmReach(w, B, 'L', V3Lerp(uf.HandR, pinShoulder, Smooth((a - 0.45f) / 0.35f)), 0.2f, 0.9f);
@@ -590,8 +590,8 @@ namespace BJJSimulator.Platform
             u.LegR = LegAim(u, T, 'R', CbKnee(0f, uz), CbShin(0f, uz), 0.6f);
             u.LegL = LegReach(u, T, 'L', CbFoot(0f, uz), CbHint(0f, uz), 0f);
             LiftClear(ref u, T);
-            u.ArmR = ArmReach(u, T, 'R', V3Lerp(V(0.34f, 0.42f, 0.22f), V(-0.10f, 0.36f, 0.24f), s), 0.1f, 0.3f);
-            u.ArmL = ArmReach(u, T, 'L', V3Lerp(V(-0.26f, 0.36f, -0.06f), V(-0.42f, 0.03f, -0.25f), s), 0.1f, 0.3f);
+            u.ArmR = ArmReach(u, T, 'R', V3Lerp(V(0.26f, 0.34f, 0.15f), V(-0.10f, 0.36f, 0.24f), s), 0.1f, 0.3f);
+            u.ArmL = ArmReach(u, T, 'L', V3Lerp(V(-0.26f, 0.36f, -0.10f), V(-0.42f, 0.03f, -0.25f), s), 0.1f, 0.3f);
             BodyFrames uf = ComputeBodyFrames(u, T);
 
             w.PelvisY = Lerp(0.20f, 0.26f, s);
@@ -600,10 +600,10 @@ namespace BJJSimulator.Platform
             w.TorsoPitch = Lerp(0.70f, 0.20f, s);
             w.HeadPitch = Lerp(0.35f, 0.5f, s);
             Vector3 nape = (uf.ShoulderL + uf.ShoulderR) * 0.5f + uf.TorsoRot.MulV(V(0f, 0.06f, -0.09f));
-            Vector3 farHip = HipWorld(uf, -1f) + V(0f, 0.0f, 0.05f);
+            Vector3 farHip = HipWorld(uf, -1f) + V(-0.01f, 0.08f, 0.13f);
             w.LegR = LegReach(w, B, 'R',
                 Keyed3(s, HalfStops, farHip, uf.ShoulderL + V(-0.10f, 0.20f, 0.04f), nape + V(0.22f, 0.04f, -0.06f)),
-                Keyed3(s, HalfStops, V(-0.50f, 0.60f, 0.0f), V(-0.50f, 0.80f, 0.10f), nape + V(-0.14f, 0.05f, -0.07f)),
+                Keyed3(s, HalfStops, V(-0.42f, 0.68f, 0.045f), V(-0.50f, 0.80f, 0.10f), nape + V(-0.14f, 0.05f, -0.07f)),
                 0.4f * s);
             w.LegL = LegReach(w, B, 'L',
                 V3Lerp(SoleOn(uf.BicepR), uf.PelvisPos + V(0.14f, 0.02f, 0.14f), s),
@@ -651,8 +651,8 @@ namespace BJJSimulator.Platform
             w.PelvisPitch = Keyed(a, K, -Mathf.PI / 2f - 0.10f, -Mathf.PI / 2f - 0.30f, -0.50f, 0.12f);
             w.TorsoPitch = Keyed(a, K, 0.55f, 0.35f, 0.40f, 0.35f);
             w.HeadPitch = 0.35f;
-            Vector3 hook = uf.KneeR + V(0.08f, 0.03f, -0.06f);
-            Vector3 hipPush = HipWorld(uf, 1f) + V(0.0f, -0.02f, 0.05f);
+            Vector3 hook = uf.KneeR + V(0f, 0.11f, 0.02f);
+            Vector3 hipPush = HipWorld(uf, 1f) + V(0.075f, 0.055f, -0.03f);
             w.LegR = LegReach(w, B, 'R',
                 Keyed3(a, K, hook, hook, V(-0.24f, 0.05f, wz - 0.10f), V(wx - 0.22f, 0.05f, wz - 0.32f)),
                 Keyed3(a, K, V(-0.50f, 0.45f, -0.10f), V(-0.50f, 0.50f, -0.20f), V(-0.50f, 0.50f, wz - 0.10f), V(wx - 0.24f, 0.70f, wz - 0.35f)),
@@ -670,7 +670,7 @@ namespace BJJSimulator.Platform
                 Keyed3(a, K, wf.KneeL + V(0f, 0.06f, 0f), V(0.40f, 0.50f, uz + 0.35f), V(0.42f, 0.04f, uz - 0.32f), V(0.44f, 0.04f, uz - 0.30f)), 0.1f, 0.3f);
 
             w.ArmL = ArmReach(w, B, 'L', heldFoot + V(0.02f, 0.05f, 0.02f), 0.2f, 0.95f);
-            Vector3 kneeGrip = uf.KneeR + V(-0.06f, 0.02f, 0.05f);
+            Vector3 kneeGrip = uf.KneeR + V(-0.06f, -0.02f, 0.05f);
             w.ArmR = ArmReach(w, B, 'R',
                 a <= 0.7f
                     ? Keyed3(a, K, kneeGrip, kneeGrip, V(-0.36f, 0.04f, -0.10f), V(-0.36f, 0.04f, -0.10f))

@@ -2522,7 +2522,7 @@ export function computeBerimboloPoses(tMs: number, spin = 0): ScenePoses {
   // After the spin the rig's sides have swapped in the world. Read the side
   // from the finished pose, so the hook targets never swap mid-spin.
   const sL = plusXSide({ ...w, pelvisPitch: -Math.PI + 0.28, pelvisRoll: Math.PI }, B) === "L" ? 1 : -1;
-  const dlrHook = v3add(uf.kneeR, [-0.10, 0.08, 0.0]);
+  const dlrHook = v3add(uf.kneeR, [-0.02, 0.12, 0.055]);
   const farHip = v3add(uf.kneeL, [0.02, 0.06, 0.08]);
   // The opponent's near (+x) thigh stays trapped between the legs through
   // the whole spin: the De La Riva leg stays hooked under it from the
@@ -2536,7 +2536,7 @@ export function computeBerimboloPoses(tMs: number, spin = 0): ScenePoses {
     keyed(a, K, [0.9, 0.9, 0.9, -0.3, -0.3]));
   w.legR = legReach(w, B, "R",
     keyed3(a, K, [farHip, v3add(nearHip, [-0.05, 0.13, 0.06]), v3add(uf.pelvisPos, [-0.16, 0.20, 0.04]), [-sL * 0.11, 0.21, uz + 0.26], [-sL * 0.11, 0.21, 0.24]]),
-    keyed3(a, K, [[-0.20, 1.20, 0.0], v3add(nearHip, [0.15, 1.00, 0.10]), [0.10, 0.90, -0.20], [-sL * 0.42, 0.45, uz - 0.05], [-sL * 0.42, 0.40, -0.05]]),
+    keyed3(a, K, [[-0.2, 1.2, -0.08], v3add(nearHip, [0.15, 1.00, 0.10]), [0.10, 0.90, -0.20], [-sL * 0.42, 0.45, uz - 0.05], [-sL * 0.42, 0.40, -0.05]]),
     keyed(a, K, [0.2, 0.2, 0.2, -0.3, -0.3]));
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
@@ -2591,7 +2591,7 @@ function handOver(mine: ScenePoses, finBottom: BodyPose, finTop: BodyPose, wgt: 
 }
 
 // Where a sole pushes on a bicep: just under and in front of the arm.
-const soleOn = (bicep: V3): V3 => v3add(bicep, [0, -0.03, 0.02]);
+const soleOn = (bicep: V3): V3 => v3add(bicep, [0, -0.03, 0.07]);
 
 // Combat base: the +x knee on the mat with the shin lying back, the −x foot
 // planted in front.
@@ -2602,16 +2602,16 @@ const cbHint = (px: number, uz: number): V3 => [px - 0.34, 0.60, uz + 0.45];
 
 // The sleeves as the guard player holds them: spider opens both arms wide;
 // lasso drags the wrapped (+x) wrist down beside the hip.
-const guardSleeveR = (lasso: boolean): V3 => (lasso ? [0.30, 0.44, 0.10] : [0.36, 0.52, 0.16]);
-const GUARD_SLEEVE_L: V3 = [-0.36, 0.52, 0.16];
+const guardSleeveR = (lasso: boolean): V3 => (lasso ? [0.325, 0.52, 0.045] : [0.42, 0.58, 0.16]);
+const guardSleeveL = (): V3 => [-0.42, 0.58, 0.16];
 
 // Lasso: the +x leg goes outside the opponent's +x arm, the shin lies behind
 // the upper arm and the foot ends behind the armpit.
 function lassoAnkle(uf: BodyFrames): V3 {
-  return v3add(uf.shoulderR, m3MulV(uf.torsoRot, [-0.04, -0.10, -0.07]));
+  return v3add(uf.shoulderR, m3MulV(uf.torsoRot, [-0.11, -0.02, -0.15]));
 }
 function lassoHint(uf: BodyFrames): V3 {
-  return v3add(uf.bicepR, [0.40, 0.0, 0.10]);
+  return v3add(uf.bicepR, [0.40, 0.0, 0.17]);
 }
 
 // Spider / lasso sweep toward +x. `sweep` 0 = the guard set; 0.3 = the +x
@@ -2651,7 +2651,7 @@ function kneelGuardSweep(tMs: number, sweep: number, lasso: boolean): ScenePoses
   u.armR = armReach(u, T, "R",
     keyed3(a, K, [guardSleeveR(lasso), [0.42, 0.26, 0.12], [1.52, 0.06, uz + 0.20], [1.66, 0.05, uz + 0.10]]), 0.1, 0.3);
   u.armL = armReach(u, T, "L",
-    keyed3(a, K, [GUARD_SLEEVE_L, [-0.28, 0.68, 0.14], [0.60, 0.05, uz + 0.62], [0.60, 0.05, uz + 0.62]]), 0.1, 0.3);
+    keyed3(a, K, [guardSleeveL(), [-0.28, 0.68, 0.14], [0.60, 0.05, uz + 0.62], [0.60, 0.05, uz + 0.62]]), 0.1, 0.3);
   const uf = computeBodyFrames(u, T);
 
   const wx = keyed(a, K, [0, 0.02, 0.34, 0.74]);
@@ -2707,7 +2707,7 @@ function spiderTrianglePoses(tMs: number, tri: number): ScenePoses {
   if (sunkU > 0) u.pelvisY += sunkU;
   // The +x arm is dragged across the body; the −x arm, let go, posts.
   u.armR = armReach(u, T, "R", mix3(guardSleeveR(false), [-0.10, 0.36, 0.24], s), 0.1, 0.3);
-  u.armL = armReach(u, T, "L", mix3(GUARD_SLEEVE_L, [-0.42, 0.03, -0.25], s), 0.1, 0.3);
+  u.armL = armReach(u, T, "L", mix3(guardSleeveL(), [-0.42, 0.03, -0.25], s), 0.1, 0.3);
   const uf = computeBodyFrames(u, T);
 
   w.pelvisY = mix(0.20, 0.26, s);
@@ -2756,7 +2756,7 @@ function lassoOmoplataPoses(tMs: number, omo: number): ScenePoses {
   const sunkU = 0.04 - lowestJointY(u, T);
   if (sunkU > 0) u.pelvisY += sunkU;
   u.armR = armReach(u, T, "R", mix3(guardSleeveR(true), [0.12, 0.42, 0.02], s), 0.1, 0.3);
-  u.armL = armReach(u, T, "L", mix3(GUARD_SLEEVE_L, [-0.34, 0.03, 0.10], s), 0.1, 0.3);
+  u.armL = armReach(u, T, "L", mix3(guardSleeveL(), [-0.34, 0.03, 0.10], s), 0.1, 0.3);
   const uf = computeBodyFrames(u, T);
 
   w.pelvisY = 0.20;
@@ -2816,7 +2816,7 @@ function kneelGuardPass(tMs: number, pass: number, lasso: boolean): ScenePoses {
   if (sunkU > 0) u.pelvisY += sunkU;
   // The arms as the guard holds them — what the feet and hands start from.
   u.armR = armReach(u, T, "R", guardSleeveR(lasso), 0.1, 0.3);
-  u.armL = armReach(u, T, "L", GUARD_SLEEVE_L, 0.1, 0.3);
+  u.armL = armReach(u, T, "L", guardSleeveL(), 0.1, 0.3);
   const uf0 = computeBodyFrames(u, T);
 
   w.pelvisY = keyed(a, K, [0.20, 0.18, 0.14]);
@@ -2839,7 +2839,7 @@ function kneelGuardPass(tMs: number, pass: number, lasso: boolean): ScenePoses {
   // then, once the legs are out of the way, the hip-side hand to the mat
   // past the far hip and the other toward the head.
   u.armR = armReach(u, T, "R", keyed3(a, K, [guardSleeveR(lasso), v3add(wf.kneeL, [0, 0.04, 0]), [0.26, 0.04, 0.02]]), 0.1, keyed(a, K, [0.3, 0.9, 0.3]));
-  u.armL = armReach(u, T, "L", keyed3(a, K, [GUARD_SLEEVE_L, v3add(wf.kneeR, [0, 0.04, 0]), [0.05, 0.25, 0.50]]), 0.1, keyed(a, K, [0.3, 0.9, 0.9]));
+  u.armL = armReach(u, T, "L", keyed3(a, K, [guardSleeveL(), v3add(wf.kneeR, [0, 0.04, 0]), [0.05, 0.25, 0.50]]), 0.1, keyed(a, K, [0.3, 0.9, 0.9]));
   const uf = computeBodyFrames(u, T);
   // The guard player's hands lose the sleeves and come back to frame.
   w.armL = armReach(w, B, "L", keyed3(a, K, [uf.handR, [0.22, 0.40, 0.22], [0.20, 0.26, 0.36]]), 0.25, keyed(a, K, [0.9, 0.4, 0.8]));
@@ -2933,23 +2933,23 @@ export function computeDlrGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePos
     : keyed(a, K, [-Math.PI / 2 - 0.10, -Math.PI / 2 - 0.30, -0.50, 0.12]);
   w.torsoPitch = passing ? keyed(a, K, [0.55, 0.40, 0.10]) : keyed(a, K, [0.55, 0.30, 0.40, 0.35]);
   w.headPitch = 0.35;
-  const dlrHook = v3add(uf.kneeR, [-0.10, 0.08, 0.0]);
-  const farKnee = v3add(uf.kneeL, [0.02, 0.06, 0.08]);
+  const dlrHook = v3add(uf.kneeR, [-0.02, 0.12, 0.055]);
+  const farKnee = v3add(uf.kneeL, [-0.05, 0.03, 0.11]);
   w.legL = legReach(w, B, "L",
     passing
       ? keyed3(a, K, [dlrHook, [0.42, 0.07, -0.42], [0.55, 0.06, -0.58]])
       : keyed3(a, K, [dlrHook, dlrHook, [wx + 0.22, 0.05, wz + 0.10], [wx + 0.17, 0.04, wz + 0.30]]),
     passing
-      ? keyed3(a, K, [[1.05, 0.35, 0.45], [1.05, 0.35, 0.45], [0.40, 0.40, -0.20]])
-      : keyed3(a, K, [[1.05, 0.35, 0.45], [0.70, 0.45, 0.0], [0.70, 0.40, -0.30], [wx + 0.17, 0.0, wz - 0.45]]),
+      ? keyed3(a, K, [[1.05, 0.35, 0.37], [1.05, 0.35, 0.37], [0.40, 0.40, -0.20]])
+      : keyed3(a, K, [[1.05, 0.35, 0.37], [0.70, 0.45, 0.0], [0.70, 0.40, -0.30], [wx + 0.17, 0.0, wz - 0.45]]),
     passing ? keyed(a, K, [0.9, 0.2, 0]) : keyed(a, K, [0.9, 0.9, 0.2, 0.6]));
   w.legR = legReach(w, B, "R",
     passing
       ? keyed3(a, K, [farKnee, [-0.10, 0.30, -0.42], [0.36, 0.08, -0.60]])
       : keyed3(a, K, [farKnee, farKnee, [-0.24, 0.05, wz - 0.10], [wx - 0.22, 0.05, wz - 0.32]]),
     passing
-      ? keyed3(a, K, [[-0.20, 1.20, 0.0], [-0.10, 1.00, -0.20], [0.18, 0.55, -0.25]])
-      : keyed3(a, K, [[-0.20, 1.20, 0.0], [-0.20, 1.20, -0.20], [-0.50, 0.50, wz - 0.10], [wx - 0.24, 0.70, wz - 0.35]]),
+      ? keyed3(a, K, [[-0.2, 1.2, -0.08], [-0.10, 1.00, -0.20], [0.18, 0.55, -0.25]])
+      : keyed3(a, K, [[-0.2, 1.2, -0.08], [-0.20, 1.20, -0.20], [-0.50, 0.50, wz - 0.10], [wx - 0.24, 0.70, wz - 0.35]]),
     0.2);
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
@@ -3046,7 +3046,7 @@ const REVERSE_DLR_PASS: PassMid = {
   uLegL: reachLeg([-0.26, 0.07, -0.45], [-0.30, 0.50, 0.20]),
   uHandR: "COLLAR", uHandL: "KNEE_R",
   wPos: [0.03, 0.16, -0.05], wPitch: -Math.PI / 2 - 0.05, wYaw: 0, wTorso: 0.40,
-  wLegL: reachLeg([0.42, 0.07, -0.42], [1.05, 0.35, 0.45], 0.2),
+  wLegL: reachLeg([0.42, 0.07, -0.42], [1.05, 0.35, 0.37], 0.2),
   wLegR: reachLeg([-0.10, 0.30, -0.42], [-0.10, 1.00, -0.20], 0.2),
   wHandL: FRAME_L, wHandR: FRAME_R,
 };
@@ -3179,9 +3179,9 @@ export function computeButterflyGuardPoses(tMs: number, sweep = 0, pass = 0): Sc
   // The held sleeve is pinned to the guard player's side, then ends on the
   // mat; the free hand rests on the shoulder, then breaks the fall.
   u.armR = armReach(u, T, "R",
-    keyed3(a, K, [[0.30, 0.45, -0.12], [0.44, 0.28, -0.06], [1.52, 0.06, uz + 0.20], [1.66, 0.05, uz + 0.10]]), 0.1, 0.3);
+    keyed3(a, K, [[0.3, 0.45, -0.12], [0.44, 0.28, -0.06], [1.52, 0.06, uz + 0.20], [1.66, 0.05, uz + 0.10]]), 0.1, 0.3);
   u.armL = armReach(u, T, "L",
-    keyed3(a, K, [[-0.26, 0.62, -0.02], [-0.20, 0.66, 0.06], [0.60, 0.05, uz + 0.62], [0.60, 0.05, uz + 0.62]]), 0.1, 0.3);
+    keyed3(a, K, [[-0.26, 0.665, -0.02], [-0.20, 0.66, 0.06], [0.60, 0.05, uz + 0.62], [0.60, 0.05, uz + 0.62]]), 0.1, 0.3);
   const uf = computeBodyFrames(u, T);
 
   const wx = keyed(a, K, [0, 0.16, 0.32, 0.74]);
@@ -3206,7 +3206,7 @@ export function computeButterflyGuardPoses(tMs: number, sweep = 0, pass = 0): Sc
   if (sunkW > 0) w.pelvisY += sunkW;
 
   // Underhook and sleeve until the opponent is over; then shoulder and hip.
-  const back = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [-0.12, 0.26, -0.13]));
+  const back = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [-0.145, 0.26, -0.05]));
   const pinShoulder = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [-0.10, 0.36, 0.14]));
   const pinHip = v3add(uf.pelvisPos, m3MulV(uf.pelvisRot, [-0.12, 0.05, 0.12]));
   w.armL = armReach(w, B, "L", mix3(uf.handR, pinShoulder, ease((a - 0.45) / 0.35)), 0.2, 0.9);
@@ -3242,8 +3242,8 @@ export function computeCollarSleeveGuardPoses(tMs: number, tri = 0, pass = 0): S
   if (sunkU > 0) u.pelvisY += sunkU;
   // The held +x arm is dragged across the body; the −x hand comes off the
   // guard player's thigh and posts.
-  u.armR = armReach(u, T, "R", mix3([0.34, 0.42, 0.22], [-0.10, 0.36, 0.24], s), 0.1, 0.3);
-  u.armL = armReach(u, T, "L", mix3([-0.26, 0.36, -0.06], [-0.42, 0.03, -0.25], s), 0.1, 0.3);
+  u.armR = armReach(u, T, "R", mix3([0.26, 0.34, 0.15], [-0.10, 0.36, 0.24], s), 0.1, 0.3);
+  u.armL = armReach(u, T, "L", mix3([-0.26, 0.36, -0.1], [-0.42, 0.03, -0.25], s), 0.1, 0.3);
   const uf = computeBodyFrames(u, T);
 
   w.pelvisY = mix(0.20, 0.26, s);
@@ -3252,10 +3252,10 @@ export function computeCollarSleeveGuardPoses(tMs: number, tri = 0, pass = 0): S
   w.torsoPitch = mix(0.70, 0.20, s);
   w.headPitch = mix(0.35, 0.5, s);
   const nape = v3add(v3scale(v3add(uf.shoulderL, uf.shoulderR), 0.5), m3MulV(uf.torsoRot, [0, 0.06, -0.09]));
-  const farHip = v3add(hipWorld(uf, -1), [0, 0.0, 0.05]);
+  const farHip = v3add(hipWorld(uf, -1), [-0.01, 0.08, 0.13]);
   w.legR = legReach(w, B, "R",
     keyed3(s, [0, 0.5, 1], [farHip, v3add(uf.shoulderL, [-0.10, 0.20, 0.04]), v3add(nape, [0.22, 0.04, -0.06])]),
-    keyed3(s, [0, 0.5, 1], [[-0.50, 0.60, 0.0], [-0.50, 0.80, 0.10], v3add(nape, [-0.14, 0.05, -0.07])]),
+    keyed3(s, [0, 0.5, 1], [[-0.42, 0.68, 0.045], [-0.50, 0.80, 0.10], v3add(nape, [-0.14, 0.05, -0.07])]),
     0.4 * s);
   w.legL = legReach(w, B, "L",
     mix3(soleOn(uf.bicepR), v3add(uf.pelvisPos, [0.14, 0.02, 0.14]), s),
@@ -3313,15 +3313,15 @@ export function computeReverseDlrGuardPoses(tMs: number, sweep = 0, pass = 0): S
   w.pelvisPitch = keyed(a, K, [-Math.PI / 2 - 0.10, -Math.PI / 2 - 0.30, -0.50, 0.12]);
   w.torsoPitch = keyed(a, K, [0.55, 0.35, 0.40, 0.35]);
   w.headPitch = 0.35;
-  const hook = v3add(uf.kneeR, [0.08, 0.03, -0.06]);
-  const hipPush = v3add(hipWorld(uf, 1), [0.0, -0.02, 0.05]);
+  const hook = v3add(uf.kneeR, [0, 0.11, 0.02]);
+  const hipPush = v3add(hipWorld(uf, 1), [0.075, 0.055, -0.03]);
   w.legR = legReach(w, B, "R",
     keyed3(a, K, [hook, hook, [-0.24, 0.05, wz - 0.10], [wx - 0.22, 0.05, wz - 0.32]]),
-    keyed3(a, K, [[-0.50, 0.45, -0.10], [-0.50, 0.50, -0.20], [-0.50, 0.50, wz - 0.10], [wx - 0.24, 0.70, wz - 0.35]]),
+    keyed3(a, K, [[-0.5, 0.45, -0.1], [-0.50, 0.50, -0.20], [-0.50, 0.50, wz - 0.10], [wx - 0.24, 0.70, wz - 0.35]]),
     keyed(a, K, [0.9, 0.9, 0.2, 0.2]));
   w.legL = legReach(w, B, "L",
     keyed3(a, K, [hipPush, hipPush, [wx + 0.22, 0.05, wz + 0.10], [wx + 0.17, 0.04, wz + 0.30]]),
-    keyed3(a, K, [[0.90, 0.60, 0.30], [0.90, 0.60, 0.20], [0.70, 0.40, -0.30], [wx + 0.17, 0.0, wz - 0.45]]),
+    keyed3(a, K, [[0.9, 0.6, 0.3], [0.90, 0.60, 0.20], [0.70, 0.40, -0.30], [wx + 0.17, 0.0, wz - 0.45]]),
     keyed(a, K, [0, -0.2, 0.2, 0.6]));
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
@@ -3336,7 +3336,7 @@ export function computeReverseDlrGuardPoses(tMs: number, sweep = 0, pass = 0): S
   // +x hand on the ankle throughout; −x hand inside the knee, then posting
   // to sit up, then back onto the knee.
   w.armL = armReach(w, B, "L", v3add(heldFoot, [0.02, 0.05, 0.02]), 0.2, 0.95);
-  const kneeGrip = v3add(uf.kneeR, [-0.06, 0.02, 0.05]);
+  const kneeGrip = v3add(uf.kneeR, [-0.06, -0.02, 0.05]);
   w.armR = armReach(w, B, "R",
     a <= 0.7
       ? keyed3(a, K, [kneeGrip, kneeGrip, [-0.36, 0.04, -0.10], [-0.36, 0.04, -0.10]])

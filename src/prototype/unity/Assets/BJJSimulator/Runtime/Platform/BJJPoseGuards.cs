@@ -391,7 +391,7 @@ namespace BJJSimulator.Platform
             // Read the side from the finished pose, so the hook targets never swap mid-spin.
             BodyPose wEnd = w; wEnd.PelvisPitch = -Mathf.PI + 0.28f; wEnd.PelvisRoll = Mathf.PI;
             float sL = PlusXSide(wEnd, B) == 'L' ? 1f : -1f;
-            Vector3 dlrHook = uf.KneeR + V(-0.10f, 0.08f, 0.0f);
+            Vector3 dlrHook = uf.KneeR + V(-0.02f, 0.12f, 0.055f);
             Vector3 farHip = uf.KneeL + V(0.02f, 0.06f, 0.08f);
             // The opponent's near (+x) thigh stays trapped between the legs
             // through the whole spin: the De La Riva leg stays hooked under it
@@ -406,7 +406,7 @@ namespace BJJSimulator.Platform
                 Keyed(a, K, 0.9f, 0.9f, 0.9f, -0.3f, -0.3f));
             w.LegR = LegReach(w, B, 'R',
                 Keyed3(a, K, farHip, nearHip + V(-0.05f, 0.13f, 0.06f), uf.PelvisPos + V(-0.16f, 0.20f, 0.04f), V(-sL * 0.11f, 0.21f, uz + 0.26f), V(-sL * 0.11f, 0.21f, 0.24f)),
-                Keyed3(a, K, V(-0.20f, 1.20f, 0.0f), nearHip + V(0.15f, 1.00f, 0.10f), V(0.10f, 0.90f, -0.20f), V(-sL * 0.42f, 0.45f, uz - 0.05f), V(-sL * 0.42f, 0.40f, -0.05f)),
+                Keyed3(a, K, V(-0.20f, 1.20f, -0.08f), nearHip + V(0.15f, 1.00f, 0.10f), V(0.10f, 0.90f, -0.20f), V(-sL * 0.42f, 0.45f, uz - 0.05f), V(-sL * 0.42f, 0.40f, -0.05f)),
                 Keyed(a, K, 0.2f, 0.2f, 0.2f, -0.3f, -0.3f));
             LiftClear(ref w, B);
 
