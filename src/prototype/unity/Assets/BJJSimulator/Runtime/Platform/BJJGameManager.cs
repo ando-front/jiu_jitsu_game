@@ -129,7 +129,7 @@ namespace BJJSimulator.Platform
         public bool WhiteIsBottom { get; private set; } = true;
         public bool Standing => Mode == GameMode.Match && _standing;
 
-        private enum NextStart { Standing, GroundSame, GroundFlipped, Pin }
+        private enum NextStart { Standing, GroundSame, GroundFlipped, Pin, PinFlipped }
         private NextStart _next = NextStart.Standing;
         private bool _standing;
         private StandState _stand;
@@ -216,6 +216,7 @@ namespace BJJSimulator.Platform
         public string NextStartLabel =>
             _next == NextStart.Standing ? "立ち技から再開します" :
             _next == NextStart.Pin ? "抑え込みから再開します" :
+            _next == NextStart.PinFlipped ? "上下が入れ替わり、抑え込みから再開します" :
             _next == NextStart.GroundFlipped ? "上下が入れ替わって再開します" : "クローズドガードから再開します";
 
         private void SetSwap(bool swap)
@@ -683,7 +684,16 @@ namespace BJJSimulator.Platform
         private float _subSeqStartMs;
         private long _subEndedMs;
 
-        // What the human should do while a submission is being fought over.
+        private bool _subAttackerTop;
+        private SubmissionEscape _subEscape;     // the human defender's way out
+        private int _subKeysPrev;
+        private float _subTapHoldMs;
+
+        static string EffectWord(EscapeEffect e)
+            => e == EscapeEffect.Good ? "効いている" : e == EscapeEffect.Bad ? "逆効果" : "ふつう";
+
+        // What the human should do while a submission is being fought over
+        // (two lines: the keys, then how the other side's choice is going).
         public string SubmissionHint
         {
             get
@@ -693,8 +703,29 @@ namespace BJJSimulator.Platform
                 if (r == PlayerRole.Spectate) return "";
                 MatchSide me = r == PlayerRole.Bottom ? MatchSide.White : MatchSide.Blue;
                 bool touch = BJJVirtualKeys.LastDevice == InputDeviceKind.Touch;
-                return me == _sub.Attacker ? (touch ? "「極める」を連打！" : BJJVirtualKeys.Glyph("Space") + " 連打で極める！")
-                                           : (touch ? "「外す」を連打！" : BJJVirtualKeys.Glyph("X") + " 連打で外す！");
+                SubmissionEscape esc = _sub.Escape == SubmissionEscape.Auto ? SubmissionEscape.Hold : _sub.Escape;
+                if (me == _sub.Attacker)
+                {
+                    string keys = touch ? "「極める」連打　締め直す／別の技へ"
+                        : BJJVirtualKeys.Glyph("Space") + " 連打で極める　" + BJJVirtualKeys.Glyph("C") + " 締め直す　" + BJJVirtualKeys.Glyph("V") + " 別の技へ";
+                    string read = "相手: " + SubmissionOps.EscapeName(esc);
+                    if (SubmissionOps.EffectOf(_sub.Tech, esc) == EscapeEffect.Good) read += "（効かれている → 締め直す）";
+                    Technique to;
+                    if (_sub.Chains < SubmissionOps.MaxChains && SubmissionOps.ChainFor(_sub.Tech, esc, out to))
+                        read += "　いま " + SubmissionOps.TechniqueName(to) + " に移れる";
+                    else if (_sub.SwitchFailed && _sub.SwitchWaitMs > 0f) read += "　移る先が無かった";
+                    return keys + "\n" + read;
+                }
+                else
+                {
+                    string keys = touch ? "「外す」連打　逃げ方を選ぶ"
+                        : BJJVirtualKeys.Glyph("X") + " 連打で外す　" + BJJVirtualKeys.Glyph("W") + " 姿勢 " + BJJVirtualKeys.Glyph("S") + " 抜く "
+                          + BJJVirtualKeys.Glyph("A") + " 守る " + BJJVirtualKeys.Glyph("D") + " 回る";
+                    string read = esc == SubmissionEscape.Hold ? "逃げ方: 耐えている（方向を選ぶ）"
+                        : "逃げ方: " + SubmissionOps.EscapeName(esc) + "　" + EffectWord(SubmissionOps.EffectOf(_sub.Tech, esc))
+                          + (_sub.Adjusting ? "（締め直された）" : "");
+                    return keys + "\n" + read;
+                }
             }
         }
 
@@ -718,7 +749,12 @@ namespace BJJSimulator.Platform
             FinishSequenceId = null;
             MatchSide attacker = WhiteIsBottom != attackerIsTop ? MatchSide.White : MatchSide.Blue;
             float sb = CurrentGameState.Bottom.Stamina, st = CurrentGameState.Top.Stamina;
-            _sub = SubmissionOps.Start(tech, attacker, attackerIsTop ? st : sb, attackerIsTop ? sb : st, NowMs());
+            float skill = Provider != null ? Provider.AiSkill : 0.5f;
+            _sub = SubmissionOps.Start(tech, attacker, attackerIsTop ? st : sb, attackerIsTop ? sb : st, NowMs(), skill, skill);
+            _subAttackerTop = attackerIsTop;
+            _subEscape = SubmissionEscape.Hold;
+            _subKeysPrev = ~0;
+            _subTapHoldMs = 0f;
             _mashAttack = _mashDefend = 0f;
             _subSeqStartMs = -1f;
             _next = NextStart.GroundSame;
@@ -733,9 +769,49 @@ namespace BJJSimulator.Platform
             _mashAttack = SubmissionOps.Mash(_mashAttack, (probe.ButtonEdges & ButtonBit.BtnBase)    != ButtonBit.None, realDt);
             _mashDefend = SubmissionOps.Mash(_mashDefend, (probe.ButtonEdges & ButtonBit.BtnRelease) != ButtonBit.None, realDt);
 
+            // Choices (§8.6 入力). The side the AI plays is left on Auto.
+            int keys = (BJJVirtualKeys.Down(Key.W) ? 1 : 0) | (BJJVirtualKeys.Down(Key.S) ? 2 : 0)
+                     | (BJJVirtualKeys.Down(Key.A) ? 4 : 0) | (BJJVirtualKeys.Down(Key.D) ? 8 : 0)
+                     | (BJJVirtualKeys.Down(Key.V) ? 16 : 0);
+            int edge = keys & ~_subKeysPrev;
+            _subKeysPrev = keys;
+            var inp = new SubmissionInput();
+            if (humanDefends)
+            {
+                if ((edge & 1) != 0) _subEscape = SubmissionEscape.Posture;
+                else if ((edge & 2) != 0) _subEscape = SubmissionEscape.PullOut;
+                else if ((edge & 4) != 0) _subEscape = SubmissionEscape.Protect;
+                else if ((edge & 8) != 0) _subEscape = SubmissionEscape.Turn;
+                inp.Escape = _subEscape;
+                _subTapHoldMs = BJJVirtualKeys.Down(Key.T) ? _subTapHoldMs + realDt : 0f;
+                inp.Tap = _subTapHoldMs >= 600f;
+            }
+            if (humanAttacks)
+                inp.Attack = (edge & 16) != 0 ? SubmissionAttackMode.Switch
+                           : BJJVirtualKeys.Down(Key.C) ? SubmissionAttackMode.Adjust : SubmissionAttackMode.Squeeze;
+
+            Technique techBefore = _sub.Tech;
             _sub = SubmissionOps.Step(_sub,
                 humanAttacks ? _mashAttack : _sub.AiAttack,
-                humanDefends ? _mashDefend : _sub.AiDefend, realDt);
+                humanDefends ? _mashDefend : _sub.AiDefend, realDt, inp);
+
+            // The fight moved to another technique: its picture, if there is one.
+            if (_sub.Tech != techBefore)
+            {
+                string sid = BJJFinishDirector.SequenceIdFor(_sub.Tech);
+                if (_player == null) _player = GetComponent<BJJSequencePlayer>();
+                if (sid != null && _player != null)
+                {
+                    var seq = BJJSequences.ById(sid);
+                    int index = System.Array.IndexOf(BJJSequences.All, seq);
+                    if (index >= 0)
+                    {
+                        _player.Loop = false;
+                        _player.PlayFrom(index, BJJSequences.StepStartMs(seq, Mathf.Max(0, seq.Steps.Length - 2)), false);
+                        _subSeqStartMs = -1f;
+                    }
+                }
+            }
 
             // The finish sequence follows the tightness instead of its own clock:
             // it closes in as the hold tightens and backs off as it loosens.
@@ -756,7 +832,20 @@ namespace BJJSimulator.Platform
             else
                 Match = MatchOps.NearSubmission(Match, _sub.Attacker, _calls);
             for (int i = 0; i < _calls.Count; i++) Call(_calls[i]);
-            if (_sub.Result == SubmissionResult.Escaped) Lifecycle.RestartSession();
+            if (_sub.Result == SubmissionResult.Escaped)
+            {
+                // §8.6: where the escape leaves the two.
+                if (_sub.After == SubmissionAftermath.DefenderPast)
+                {
+                    if (_subAttackerTop) _next = NextStart.GroundFlipped;
+                    else { _next = NextStart.Pin; _pinResume = PinPosition.SideControl; _pinResumeMask = 0; }
+                }
+                else if (_sub.After == SubmissionAftermath.AttackerOnTop && !_subAttackerTop)
+                {
+                    _next = NextStart.PinFlipped; _pinResume = PinPosition.SideControl; _pinResumeMask = 0;
+                }
+                Lifecycle.RestartSession();
+            }
         }
 
         // ---------------------------------------------------------------------
@@ -1175,6 +1264,7 @@ namespace BJJSimulator.Platform
             if (_next == NextStart.Standing) EnterStanding();
             else if (_next == NextStart.GroundFlipped) EnterGround(!WhiteIsBottom);
             else if (_next == NextStart.Pin) { EnterGround(WhiteIsBottom); EnterPin(_pinResume, _pinResumeMask); }
+            else if (_next == NextStart.PinFlipped) { EnterGround(!WhiteIsBottom); EnterPin(_pinResume, _pinResumeMask); }
             Call(new RefCall { Kind = RefCallKind.Combate });
         }
 

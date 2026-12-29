@@ -153,7 +153,7 @@ namespace BJJSimulator.Platform
             }
         }
 
-        static string SequenceIdFor(Technique t)
+        public static string SequenceIdFor(Technique t)
         {
             switch (t)
             {
@@ -162,6 +162,10 @@ namespace BJJSimulator.Platform
                 case Technique.Omoplata:     return "omoplata";
                 case Technique.HipBump:      return "hip_bump";
                 case Technique.CrossCollar:  return "cross_collar";
+                case Technique.ArmBar:       return "armbar";
+                case Technique.RearNakedChoke: return "rear_naked_choke";
+                case Technique.Americana:    return "americana";
+                case Technique.StraightAnkleLock: return "single_x_ankle_lock";
                 default:                     return null; // FlowerSweep: no sequence authored yet
             }
         }

@@ -87,14 +87,13 @@ namespace BJJSimulator.Platform
             var sub = _mgr.Submission;
             if (sub.Live)
             {
-                float bw = 360f, bx = (BJJGui.Width - bw) * 0.5f, by = BJJGui.Height - 96f;
+                float bw = 360f, bx = (BJJGui.Width - bw) * 0.5f, by = BJJGui.Height - 124f;
                 GUI.Box(new Rect(bx, by, bw, 14f), GUIContent.none, _box);
                 Color prev = GUI.color;
                 GUI.color = Color.Lerp(new Color(0.95f, 0.8f, 0.3f), new Color(0.95f, 0.25f, 0.2f), sub.Tightness);
                 GUI.DrawTexture(new Rect(bx + 2f, by + 2f, (bw - 4f) * sub.Tightness, 10f), Texture2D.whiteTexture);
                 GUI.color = prev;
-                string sh = _mgr.SubmissionHint;
-                if (sh.Length > 0) GUI.Box(new Rect(bx, by + 18f, bw, 30f), sh, _callStyle);
+                // The keys and the read of the other side are in the result label (BJJFinishDirector).
             }
 
             if (Time.time < _callUntil)

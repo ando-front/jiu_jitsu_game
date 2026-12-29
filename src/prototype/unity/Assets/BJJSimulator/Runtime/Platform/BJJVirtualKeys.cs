@@ -95,6 +95,15 @@ namespace BJJSimulator.Platform
             B(PadControl.RB, Key.F), B(PadControl.LB, Key.C),
             B(PadControl.DUp, Key.W), B(PadControl.DDown, Key.S), B(PadControl.DRight, Key.R),
         };
+        static readonly PadBinding[] SubAttackPad =
+        {
+            B(PadControl.South, Key.Space), B(PadControl.West, Key.C), B(PadControl.North, Key.V),
+        };
+        static readonly PadBinding[] SubDefendPad =
+        {
+            B(PadControl.East, Key.X), B(PadControl.North, Key.T),
+            B(PadControl.DUp, Key.W), B(PadControl.DDown, Key.S), B(PadControl.DLeft, Key.A), B(PadControl.DRight, Key.D),
+        };
         static readonly PadBinding[] ConfirmPad = { B(PadControl.South, Key.Space), B(PadControl.East, Key.X) };
         static readonly PadBinding[] NoPad = new PadBinding[0];
 
@@ -109,6 +118,8 @@ namespace BJJSimulator.Platform
                 case InputContext.OpenTop:      return OpenTopPad;
                 case InputContext.PinBottom:    return PinBottomPad;
                 case InputContext.PinTop:       return PinTopPad;
+                case InputContext.SubmissionAttack: return SubAttackPad;
+                case InputContext.SubmissionDefend: return SubDefendPad;
                 case InputContext.None:         return NoPad;
                 default:                        return ConfirmPad;
             }
@@ -222,8 +233,12 @@ namespace BJJSimulator.Platform
         };
         static readonly TouchButton[] PromptTouch = { T("開始", Key.Space) };
         static readonly TouchButton[] PausedTouch = { T("再開", Key.Escape) };
-        static readonly TouchButton[] AttackTouch = { T("極める", Key.Space) };
-        static readonly TouchButton[] DefendTouch = { T("外す", Key.X) };
+        static readonly TouchButton[] AttackTouch = { T("極める", Key.Space), T("締め直す", Key.C), T("別の技へ", Key.V) };
+        static readonly TouchButton[] DefendTouch =
+        {
+            T("外す", Key.X), T("姿勢を作る", Key.W), T("引き抜く", Key.S),
+            T("参った", Key.T), T("守る", Key.A), T("回る", Key.D),
+        };
         static readonly TouchButton[] EndedTouch = { T("決定", Key.Space) };
         static readonly TouchButton[] NoTouch = new TouchButton[0];
 
@@ -270,7 +285,7 @@ namespace BJJSimulator.Platform
             { "↑", Key.UpArrow }, { "↓", Key.DownArrow }, { "←", Key.LeftArrow }, { "→", Key.RightArrow },
             { "Q", Key.Q }, { "W", Key.W }, { "E", Key.E }, { "R", Key.R }, { "O", Key.O }, { "S", Key.S },
             { "A", Key.A }, { "D", Key.D }, { "F", Key.F }, { "G", Key.G }, { "C", Key.C }, { "V", Key.V },
-            { "B", Key.B }, { "X", Key.X },
+            { "B", Key.B }, { "X", Key.X }, { "T", Key.T },
         };
 
         static string PadName(PadControl c)
