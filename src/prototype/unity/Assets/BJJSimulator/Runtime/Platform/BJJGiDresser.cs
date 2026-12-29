@@ -49,6 +49,7 @@ namespace BJJSimulator.Platform
             public Animator Animator;
             public Transform Root;
             public Transform Belt, Knot, TailL, TailR;
+            public Material Sash;
             public readonly List<Object> Owned = new List<Object>(); // meshes + materials
         }
 
@@ -66,6 +67,50 @@ namespace BJJSimulator.Platform
         {
             if (Bottom != null) { if (_bottom == null || _bottom.Root == null || _bottom.Animator != Bottom) _bottom = Build(Bottom, BottomGi, BottomBelt); Fit(_bottom); }
             if (Top != null)    { if (_top == null || _top.Root == null || _top.Animator != Top)          _top = Build(Top, TopGi, TopBelt);          Fit(_top); }
+            MatchBelts();
+        }
+
+        // Both fighters wear the belt of the match that is being played
+        // (match_rules_v1 §1). Without a game manager (the sequence preview)
+        // the inspector colours stay.
+        public static readonly Color[] RankColors =
+        {
+            new Color(0.95f, 0.95f, 0.93f), // white
+            new Color(0.08f, 0.22f, 0.70f), // blue
+            new Color(0.42f, 0.16f, 0.58f), // purple
+            new Color(0.36f, 0.20f, 0.09f), // brown
+            new Color(0.05f, 0.05f, 0.06f), // black
+        };
+        BJJGameManager _mgr;
+        int _shownBelt = -1;
+
+        void MatchBelts()
+        {
+            if (_mgr == null) _mgr = GetComponent<BJJGameManager>();
+            if (_mgr == null && Application.isPlaying) _mgr = FindFirstObjectByType<BJJGameManager>();
+            if (_mgr == null) return;
+            int b = Mathf.Clamp((int)_mgr.Belt, 0, RankColors.Length - 1);
+            bool built = (_bottom != null && _bottom.Sash != null) || (_top != null && _top.Sash != null);
+            if (!built) return;
+            if (b == _shownBelt && SashIs(_bottom, b) && SashIs(_top, b)) return;
+            _shownBelt = b;
+            Paint(_bottom, RankColors[b]); Paint(_top, RankColors[b]);
+        }
+
+        static bool SashIs(Suit s, int b)
+        {
+            if (s == null || s.Sash == null) return true;
+            Color c = s.Sash.HasProperty("_BaseColor") ? s.Sash.GetColor("_BaseColor") : s.Sash.color;
+            Color w = RankColors[b];
+            return Mathf.Abs(c.r - w.r) + Mathf.Abs(c.g - w.g) + Mathf.Abs(c.b - w.b) < 0.01f;
+        }
+
+        static void Paint(Suit s, Color c)
+        {
+            if (s == null || s.Sash == null) return;
+            c.a = 1f;
+            if (s.Sash.HasProperty("_Color")) s.Sash.SetColor("_Color", c);
+            if (s.Sash.HasProperty("_BaseColor")) s.Sash.SetColor("_BaseColor", c);
         }
 
         public void Clear()
@@ -101,6 +146,7 @@ namespace BJJSimulator.Platform
             Renderer skin = animator.GetComponentInChildren<Renderer>();
             Shader shader = skin != null && skin.sharedMaterial != null ? skin.sharedMaterial.shader : null;
             Material cloth = Mat(s, shader, gi), trim = Mat(s, shader, gi * 0.80f), sash = Mat(s, shader, belt);
+            s.Sash = sash;
 
             Dictionary<Transform, Region> regions = Regions(animator);
             // A model in several skin meshes: the largest is the body surface,

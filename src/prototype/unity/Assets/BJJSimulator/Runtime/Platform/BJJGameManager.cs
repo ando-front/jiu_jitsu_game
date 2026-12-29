@@ -214,6 +214,7 @@ namespace BJJSimulator.Platform
             _focus = -1;
             if (FreePlay || Tutorial) Belt = Belt.Purple;
             else if (index >= FirstMatchIndex) Belt = (Belt)(index - FirstMatchIndex);
+            else Belt = Belt.Purple; // practice: the tuned default, not the last match's belt
             ResetMatchState();
             // The AI fights at the belt of the match; practice keeps the tuned default.
             if (Provider != null) Provider.AiSkill = Mode == GameMode.Match && !FreePlay ? (int)Belt / 4f : 0.5f;
