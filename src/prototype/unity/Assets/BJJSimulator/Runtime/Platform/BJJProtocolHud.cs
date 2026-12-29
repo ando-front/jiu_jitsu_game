@@ -66,16 +66,19 @@ namespace BJJSimulator.Platform
 
         float DrawLines(float x, float y, float w, string title, ProtoLine[] lines, bool keys)
         {
+            // Only the procedure that has come furthest shows every step; the others
+            // show their next move, so five procedures still fit on the screen.
+            int lead = ProtocolOps.Leading(lines);
             int rows = 1;
-            for (int i = 0; i < lines.Length; i++) rows += 1 + lines[i].Steps.Length;
+            for (int i = 0; i < lines.Length; i++) rows += 1 + (i == lead || lines.Length == 1 ? lines[i].Steps.Length : 1);
             float h = rows * 20f + 10f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
             float cy = y + 4f;
             GUI.Label(new Rect(x + 10f, cy, w - 20f, 22f), title, _title); cy += 22f;
-            int lead = ProtocolOps.Leading(lines);
             for (int i = 0; i < lines.Length; i++)
             {
                 var ln = lines[i];
+                bool expanded = i == lead || lines.Length == 1;
                 GUI.Label(new Rect(x + 10f, cy, w - 20f, 20f),
                     ln.Name + "　" + ln.DoneCount + " / " + ln.Steps.Length, i == lead ? _next : _line);
                 cy += 20f;
@@ -85,6 +88,7 @@ namespace BJJSimulator.Platform
                     var st = ln.Steps[s];
                     bool isNext = !st.Done && !nextShown;
                     if (isNext) nextShown = true;
+                    if (!expanded && !isNext) continue;
                     string key = keys && st.Key.Length > 0 && isNext ? "　[" + st.Key + "]" : "";
                     GUI.Label(new Rect(x + 24f, cy, w - 34f, 20f),
                         (st.Done ? "✓ " : isNext ? "▶ " : "・ ") + st.Label + key,

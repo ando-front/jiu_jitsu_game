@@ -52,7 +52,7 @@ namespace BJJSimulator.Platform
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.4f, Mathf.PI * 0.6f), KneelLeg(0.44f));
 
             u.PelvisY = Lerp(0.86f, 0.44f, kneel);
-            float uz = Lerp(-0.42f, -0.35f, p);
+            float uz = -0.35f; // tie-up distance: close enough to hold collar and sleeve
             u.PelvisZ = TopZ(uz);
             u.TorsoPitch = Lerp(0.18f, 0.50f, down);
             u.HeadPitch = 0.35f;
@@ -68,7 +68,7 @@ namespace BJJSimulator.Platform
             // Sit first, then roll back; the hips lift again only as the legs lock.
             float lockUp = Smooth((p - 0.75f) / 0.25f);
             w.PelvisY = Lerp(0.86f, 0.17f, Smooth(p / 0.6f)) + lockUp * 0.15f;
-            w.PelvisZ = Lerp(0.44f, 0f, p);
+            w.PelvisZ = Lerp(0.37f, 0f, p);
             w.PelvisPitch = Lerp(0f, -Mathf.PI / 2f + SupineLockedPitch, Smooth((p - 0.3f) / 0.7f));
             w.TorsoPitch = Lerp(0.12f, 0.25f, p);
             w.HeadPitch = 0.4f;
@@ -397,7 +397,7 @@ namespace BJJSimulator.Platform
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
 
             u.PelvisY = Lerp(0.86f, 0.12f, fall) + Mathf.Sin(Mathf.PI * fall) * 0.06f;
-            float uz = Lerp(-0.42f, -1.00f, fall);
+            float uz = Lerp(-0.35f, -1.00f, fall);
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = Lerp(0.10f * drive, -Mathf.PI / 2f + 0.03f, fall);
             u.TorsoPitch = Lerp(0.25f, 0.05f, fall);
@@ -406,7 +406,7 @@ namespace BJJSimulator.Platform
             {
                 float sx = i == 0 ? -1f : 1f;
                 char side = i == 0 ? 'L' : 'R';
-                Vector3 standing = V(sx * 0.18f, 0.07f, -0.44f);
+                Vector3 standing = V(sx * 0.18f, 0.07f, -0.37f);
                 Vector3 lifted = V(sx * 0.20f, 0.30f, -0.25f);
                 Vector3 landed = V(sx * 0.34f, 0.06f, -0.52f);
                 Vector3 foot = fall < 0.5f ? V3Lerp(standing, lifted, fall * 2f) : V3Lerp(lifted, landed, fall * 2f - 1f);
@@ -414,10 +414,10 @@ namespace BJJSimulator.Platform
             }
 
             w.PelvisY = Lerp(Lerp(0.86f, 0.56f, lvl), 0.36f, drive);
-            float wz = Lerp(Lerp(0.44f, 0.30f, lvl), Lerp(-0.02f, -0.74f, fall), drive);
+            float wz = Lerp(Lerp(0.37f, 0.30f, lvl), Lerp(-0.02f, -0.74f, fall), drive);
             w.PelvisZ = wz;
             w.PelvisPitch = Lerp(Lerp(0f, 0.45f, lvl), 0.80f, drive) - fall * 0.25f;
-            w.TorsoPitch = 0.10f;
+            w.TorsoPitch = Lerp(0.25f, 0.10f, lvl); // leaning into the tie-up, then a straight back for the shot
             w.HeadPitch = -0.2f + fall * 0.5f;
             char px = PlusXSide(w, B);
             for (int i = 0; i < 2; i++)
@@ -425,7 +425,7 @@ namespace BJJSimulator.Platform
                 char side = i == 0 ? px : Other(px);
                 float sx = i == 0 ? 1f : -1f;
                 bool lead = sx < 0f;
-                Vector3 stand = V(sx * 0.17f, 0.07f, Lerp(0.46f, lead ? 0.24f : 0.52f, lvl));
+                Vector3 stand = V(sx * 0.17f, 0.07f, Lerp(lead ? 0.33f : 0.45f, lead ? 0.24f : 0.52f, lvl));
                 Vector3 shotFoot = lead ? V(sx * 0.10f, 0.05f, wz + 0.34f) : V(sx * 0.24f, 0.07f, wz + 0.50f);
                 Vector3 endFoot = V(sx * 0.26f, 0.05f, wz + 0.36f);
                 Vector3 ankle = V3Lerp(V3Lerp(stand, shotFoot, drive), endFoot, fall);
@@ -440,8 +440,10 @@ namespace BJJSimulator.Platform
             {
                 char side = i == 0 ? px : Other(px);
                 float sx = i == 0 ? 1f : -1f;
-                Vector3 sh = side == 'L' ? wf.ShoulderL : wf.ShoulderR;
-                Vector3 guard = V(sh.x * 0.6f, sh.y - 0.10f, sh.z - 0.30f);
+                // Tie-up: one hand on the collar, the other on the sleeve at the upper arm.
+                Vector3 guard = sx > 0f
+                    ? uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f))
+                    : (uf.ShoulderL.x < 0f ? uf.ShoulderL : uf.ShoulderR) + V(0f, -0.22f, 0.08f);
                 bool lGreater = uf.KneeL.x > uf.KneeR.x;
                 Vector3 knee = sx > 0f ? (lGreater ? uf.KneeL : uf.KneeR) : (lGreater ? uf.KneeR : uf.KneeL);
                 Vector3 wrap = knee + V(sx * 0.02f, 0.02f, -0.09f);
@@ -453,7 +455,9 @@ namespace BJJSimulator.Platform
                 float sx = i == 0 ? -1f : 1f;
                 char side = i == 0 ? 'L' : 'R';
                 Vector3 sh = i == 0 ? uf.ShoulderL : uf.ShoulderR;
-                Vector3 guard = V(sh.x * 0.6f, sh.y - 0.10f, sh.z + 0.30f);
+                // The opponent holds both lapels.
+                Vector3 wsh = (wf.ShoulderL.x < 0f) == (sh.x < 0f) ? wf.ShoulderL : wf.ShoulderR;
+                Vector3 guard = V(wsh.x * 0.5f, wsh.y - 0.06f, wsh.z - 0.12f);
                 Vector3 onShoulder = V(sx * 0.20f, wf.ShoulderL.y + 0.04f, wf.ShoulderL.z);
                 Vector3 frame = wf.PelvisPos + V(sx * 0.15f, 0f, -0.10f);
                 SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(V3Lerp(guard, onShoulder, drive), frame, Smooth((p - 0.75f) / 0.25f)), 0.2f, 0.7f));

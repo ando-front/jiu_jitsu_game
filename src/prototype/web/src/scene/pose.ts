@@ -1449,7 +1449,7 @@ export function computeGuardPullPoses(tMs: number, pull = 0): ScenePoses {
   const u = neutralDraft(breathOscillator(tMs, 0.4, Math.PI * 0.6), kneelLeg(0.44));
 
   u.pelvisY = mix(0.86, 0.44, kneel);
-  const uz = mix(-0.42, -0.35, p);
+  const uz = -0.35; // tie-up distance: close enough to hold collar and sleeve
   u.pelvisZ = topZ(uz);
   u.torsoPitch = mix(0.18, 0.50, down);
   u.headPitch = 0.35;
@@ -1466,7 +1466,7 @@ export function computeGuardPullPoses(tMs: number, pull = 0): ScenePoses {
   // then roll back; the hips only lift again as the legs lock round the waist.
   const lockUp = ease((p - 0.75) / 0.25);
   w.pelvisY = mix(0.86, 0.17, ease(p / 0.6)) + lockUp * 0.15;
-  w.pelvisZ = mix(0.44, 0.0, p);
+  w.pelvisZ = mix(0.37, 0.0, p);
   // The guard-player rig with no rotation stands facing the opponent;
   // sitting and rolling back is the pitch running on to the supine base.
   w.pelvisPitch = mix(0, -Math.PI / 2 + SUPINE_LOCKED_PITCH, ease((p - 0.3) / 0.7));
@@ -1805,7 +1805,7 @@ export function computeTurtlePoses(tMs: number, take = 0): ScenePoses {
   return { bottom: a, top: d };
 }
 
-// Double-leg takedown. `shot` 0 = standing apart; 0.3 = level change;
+// Double-leg takedown. `shot` 0 = standing in a collar-and-sleeve tie-up; 0.3 = level change;
 // 0.55 = knee down between the feet, arms round both legs; 1 = the opponent
 // on their back, the attacker over their hips on both knees.
 export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
@@ -1820,14 +1820,14 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
 
   // Opponent goes from standing to flat on the back, head away.
   u.pelvisY = mix(0.86, 0.12, fall) + Math.sin(Math.PI * fall) * 0.06;
-  const uz = mix(-0.42, -1.00, fall);
+  const uz = mix(-0.35, -1.00, fall);
   u.pelvisZ = topZ(uz);
   u.pelvisPitch = mix(0.10 * drive, -Math.PI / 2 + 0.03, fall);
   u.torsoPitch = mix(0.25, 0.05, fall);
   u.headPitch = 0.3;
   for (const sx of [-1, 1]) {
     const side: "L" | "R" = sx < 0 ? "L" : "R";
-    const standing: V3 = [sx * 0.18, 0.07, -0.44];
+    const standing: V3 = [sx * 0.18, 0.07, -0.37];
     const lifted: V3 = [sx * 0.20, 0.30, -0.25];
     const landed: V3 = [sx * 0.34, 0.06, -0.52];
     const foot = fall < 0.5 ? mix3(standing, lifted, fall * 2) : mix3(lifted, landed, fall * 2 - 1);
@@ -1837,16 +1837,16 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
   // Attacker: drop the level with the back straight, shoot the lead knee to
   // the mat, drive through, finish on both knees over the hips.
   w.pelvisY = mix(mix(0.86, 0.56, lvl), 0.36, drive);
-  const wz = mix(mix(0.44, 0.30, lvl), mix(-0.02, -0.74, fall), drive);
+  const wz = mix(mix(0.37, 0.30, lvl), mix(-0.02, -0.74, fall), drive);
   w.pelvisZ = wz;
   w.pelvisPitch = mix(mix(0.0, 0.45, lvl), 0.80, drive) - fall * 0.25;
-  w.torsoPitch = 0.10;
+  w.torsoPitch = mix(0.25, 0.10, lvl); // leaning into the tie-up, then a straight back for the shot
   w.headPitch = -0.2 + fall * 0.5; // eyes up while shooting
   const px = plusXSide(w, B);
   for (const side of [px, other(px)]) {
     const sx = side === px ? 1 : -1;
     const lead = sx < 0;
-    const stand: V3 = [sx * 0.17, 0.07, mix(0.46, lead ? 0.24 : 0.52, lvl)];
+    const stand: V3 = [sx * 0.17, 0.07, mix(lead ? 0.33 : 0.45, lead ? 0.24 : 0.52, lvl)];
     const shotFoot: V3 = lead ? [sx * 0.10, 0.05, wz + 0.34] : [sx * 0.24, 0.07, wz + 0.50];
     const endFoot: V3 = [sx * 0.26, 0.05, wz + 0.36];
     const ankle = mix3(mix3(stand, shotFoot, drive), endFoot, fall);
@@ -1862,8 +1862,10 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
   const wf = computeBodyFrames(w, B);
   for (const side of [px, other(px)]) {
     const sx = side === px ? 1 : -1;
-    const sh = side === "L" ? wf.shoulderL : wf.shoulderR;
-    const guard: V3 = [sh[0] * 0.6, sh[1] - 0.10, sh[2] - 0.30];
+    // Tie-up: one hand on the collar, the other on the sleeve at the upper arm.
+    const guard: V3 = sx > 0
+      ? v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.06, 0.44, 0.11]))
+      : v3add(uf.shoulderL[0] < 0 ? uf.shoulderL : uf.shoulderR, [0, -0.22, 0.08]);
     const knee = sx > 0 ? (uf.kneeL[0] > uf.kneeR[0] ? uf.kneeL : uf.kneeR) : (uf.kneeL[0] > uf.kneeR[0] ? uf.kneeR : uf.kneeL);
     const wrap = v3add(knee, [sx * 0.02, 0.02, -0.09]);
     const chest = v3add(uf.torsoPos, m3MulV(uf.torsoRot, [sx * 0.10, 0.30, 0.12]));
@@ -1872,7 +1874,9 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
   for (const sx of [-1, 1]) {
     const side: "L" | "R" = sx < 0 ? "L" : "R";
     const sh = side === "L" ? uf.shoulderL : uf.shoulderR;
-    const guard: V3 = [sh[0] * 0.6, sh[1] - 0.10, sh[2] + 0.30];
+    // The opponent holds both lapels.
+    const wsh = (wf.shoulderL[0] < 0) === (sh[0] < 0) ? wf.shoulderL : wf.shoulderR;
+    const guard: V3 = [wsh[0] * 0.5, wsh[1] - 0.06, wsh[2] - 0.12];
     const onShoulder: V3 = [sx * 0.20, wf.shoulderL[1] + 0.04, wf.shoulderL[2]];
     const frame = v3add(wf.pelvisPos, [sx * 0.15, 0.0, -0.10]);
     u[armKey(side)] = armReach(u, T, side, mix3(mix3(guard, onShoulder, drive), frame, ease((p - 0.75) / 0.25)), 0.2, 0.7);
