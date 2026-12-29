@@ -364,6 +364,144 @@ namespace BJJSimulator.Platform
             return HandOver(new ScenePoses { Bottom = w, Top = u }, fin.Bottom, fin.Top, Smooth((a - 0.50f) / 0.22f));
         }
 
+        // ---- Passes for the guards without a keyed pass of their own ----
+        //
+        // pass 0 = the guard set; 0.25 = that guard's own answer (PassMid: how
+        // this particular guard is taken apart); 0.5 = where one of the keyed
+        // passes above hands to the pass tableau; from there it is that pass.
+
+        enum PassHand { KneeL, KneeR, Collar, Head, ShoulderR }
+        // Aim: A = knee, B = ankle (LegAim). Otherwise A = ankle, B = knee hint (LegReach).
+        struct PassLeg { public bool Aim; public Vector3 A, B; public float Flex; }
+        struct PassMid
+        {
+            public Vector3 UPos; public float UPitch, UYaw, UTorso;
+            public PassLeg ULegR, ULegL; public PassHand UHandR, UHandL;
+            public Vector3 WPos; public float WPitch, WYaw, WTorso;
+            public PassLeg WLegL, WLegR; public Vector3 WHandL, WHandR;
+        }
+        static PassLeg ReachLeg(Vector3 a, Vector3 b, float flex = 0f) => new PassLeg { Aim = false, A = a, B = b, Flex = flex };
+        static PassLeg AimLeg(Vector3 a, Vector3 b, float flex = 0f) => new PassLeg { Aim = true, A = a, B = b, Flex = flex };
+        static readonly Vector3 FrameL = new Vector3(0.24f, 0.36f, 0.20f);
+        static readonly Vector3 FrameR = new Vector3(-0.22f, 0.42f, 0.20f);
+        const float HalfPi = Mathf.PI / 2f;
+
+        // Butterfly → smash pass.
+        static readonly PassMid ButterflyPass = new PassMid
+        {
+            UPos = new Vector3(0f, 0.40f, -0.40f), UPitch = 0.45f, UYaw = 0f, UTorso = 0.85f,
+            ULegR = AimLeg(new Vector3(0.26f, KneeOnMat, -0.45f), new Vector3(0.28f, 0.04f, -0.80f), 0.6f),
+            ULegL = ReachLeg(new Vector3(-0.30f, 0.05f, -0.95f), new Vector3(-0.32f, 0.02f, -0.60f)),
+            UHandR = PassHand.KneeL, UHandL = PassHand.ShoulderR,
+            WPos = new Vector3(0f, 0.16f, 0.10f), WPitch = -1.25f, WYaw = 0f, WTorso = 0.20f,
+            WLegL = ReachLeg(new Vector3(0.42f, 0.07f, -0.22f), new Vector3(0.60f, 0.35f, 0.0f), 0.3f),
+            WLegR = ReachLeg(new Vector3(0.22f, 0.12f, -0.30f), new Vector3(0.45f, 0.50f, -0.05f), 0.3f),
+            WHandL = new Vector3(0.22f, 0.40f, 0.22f), WHandR = new Vector3(-0.22f, 0.40f, 0.22f),
+        };
+        // Collar-and-sleeve → toreando.
+        static readonly PassMid CollarSleevePass = new PassMid
+        {
+            UPos = new Vector3(0f, 0.66f, -0.56f), UPitch = 0.50f, UYaw = 0f, UTorso = 0.80f,
+            ULegR = AimLeg(new Vector3(0.24f, 0.38f, -0.34f), new Vector3(0.26f, 0.05f, -0.54f)),
+            ULegL = ReachLeg(new Vector3(-0.30f, 0.05f, -0.46f), new Vector3(-0.34f, 0.60f, -0.11f)),
+            UHandR = PassHand.KneeL, UHandL = PassHand.KneeR,
+            WPos = new Vector3(0f, 0.18f, 0f), WPitch = -HalfPi - 0.12f, WYaw = 0f, WTorso = 0.25f,
+            WLegL = ReachLeg(new Vector3(0.24f, 0.07f, -0.30f), new Vector3(0.32f, 0.60f, -0.05f)),
+            WLegR = ReachLeg(new Vector3(-0.24f, 0.07f, -0.30f), new Vector3(-0.32f, 0.60f, -0.05f)),
+            WHandL = new Vector3(0.22f, 0.40f, 0.22f), WHandR = new Vector3(-0.22f, 0.40f, 0.22f),
+        };
+        // Reverse De La Riva → knee slice.
+        static readonly PassMid ReverseDlrPass = new PassMid
+        {
+            UPos = new Vector3(0f, 0.60f, -0.20f), UPitch = 0.25f, UYaw = 0f, UTorso = 0.65f,
+            ULegR = ReachLeg(new Vector3(0.28f, 0.07f, -0.02f), new Vector3(-0.05f, 0.40f, 0.30f)),
+            ULegL = ReachLeg(new Vector3(-0.26f, 0.07f, -0.45f), new Vector3(-0.30f, 0.50f, 0.20f)),
+            UHandR = PassHand.Collar, UHandL = PassHand.KneeR,
+            WPos = new Vector3(0.03f, 0.16f, -0.05f), WPitch = -HalfPi - 0.05f, WYaw = 0f, WTorso = 0.40f,
+            WLegL = ReachLeg(new Vector3(0.42f, 0.07f, -0.42f), new Vector3(1.05f, 0.35f, 0.45f), 0.2f),
+            WLegR = ReachLeg(new Vector3(-0.10f, 0.30f, -0.42f), new Vector3(-0.10f, 1.00f, -0.20f), 0.2f),
+            WHandL = FrameL, WHandR = FrameR,
+        };
+        // Half guard → cross-face pass.
+        static readonly PassMid HalfGuardPass = new PassMid
+        {
+            UPos = new Vector3(-0.05f, 0.42f, -0.24f), UPitch = 0.45f, UYaw = 0f, UTorso = 0.85f,
+            ULegR = AimLeg(new Vector3(0.36f, KneeOnMat, -0.19f), new Vector3(0.48f, 0.05f, -0.54f), 0.6f),
+            ULegL = AimLeg(new Vector3(-0.20f, 0.22f, -0.02f), new Vector3(-0.10f, 0.10f, -0.34f), 0.6f),
+            UHandR = PassHand.Head, UHandL = PassHand.KneeR,
+            WPos = new Vector3(-0.02f, 0.16f, 0f), WPitch = -HalfPi - 0.05f, WYaw = 0.20f, WTorso = 0.20f,
+            WLegL = ReachLeg(new Vector3(0.30f, 0.07f, -0.40f), new Vector3(0.45f, 0.45f, -0.10f)),
+            WLegR = ReachLeg(new Vector3(-0.02f, 0.07f, -0.45f), new Vector3(-0.10f, 0.50f, -0.15f)),
+            WHandL = new Vector3(0.20f, 0.36f, 0.30f), WHandR = new Vector3(-0.30f, 0.30f, 0.25f),
+        };
+        // X-guard → back step.
+        static readonly PassMid XGuardPass = new PassMid
+        {
+            UPos = new Vector3(-0.10f, 0.55f, -0.15f), UPitch = 0.30f, UYaw = 1.0f, UTorso = 0.55f,
+            ULegR = ReachLeg(new Vector3(-0.05f, 0.06f, -0.55f), new Vector3(0.0f, 0.50f, -0.20f)),
+            ULegL = ReachLeg(new Vector3(-0.34f, 0.06f, -0.05f), new Vector3(-0.50f, 0.50f, 0.30f)),
+            UHandR = PassHand.KneeL, UHandL = PassHand.KneeR,
+            WPos = new Vector3(-0.02f, 0.16f, -0.06f), WPitch = -HalfPi - 0.10f, WYaw = 0f, WTorso = 0.30f,
+            WLegL = ReachLeg(new Vector3(0.40f, 0.07f, -0.40f), new Vector3(0.50f, 0.50f, 0.0f), 0.2f),
+            WLegR = ReachLeg(new Vector3(-0.05f, 0.25f, -0.40f), new Vector3(-0.15f, 0.90f, -0.10f), 0.2f),
+            WHandL = FrameL, WHandR = FrameR,
+        };
+        // Single-leg X → knee slice.
+        static readonly PassMid SingleXPass = new PassMid
+        {
+            UPos = new Vector3(0.06f, 0.58f, -0.20f), UPitch = 0.25f, UYaw = 0f, UTorso = 0.65f,
+            ULegR = ReachLeg(new Vector3(0.26f, 0.07f, -0.06f), new Vector3(0.0f, 0.40f, 0.25f)),
+            ULegL = ReachLeg(new Vector3(-0.28f, 0.07f, -0.40f), new Vector3(-0.30f, 0.50f, 0.20f)),
+            UHandR = PassHand.KneeL, UHandL = PassHand.Collar,
+            WPos = new Vector3(0.03f, 0.16f, -0.06f), WPitch = -HalfPi - 0.08f, WYaw = 0f, WTorso = 0.35f,
+            WLegL = ReachLeg(new Vector3(0.42f, 0.07f, -0.40f), new Vector3(1.00f, 0.35f, 0.40f), 0.2f),
+            WLegR = ReachLeg(new Vector3(-0.10f, 0.28f, -0.40f), new Vector3(-0.10f, 1.00f, -0.20f), 0.2f),
+            WHandL = FrameL, WHandR = FrameR,
+        };
+
+        static Vector3 PassHandTarget(PassHand k, BodyFrames wf)
+        {
+            switch (k)
+            {
+                case PassHand.KneeL: return wf.KneeL + V(0f, 0.05f, 0f);
+                case PassHand.KneeR: return wf.KneeR + V(0f, 0.05f, 0f);
+                case PassHand.Collar: return wf.TorsoPos + wf.TorsoRot.MulV(V(-0.08f, 0.40f, 0.12f));
+                case PassHand.Head: return wf.HeadPos + V(-0.12f, -0.02f, 0f);
+                default: return wf.ShoulderR + V(0f, 0.05f, 0f);
+            }
+        }
+
+        static LegPose PassLegPose(BodyPose pose, RigPlacement place, char side, PassLeg l) =>
+            l.Aim ? LegAim(pose, place, side, l.A, l.B, l.Flex) : LegReach(pose, place, side, l.A, l.B, l.Flex);
+
+        static ScenePoses GuardPass(float pass, ScenePoses basePoses, PassMid m, System.Func<float, ScenePoses> entry)
+        {
+            float a = Clamp01(pass);
+            if (a >= 0.5f) return entry(a);
+            RigPlacement B = BottomPlacement, T = TopPlacement;
+            BodyPose w = basePoses.Bottom, u = basePoses.Top;
+            u.PelvisX = m.UPos.x; u.PelvisY = m.UPos.y; u.PelvisZ = TopZ(m.UPos.z);
+            u.PelvisPitch = m.UPitch; u.PelvisYaw = m.UYaw; u.PelvisRoll = 0f;
+            u.TorsoPitch = m.UTorso; u.TorsoRoll = 0f;
+            u.LegR = PassLegPose(u, T, 'R', m.ULegR);
+            u.LegL = PassLegPose(u, T, 'L', m.ULegL);
+            LiftClear(ref u, T);
+            w.PelvisX = m.WPos.x; w.PelvisY = m.WPos.y; w.PelvisZ = m.WPos.z;
+            w.PelvisPitch = m.WPitch; w.PelvisYaw = m.WYaw; w.PelvisRoll = 0f;
+            w.TorsoPitch = m.WTorso; w.TorsoRoll = 0f;
+            w.LegL = PassLegPose(w, B, 'L', m.WLegL);
+            w.LegR = PassLegPose(w, B, 'R', m.WLegR);
+            LiftClear(ref w, B);
+            BodyFrames wf = ComputeBodyFrames(w, B);
+            u.ArmR = ArmReach(u, T, 'R', PassHandTarget(m.UHandR, wf), 0.1f, 0.9f);
+            u.ArmL = ArmReach(u, T, 'L', PassHandTarget(m.UHandL, wf), 0.1f, 0.9f);
+            w.ArmL = ArmReach(w, B, 'L', m.WHandL, 0.25f, 0.4f);
+            w.ArmR = ArmReach(w, B, 'R', m.WHandR, 0.25f, 0.4f);
+            if (a <= 0.25f) return HandOver(basePoses, w, u, Smooth(a / 0.25f));
+            ScenePoses e = entry(0.5f);
+            return HandOver(new ScenePoses { Bottom = w, Top = u }, e.Bottom, e.Top, Smooth((a - 0.25f) / 0.25f));
+        }
+
         // ---- More open guards: butterfly, collar-and-sleeve, reverse De La Riva ----
 
         // Where an instep hooks under a thigh: inside it, a little past half-way
@@ -375,8 +513,9 @@ namespace BJJSimulator.Platform
         }
 
         // Butterfly guard and the butterfly sweep to the held-sleeve (+x) side.
-        public static ScenePoses ComputeButterflyGuardPoses(float tMs, float sweep = 0f)
+        public static ScenePoses ComputeButterflyGuardPoses(float tMs, float sweep = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeButterflyGuardPoses(tMs), ButterflyPass, p => KneelGuardPass(tMs, p, true));
             float a = Clamp01(sweep);
             float[] K = OpenSweepStops;
             RigPlacement B = BottomPlacement, T = TopPlacement;
@@ -433,8 +572,9 @@ namespace BJJSimulator.Platform
         }
 
         // Collar-and-sleeve guard on an opponent in combat base → triangle.
-        public static ScenePoses ComputeCollarSleeveGuardPoses(float tMs, float tri = 0f)
+        public static ScenePoses ComputeCollarSleeveGuardPoses(float tMs, float tri = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeCollarSleeveGuardPoses(tMs), CollarSleevePass, p => KneelGuardPass(tMs, p, false));
             float a = Clamp01(tri);
             float s = Smooth(a / 0.45f);
             RigPlacement B = BottomPlacement, T = TopPlacement;
@@ -479,8 +619,9 @@ namespace BJJSimulator.Platform
         }
 
         // Reverse De La Riva on a standing opponent and its sweep backward.
-        public static ScenePoses ComputeReverseDlrGuardPoses(float tMs, float sweep = 0f)
+        public static ScenePoses ComputeReverseDlrGuardPoses(float tMs, float sweep = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeReverseDlrGuardPoses(tMs), ReverseDlrPass, p => ComputeDlrGuardPoses(tMs, 0f, p));
             float a = Clamp01(sweep);
             float[] K = DlrSweepStops;
             RigPlacement B = BottomPlacement, T = TopPlacement;

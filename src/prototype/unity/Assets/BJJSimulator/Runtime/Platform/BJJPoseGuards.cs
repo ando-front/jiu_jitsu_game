@@ -85,8 +85,9 @@ namespace BJJSimulator.Platform
 
         // X-guard sweep: the opponent's −x leg on the shoulder, both feet
         // crossed on the far (+x) thigh.
-        public static ScenePoses ComputeXGuardPoses(float tMs, float sweep = 0f)
+        public static ScenePoses ComputeXGuardPoses(float tMs, float sweep = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeXGuardPoses(tMs), XGuardPass, p => ComputeDlrGuardPoses(tMs, 0f, p));
             float a = Clamp01(sweep);
             float[] K = XGuardStops;
             RigPlacement B = BottomPlacement, T = TopPlacement;
@@ -144,8 +145,9 @@ namespace BJJSimulator.Platform
 
         // Single-leg X on the opponent's +x leg. `outStage` walks the sweep;
         // `lockStage` instead falls back for the straight ankle lock.
-        public static ScenePoses ComputeSingleXPoses(float tMs, float outStage = 0f, float lockStage = 0f)
+        public static ScenePoses ComputeSingleXPoses(float tMs, float outStage = 0f, float lockStage = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeSingleXPoses(tMs), SingleXPass, p => ComputeDlrGuardPoses(tMs, 0f, p));
             float a = Clamp01(outStage);
             float k = Smooth(Clamp01(lockStage));
             float[] K = SingleXStops;

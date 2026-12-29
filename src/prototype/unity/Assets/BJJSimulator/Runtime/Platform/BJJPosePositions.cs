@@ -274,8 +274,9 @@ namespace BJJSimulator.Platform
 
         // Half guard, and getting back to closed guard from it. 0 = half guard;
         // 1 = hips shrimped out, the free knee through, both legs round the waist.
-        public static ScenePoses ComputeHalfGuardPoses(float tMs, float recover = 0f)
+        public static ScenePoses ComputeHalfGuardPoses(float tMs, float recover = 0f, float pass = 0f)
         {
+            if (pass > 0f) return GuardPass(pass, ComputeHalfGuardPoses(tMs), HalfGuardPass, p => KneelGuardPass(tMs, p, true));
             float r = Clamp01(recover);
             float e = Smooth(r);
             float shrimp = Mathf.Sin(Mathf.PI * r);

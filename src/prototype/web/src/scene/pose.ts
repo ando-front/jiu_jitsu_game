@@ -1684,7 +1684,8 @@ export function computeKneeOnBellyPoses(tMs: number, kob = 1): ScenePoses {
 // guard: the opponent chest-down past one leg, the guard player on their
 // side holding the other leg between their own; 1 = hips shrimped out, the
 // free knee brought through and both legs round the waist again.
-export function computeHalfGuardPoses(tMs: number, recover = 0): ScenePoses {
+export function computeHalfGuardPoses(tMs: number, recover = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeHalfGuardPoses(tMs), HALF_GUARD_PASS, (p) => kneelGuardPass(tMs, p, true));
   const r = clamp01(recover);
   const e = ease(r);
   const shrimp = Math.sin(Math.PI * r); // hips go out, then come back square
@@ -2150,7 +2151,8 @@ export function computeArmbarPoses(tMs: number, bar = 0): ScenePoses {
 // the guard player sitting up on a posted hand; 1 = up on the knees over
 // them, still holding the leg.
 const XGUARD_STOPS = [0, 0.35, 0.7, 1] as const;
-export function computeXGuardPoses(tMs: number, sweep = 0): ScenePoses {
+export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeXGuardPoses(tMs), X_GUARD_PASS, (p) => computeDlrGuardPoses(tMs, 0, p));
   const a = clamp01(sweep);
   const K = XGUARD_STOPS;
   const B = BOTTOM_PLACEMENT;
@@ -2224,7 +2226,8 @@ export function computeXGuardPoses(tMs: number, sweep = 0): ScenePoses {
 // `lock` 0..1 instead falls back for the straight ankle lock: the foot is
 // trapped in the armpit, the hips bridge and the back arches.
 const SINGLEX_STOPS = [0, 0.4, 0.75, 1] as const;
-export function computeSingleXPoses(tMs: number, out = 0, lock = 0): ScenePoses {
+export function computeSingleXPoses(tMs: number, out = 0, lock = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeSingleXPoses(tMs), SINGLE_X_PASS, (p) => computeDlrGuardPoses(tMs, 0, p));
   const a = clamp01(out);
   const k = ease(clamp01(lock));
   const K = SINGLEX_STOPS;
@@ -2805,6 +2808,150 @@ export function computeDlrGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePos
   return handOver({ bottom: w, top: u }, fin.bottom, fin.top, ease((a - 0.50) / 0.22));
 }
 
+// ---- Passes for the guards without a keyed pass of their own ----
+//
+// `pass` 0 = the guard set; 0.25 = that guard's own answer (the PassMid
+// below: how this particular guard is taken apart); 0.5 = the point where
+// one of the keyed passes above hands to the pass tableau; from there it is
+// that pass, settling into side control.
+
+type PassHand = "KNEE_L" | "KNEE_R" | "COLLAR" | "HEAD" | "SHOULDER_R";
+// aim: a = knee, b = ankle (legAim). Otherwise a = ankle, b = knee hint (legReach).
+interface PassLeg { readonly aim: boolean; readonly a: V3; readonly b: V3; readonly flex: number }
+interface PassMid {
+  readonly uPos: V3; readonly uPitch: number; readonly uYaw: number; readonly uTorso: number;
+  readonly uLegR: PassLeg; readonly uLegL: PassLeg;
+  readonly uHandR: PassHand; readonly uHandL: PassHand;
+  readonly wPos: V3; readonly wPitch: number; readonly wYaw: number; readonly wTorso: number;
+  readonly wLegL: PassLeg; readonly wLegR: PassLeg;
+  readonly wHandL: V3; readonly wHandR: V3;
+}
+const reachLeg = (a: V3, b: V3, flex = 0): PassLeg => ({ aim: false, a, b, flex });
+const aimLeg = (a: V3, b: V3, flex = 0): PassLeg => ({ aim: true, a, b, flex });
+const FRAME_L: V3 = [0.24, 0.36, 0.20];
+const FRAME_R: V3 = [-0.22, 0.42, 0.20];
+
+// Butterfly → smash pass: the hips sprawl back, the chest drops onto the
+// knees and folds both of them to the +x side; an underhook pins the far
+// shoulder. The guard player is knocked off the seat onto the back.
+const BUTTERFLY_PASS: PassMid = {
+  uPos: [0, 0.40, -0.40], uPitch: 0.45, uYaw: 0, uTorso: 0.85,
+  uLegR: aimLeg([0.26, KNEE_ON_MAT, -0.45], [0.28, 0.04, -0.80], 0.6),
+  uLegL: reachLeg([-0.30, 0.05, -0.95], [-0.32, 0.02, -0.60]),
+  uHandR: "KNEE_L", uHandL: "SHOULDER_R",
+  wPos: [0, 0.16, 0.10], wPitch: -1.25, wYaw: 0, wTorso: 0.20,
+  wLegL: reachLeg([0.42, 0.07, -0.22], [0.60, 0.35, 0.0], 0.3),
+  wLegR: reachLeg([0.22, 0.12, -0.30], [0.45, 0.50, -0.05], 0.3),
+  wHandL: [0.22, 0.40, 0.22], wHandR: [-0.22, 0.40, 0.22],
+};
+// Collar-and-sleeve → toreando: posture back up out of the collar grip, up
+// off the knee into a crouch, both hands on the knees; the feet come off.
+const COLLAR_SLEEVE_PASS: PassMid = {
+  uPos: [0, 0.66, -0.56], uPitch: 0.50, uYaw: 0, uTorso: 0.80,
+  uLegR: aimLeg([0.24, 0.38, -0.34], [0.26, 0.05, -0.54]),
+  uLegL: reachLeg([-0.30, 0.05, -0.46], [-0.34, 0.60, -0.11]),
+  uHandR: "KNEE_L", uHandL: "KNEE_R",
+  wPos: [0, 0.18, 0], wPitch: -Math.PI / 2 - 0.12, wYaw: 0, wTorso: 0.25,
+  wLegL: reachLeg([0.24, 0.07, -0.30], [0.32, 0.60, -0.05]),
+  wLegR: reachLeg([-0.24, 0.07, -0.30], [-0.32, 0.60, -0.05]),
+  wHandL: [0.22, 0.40, 0.22], wHandR: [-0.22, 0.40, 0.22],
+};
+// Reverse De La Riva → knee slice: the hooked knee is driven inward across
+// the guard player's thigh with the hips lowered, so the hook has nothing
+// to lift; one hand pins the far knee, the other takes the collar.
+const REVERSE_DLR_PASS: PassMid = {
+  uPos: [0, 0.60, -0.20], uPitch: 0.25, uYaw: 0, uTorso: 0.65,
+  uLegR: reachLeg([0.28, 0.07, -0.02], [-0.05, 0.40, 0.30]),
+  uLegL: reachLeg([-0.26, 0.07, -0.45], [-0.30, 0.50, 0.20]),
+  uHandR: "COLLAR", uHandL: "KNEE_R",
+  wPos: [0.03, 0.16, -0.05], wPitch: -Math.PI / 2 - 0.05, wYaw: 0, wTorso: 0.40,
+  wLegL: reachLeg([0.42, 0.07, -0.42], [1.05, 0.35, 0.45], 0.2),
+  wLegR: reachLeg([-0.10, 0.30, -0.42], [-0.10, 1.00, -0.20], 0.2),
+  wHandL: FRAME_L, wHandR: FRAME_R,
+};
+// Half guard → cross-face pass: the cross-face turns the head away and
+// flattens the guard player; the hips lift, the trapped knee comes up and
+// out of the scissor while the free hand pushes the top knee down.
+const HALF_GUARD_PASS: PassMid = {
+  uPos: [-0.05, 0.42, -0.24], uPitch: 0.45, uYaw: 0, uTorso: 0.85,
+  uLegR: aimLeg([0.36, KNEE_ON_MAT, -0.19], [0.48, 0.05, -0.54], 0.6),
+  uLegL: aimLeg([-0.20, 0.22, -0.02], [-0.10, 0.10, -0.34], 0.6),
+  uHandR: "HEAD", uHandL: "KNEE_R",
+  wPos: [-0.02, 0.16, 0], wPitch: -Math.PI / 2 - 0.05, wYaw: 0.20, wTorso: 0.20,
+  wLegL: reachLeg([0.30, 0.07, -0.40], [0.45, 0.45, -0.10]),
+  wLegR: reachLeg([-0.02, 0.07, -0.45], [-0.10, 0.50, -0.15]),
+  wHandL: [0.20, 0.36, 0.30], wHandR: [-0.30, 0.30, 0.25],
+};
+// X-guard → back step: the held leg is pulled off the shoulder, the hips
+// turn away and the far leg steps back round behind, out of both hooks.
+const X_GUARD_PASS: PassMid = {
+  uPos: [-0.10, 0.55, -0.15], uPitch: 0.30, uYaw: 1.0, uTorso: 0.55,
+  uLegR: reachLeg([-0.05, 0.06, -0.55], [0.0, 0.50, -0.20]),
+  uLegL: reachLeg([-0.34, 0.06, -0.05], [-0.50, 0.50, 0.30]),
+  uHandR: "KNEE_L", uHandL: "KNEE_R",
+  wPos: [-0.02, 0.16, -0.06], wPitch: -Math.PI / 2 - 0.10, wYaw: 0, wTorso: 0.30,
+  wLegL: reachLeg([0.40, 0.07, -0.40], [0.50, 0.50, 0.0], 0.2),
+  wLegR: reachLeg([-0.05, 0.25, -0.40], [-0.15, 0.90, -0.10], 0.2),
+  wHandL: FRAME_L, wHandR: FRAME_R,
+};
+// Single-leg X → knee slice: the foot is pushed off the hip, the trapped
+// foot pulled back out of the armpit and that knee turned in and down.
+const SINGLE_X_PASS: PassMid = {
+  uPos: [0.06, 0.58, -0.20], uPitch: 0.25, uYaw: 0, uTorso: 0.65,
+  uLegR: reachLeg([0.26, 0.07, -0.06], [0.0, 0.40, 0.25]),
+  uLegL: reachLeg([-0.28, 0.07, -0.40], [-0.30, 0.50, 0.20]),
+  uHandR: "KNEE_L", uHandL: "COLLAR",
+  wPos: [0.03, 0.16, -0.06], wPitch: -Math.PI / 2 - 0.08, wYaw: 0, wTorso: 0.35,
+  wLegL: reachLeg([0.42, 0.07, -0.40], [1.00, 0.35, 0.40], 0.2),
+  wLegR: reachLeg([-0.10, 0.28, -0.40], [-0.10, 1.00, -0.20], 0.2),
+  wHandL: FRAME_L, wHandR: FRAME_R,
+};
+
+function passHand(k: PassHand, wf: BodyFrames): V3 {
+  switch (k) {
+    case "KNEE_L": return v3add(wf.kneeL, [0, 0.05, 0]);
+    case "KNEE_R": return v3add(wf.kneeR, [0, 0.05, 0]);
+    case "COLLAR": return v3add(wf.torsoPos, m3MulV(wf.torsoRot, [-0.08, 0.40, 0.12]));
+    case "HEAD": return v3add(wf.headPos, [-0.12, -0.02, 0]);
+    case "SHOULDER_R": return v3add(wf.shoulderR, [0, 0.05, 0]);
+  }
+}
+
+function passLeg(pose: BodyPose, place: RigPlacement, side: "L" | "R", l: PassLeg): LegPose {
+  return l.aim ? legAim(pose, place, side, l.a, l.b, l.flex) : legReach(pose, place, side, l.a, l.b, l.flex);
+}
+
+function guardPass(pass: number, base: ScenePoses, m: PassMid, entry: (p: number) => ScenePoses): ScenePoses {
+  const a = clamp01(pass);
+  if (a >= 0.5) return entry(a);
+  const B = BOTTOM_PLACEMENT;
+  const T = TOP_PLACEMENT;
+  const w: Draft = { ...base.bottom };
+  const u: Draft = { ...base.top };
+  u.pelvisX = m.uPos[0]; u.pelvisY = m.uPos[1]; u.pelvisZ = topZ(m.uPos[2]);
+  u.pelvisPitch = m.uPitch; u.pelvisYaw = m.uYaw; u.pelvisRoll = 0;
+  u.torsoPitch = m.uTorso; u.torsoRoll = 0;
+  u.legR = passLeg(u, T, "R", m.uLegR);
+  u.legL = passLeg(u, T, "L", m.uLegL);
+  const sunkU = 0.04 - lowestJointY(u, T);
+  if (sunkU > 0) u.pelvisY += sunkU;
+  w.pelvisX = m.wPos[0]; w.pelvisY = m.wPos[1]; w.pelvisZ = m.wPos[2];
+  w.pelvisPitch = m.wPitch; w.pelvisYaw = m.wYaw; w.pelvisRoll = 0;
+  w.torsoPitch = m.wTorso; w.torsoRoll = 0;
+  w.legL = passLeg(w, B, "L", m.wLegL);
+  w.legR = passLeg(w, B, "R", m.wLegR);
+  const sunkW = 0.04 - lowestJointY(w, B);
+  if (sunkW > 0) w.pelvisY += sunkW;
+  const wf = computeBodyFrames(w, B);
+  u.armR = armReach(u, T, "R", passHand(m.uHandR, wf), 0.1, 0.9);
+  u.armL = armReach(u, T, "L", passHand(m.uHandL, wf), 0.1, 0.9);
+  w.armL = armReach(w, B, "L", m.wHandL, 0.25, 0.4);
+  w.armR = armReach(w, B, "R", m.wHandR, 0.25, 0.4);
+  if (a <= 0.25) return handOver(base, w, u, ease(a / 0.25));
+  const e = entry(0.5);
+  return handOver({ bottom: w, top: u }, e.bottom, e.top, ease((a - 0.25) / 0.25));
+}
+
 // ---- More open guards: butterfly, collar-and-sleeve, reverse De La Riva ----
 
 // Where an instep hooks under a thigh: inside it, a little past half-way to
@@ -2822,7 +2969,8 @@ function insideThigh(uf: BodyFrames, sx: number): V3 {
 // that cannot post; 0.65 = the opponent over on the +x side, the guard
 // player following; 1 = kneeling against their chest, pinning shoulder and
 // hip.
-export function computeButterflyGuardPoses(tMs: number, sweep = 0): ScenePoses {
+export function computeButterflyGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeButterflyGuardPoses(tMs), BUTTERFLY_PASS, (p) => kneelGuardPass(tMs, p, true));
   const a = clamp01(sweep);
   const K = OPEN_SWEEP_STOPS;
   const B = BOTTOM_PLACEMENT;
@@ -2892,7 +3040,8 @@ export function computeButterflyGuardPoses(tMs: number, sweep = 0): ScenePoses {
 // leg off the hip and over that shoulder, the other foot down on the hip;
 // from there the triangle tableau takes over and closes (0.5 → 1 is its
 // lock).
-export function computeCollarSleeveGuardPoses(tMs: number, tri = 0): ScenePoses {
+export function computeCollarSleeveGuardPoses(tMs: number, tri = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeCollarSleeveGuardPoses(tMs), COLLAR_SLEEVE_PASS, (p) => kneelGuardPass(tMs, p, false));
   const a = clamp01(tri);
   const s = ease(a / 0.45);
   const B = BOTTOM_PLACEMENT;
@@ -2950,7 +3099,8 @@ export function computeCollarSleeveGuardPoses(tMs: number, tri = 0): ScenePoses 
 // unable to step back off the held ankle, tips backward; 0.7 = they sit
 // down, the guard player sitting up after them; 1 = up in combat base over
 // them with the leg held at the waist.
-export function computeReverseDlrGuardPoses(tMs: number, sweep = 0): ScenePoses {
+export function computeReverseDlrGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses {
+  if (pass > 0) return guardPass(pass, computeReverseDlrGuardPoses(tMs), REVERSE_DLR_PASS, (p) => computeDlrGuardPoses(tMs, 0, p));
   const a = clamp01(sweep);
   const K = DLR_SWEEP_STOPS;
   const B = BOTTOM_PLACEMENT;
