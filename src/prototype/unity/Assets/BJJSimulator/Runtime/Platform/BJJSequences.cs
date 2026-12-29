@@ -61,6 +61,47 @@ namespace BJJSimulator.Platform
         }
     }
 
+    public static partial class BJJPose
+    {
+        // A closed guard coming open (or closing). Blended joint angles would
+        // drag the heels straight through the opponent's waist; the ankles go
+        // out round the flanks instead: each follows an arc from where it is in
+        // `from` to where it is in `to`, bowed outward to its own side, and the
+        // leg is solved to it on the blended body.
+        const float OpenLegsBow = 0.40f;
+        const float OpenLegsKnee = 0.20f;
+        static void OpenLegsJoints(BodyPose p, float sx, out Vector3 knee, out Vector3 ankle)
+        {
+            BodyFrames fr = ComputeBodyFrames(p, BottomPlacement);
+            LegDirections(sx < 0f ? p.LegL : p.LegR, out Vector3 thigh, out Vector3 shin);
+            knee = HipWorld(fr, sx) + fr.PelvisRot.MulV(new Vector3(thigh.x * sx, thigh.y, thigh.z)) * Thigh;
+            ankle = knee + fr.PelvisRot.MulV(new Vector3(shin.x * sx, shin.y, shin.z)) * Shin;
+        }
+        static LegPose OpenLegsSolve(BodyPose from, BodyPose to, BodyPose mid, BodyFrames mf, float u, float sx)
+        {
+            OpenLegsJoints(from, sx, out Vector3 aKnee, out Vector3 aAnkle);
+            OpenLegsJoints(to, sx, out Vector3 bKnee, out Vector3 bAnkle);
+            float bow = Mathf.Sin(Mathf.PI * u);
+            float side = HipWorld(mf, sx).x - mf.PelvisPos.x < 0f ? -1f : 1f;
+            Vector3 c = (aAnkle + bAnkle) * 0.5f + new Vector3(side * OpenLegsBow, 0f, 0f);
+            Vector3 ankle = aAnkle * ((1f - u) * (1f - u)) + c * (2f * u * (1f - u)) + bAnkle * (u * u);
+            Vector3 hint = aKnee + (bKnee - aKnee) * u + new Vector3(side * OpenLegsKnee * bow, 0f, 0f);
+            float fa = sx < 0f ? from.LegL.Ankle : from.LegR.Ankle;
+            float fb = sx < 0f ? to.LegL.Ankle : to.LegR.Ankle;
+            return LegReach(mid, BottomPlacement, sx < 0f ? 'L' : 'R', ankle, hint, fa + (fb - fa) * u);
+        }
+        public static BodyPose OpenLegsBlend(BodyPose from, BodyPose to, float u)
+        {
+            BodyPose mid = LerpBodyPose(from, to, u);
+            BodyFrames mf = ComputeBodyFrames(mid, BottomPlacement);
+            LegPose legL = OpenLegsSolve(from, to, mid, mf, u, -1f);
+            LegPose legR = OpenLegsSolve(from, to, mid, mf, u, 1f);
+            mid.LegL = legL;
+            mid.LegR = legR;
+            return mid;
+        }
+    }
+
     public sealed class SequenceStep
     {
         public string Caption;
@@ -143,6 +184,21 @@ namespace BJJSimulator.Platform
         static Func<float, float, ScenePoses> Through(FinishKind kind, Func<float, BJJPose.FinishStage> stageAt, float from, float to) =>
             (u, tMs) => AsScene(BJJPose.ComputeFinishPoses(kind, 2000f + tMs, stageAt(from + (to - from) * u)));
 
+        // A closed guard coming open: the legs swing out round the opponent's
+        // flanks (BJJPose.OpenLegsBlend) instead of blending straight through
+        // the waist.
+        static Func<float, float, ScenePoses> Unwrap(Func<float, ScenePoses> from, Func<float, ScenePoses> to) =>
+            (u, tMs) =>
+            {
+                ScenePoses a = from(tMs);
+                ScenePoses b = to(tMs);
+                return new ScenePoses
+                {
+                    Bottom = ClearOfMat(BJJPose.OpenLegsBlend(a.Bottom, b.Bottom, u), BJJPose.BottomPlacement),
+                    Top = ClearOfMat(BJJPose.LerpBodyPose(a.Top, b.Top, u), BJJPose.TopPlacement),
+                };
+            };
+
         static BJJPose.FinishStage Phase(float v) => new BJJPose.FinishStage { Phase = v };
         static BJJPose.FinishStage Lock(float v) => new BJJPose.FinishStage { Lock = v };
         static BJJPose.FinishStage LockTight(float v) => new BJJPose.FinishStage { Lock = 1f, Tight = v };
@@ -198,7 +254,11 @@ namespace BJJSimulator.Platform
                 new P(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
                             t => { t.V.PostureBreakY = 0.8f; })),
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; },
-                            t => { t.V.PostureBreakY = 0.55f; })),
+                            t => { t.V.PostureBreakY = 0.55f; }),
+                      Unwrap(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
+                            t => { t.V.PostureBreakY = 0.8f; }),
+                             Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; },
+                            t => { t.V.PostureBreakY = 0.55f; }))),
                 new P(Finish(FinishKind.Triangle, Lock(0f))),
                 new P(Finish(FinishKind.Triangle, Lock(1f)), Through(FinishKind.Triangle, Lock, 0f, 1f)),
                 new P(Finish(FinishKind.Triangle, LockTight(1f), 2400f), Through(FinishKind.Triangle, LockTight, 0f, 1f)),
@@ -217,7 +277,10 @@ namespace BJJSimulator.Platform
             {
                 new P(Scene(b => { b.V.RightHand = Grip(GripZone.CollarR); b.V.LeftHand = Grip(GripZone.SleeveR); }, t => { t.V.PostureBreakY = 0.7f; })),
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.HipLateral = 0.4f; },
-                            t => { t.V.PostureBreakY = 0.6f; t.V.ArmExtractedR = true; })),
+                            t => { t.V.PostureBreakY = 0.6f; t.V.ArmExtractedR = true; }),
+                      Unwrap(Scene(b => { b.V.RightHand = Grip(GripZone.CollarR); b.V.LeftHand = Grip(GripZone.SleeveR); }, t => { t.V.PostureBreakY = 0.7f; }),
+                             Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.HipLateral = 0.4f; },
+                            t => { t.V.PostureBreakY = 0.6f; t.V.ArmExtractedR = true; }))),
                 new P(Finish(FinishKind.Omoplata, Turn(0f))),
                 new P(Finish(FinishKind.Omoplata, Turn(0.55f)), Through(FinishKind.Omoplata, Turn, 0f, 0.55f)),
                 new P(Finish(FinishKind.Omoplata, Turn(0.85f)), Through(FinishKind.Omoplata, Turn, 0.55f, 0.85f)),
@@ -229,7 +292,9 @@ namespace BJJSimulator.Platform
             ["hip_bump"] = new[]
             {
                 new P(Scene(null, t => { t.V.WeightForward = -0.6f; })),
-                new P(Scene(b => { Unlock(b); Window(b, Technique.HipBump); }, t => { t.V.WeightForward = -0.6f; })),
+                new P(Scene(b => { Unlock(b); Window(b, Technique.HipBump); }, t => { t.V.WeightForward = -0.6f; }),
+                      Unwrap(Scene(null, t => { t.V.WeightForward = -0.6f; }),
+                             Scene(b => { Unlock(b); Window(b, Technique.HipBump); }, t => { t.V.WeightForward = -0.6f; }))),
                 new P(Finish(FinishKind.HipBump, Phase(0f))),
                 new P(Finish(FinishKind.HipBump, Phase(1f)), Through(FinishKind.HipBump, Phase, 0f, 1f)),
                 new P(t => BJJPose.ComputeMountPoses(t)),
@@ -237,8 +302,12 @@ namespace BJJSimulator.Platform
             ["scissor_sweep"] = new[]
             {
                 new P(Scene(b => { b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); })),
-                new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; })),
-                new P(Scene(b => { Window(b, Technique.ScissorSweep); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; })),
+                new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }),
+                      Unwrap(Scene(b => { b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); }),
+                             Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }))),
+                new P(Scene(b => { Window(b, Technique.ScissorSweep); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; }),
+                      Unwrap(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }),
+                             Scene(b => { Window(b, Technique.ScissorSweep); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; }))),
                 new P(Finish(FinishKind.ScissorSweep, Phase(0f))),
                 new P(Finish(FinishKind.ScissorSweep, Phase(0.7f)), Through(FinishKind.ScissorSweep, Phase, 0f, 0.7f)),
                 new P(Finish(FinishKind.ScissorSweep, Phase(1f)), Through(FinishKind.ScissorSweep, Phase, 0.7f, 1f)),
@@ -270,7 +339,11 @@ namespace BJJSimulator.Platform
                 new P(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
                             t => { t.V.CounterWindowOpen = true; t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); })),
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
-                            t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; })),
+                            t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; }),
+                      Unwrap(Scene(b => { b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
+                            t => { t.V.CounterWindowOpen = true; t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); }),
+                             Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
+                            t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; }))),
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Reach(GripZone.CollarL); },
                             t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; })),
                 new P(Finish(FinishKind.Pass, Phase(0.5f)), Through(FinishKind.Pass, Phase, 0f, 0.5f)),

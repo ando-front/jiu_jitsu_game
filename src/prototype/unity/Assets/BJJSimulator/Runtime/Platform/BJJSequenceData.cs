@@ -61,7 +61,7 @@ namespace BJJSimulator.Platform
                 {
                     new StepData { Caption = "足を組んだまま、相手の両袖をつかむ。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "袖を引きながら脚で引きつけ、相手の姿勢を前に崩す。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "足をほどいて両足を相手の腰に当て、自分の腰を横にずらして角度を作る。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足をほどいて両足を相手の腰に当て、自分の腰を横にずらして角度を作る。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "相手の片腕を外へ押し出し、その側の脚を肩の上から首の後ろへ回す。もう片足は腰に当てたまま。", MoveMs = 900f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "腰に当てていた足を外し、膝裏を首の後ろの足首にかぶせてロックする。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "両手で頭を引きつけ、膝を締めて腰を上げ、絞める。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
@@ -85,8 +85,8 @@ namespace BJJSimulator.Platform
                 Steps = new[]
                 {
                     new StepData { Caption = "袖と襟をつかみ、相手の姿勢を崩す。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "足をほどき、相手の片腕を自分の腰の外へ流す。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "その腕の肩の上へ脚を掛ける。", MoveMs = 900f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足をほどき、相手の片腕を自分の腰の外へ流す。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "その腕の肩の上へ脚を掛ける。", MoveMs = 900f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "背中で回って、頭を相手の腰の側へ運ぶ。相手の肩が巻き込まれて前に崩れる。", MoveMs = 1300f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "相手の肩の横に起き上がる。", MoveMs = 900f, HoldMs = 500f, HasVia = true },
                     new StepData { Caption = "背中越しに相手の腰を抱え、前に体重をかけて肩を極める。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
@@ -161,7 +161,7 @@ namespace BJJSimulator.Platform
                 Steps = new[]
                 {
                     new StepData { Caption = "クローズドガード。相手が姿勢を立て直して後ろに体重を戻す瞬間を待つ。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "足をほどき、片手を後ろに突いて一気に上体を起こす。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足をほどき、片手を後ろに突いて一気に上体を起こす。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "反対の腕を相手の肩の上から回し、両足で踏ん張る。", MoveMs = 500f, HoldMs = 500f, HasVia = false },
                     new StepData { Caption = "腰を浮かせて相手の胸にぶつけ、後ろへ崩す。相手は片手を突いてこらえる。", MoveMs = 700f, HoldMs = 800f, HasVia = true },
                     new StepData { Caption = "そのまま相手の上に乗り、マウントを取る。", MoveMs = 1100f, HoldMs = 2200f, HasVia = false },
@@ -173,8 +173,8 @@ namespace BJJSimulator.Platform
                 Steps = new[]
                 {
                     new StepData { Caption = "襟と袖をつかむ。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "足をほどき、腰を横に逃がして相手に対して斜めになる。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "片方のすねを相手の腹に当て、もう片方の脚をマットに沿わせる。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "足をほどき、腰を横に逃がして相手に対して斜めになる。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
+                    new StepData { Caption = "片方のすねを相手の腹に当て、もう片方の脚をマットに沿わせる。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "襟と袖を引いて相手の体重を自分の上に乗せる。", MoveMs = 600f, HoldMs = 400f, HasVia = false },
                     new StepData { Caption = "両脚をはさみのように交差させ、相手を横に倒す。", MoveMs = 600f, HoldMs = 300f, HasVia = true },
                     new StepData { Caption = "倒れた相手を追って起き上がり、上を取りにいく。", MoveMs = 600f, HoldMs = 2200f, HasVia = true },
@@ -398,7 +398,7 @@ namespace BJJSimulator.Platform
                 Steps = new[]
                 {
                     new StepData { Caption = "両手を相手の腰に置き、背筋を伸ばして姿勢を作る。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
-                    new StepData { Caption = "腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "片膝を立てて前に圧をかけ、相手の脚を片側へ流す。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "流した脚を越え、相手の横へ回り込む。", MoveMs = 900f, HoldMs = 300f, HasVia = true },
                     new StepData { Caption = "胸を合わせ、枕と脇を取ってサイドコントロールで抑える。", MoveMs = 700f, HoldMs = 2200f, HasVia = true },

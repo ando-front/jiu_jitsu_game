@@ -43,11 +43,12 @@ namespace BJJSimulator.Platform
             BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
             float fall = Smooth((a - 0.65f) / 0.35f);
+            float fallArc = Mathf.Sin(Mathf.PI * Clamp01((a - 0.65f) / 0.35f));
 
             float uz = Keyed(a, K, -0.35f, -0.35f, -0.35f, 0.05f);
-            u.PelvisY = Keyed(a, K, 0.43f, 0.43f, 0.43f, 0.14f);
-            u.PelvisZ = TopZ(uz);
-            u.PelvisPitch = Keyed(a, K, 0.05f, 0.15f, 0.10f, -Mathf.PI / 2f);
+            u.PelvisY = Keyed(a, K, 0.43f, 0.43f, 0.43f, 0.14f) + 0.04f * fallArc;
+            u.PelvisZ = TopZ(uz + 0.20f * fallArc);
+            u.PelvisPitch = Keyed(a, K, 0.05f, 0.15f, 0.10f, -Mathf.PI / 2f) - 0.03f * fallArc;
             u.TorsoPitch = Keyed(a, K, 0.50f, 0.70f, 0.45f, 0.0f);
             // On the back, turning about the spine draws the trapped shoulder up
             // off the mat onto the attacker's hips.
@@ -63,11 +64,11 @@ namespace BJJSimulator.Platform
             }
             LiftClear(ref u, T);
 
-            w.PelvisX = Keyed(a, K, 0f, 0.04f, 0.12f, 0.44f);
+            w.PelvisX = Keyed(a, K, 0f, 0.04f, 0.12f, 0.44f) - 0.20f * fallArc;
             w.PelvisY = Keyed(a, K, 0.32f, 0.30f, 0.30f, 0.13f);
-            w.PelvisZ = Keyed(a, K, 0f, 0.0f, -0.03f, -0.49f);
+            w.PelvisZ = Keyed(a, K, 0f, 0.0f, -0.03f, -0.49f) - 0.03f * fallArc;
             w.PelvisPitch = -Mathf.PI / 2f + Keyed(a, K, SupineLockedPitch, -0.25f, -0.20f, -0.02f);
-            w.PelvisRoll = Keyed(a, K, 0f, 0.45f, 1.25f, Mathf.PI / 2f);
+            w.PelvisRoll = Keyed(a, K, 0f, 0.45f, 1.25f, Mathf.PI / 2f) + 0.155f * fallArc;
             w.TorsoPitch = Keyed(a, K, 0.25f, 0.20f, 0.12f, 0.05f);
             w.HeadPitch = 0.4f;
 
@@ -78,11 +79,11 @@ namespace BJJSimulator.Platform
             // upper chest. Other leg: locked → knee on the flank → shin across
             // the belly. Both stay on the front of the trunk from 0.65 on.
             w.LegL = LegReach(w, B, 'L',
-                Keyed3(a, K, behindP, uf.PelvisPos + V(0.17f, 0.02f, 0.10f), ArmbarFront(uf, -0.24f, 0.40f, 0.17f), ArmbarFront(uf, -0.25f, 0.40f, 0.07f)),
+                Keyed3(a, K, behindP, uf.PelvisPos + V(0.17f, 0.02f, 0.10f), ArmbarFront(uf, -0.24f, 0.40f, 0.17f), ArmbarFront(uf, -0.25f, 0.40f, 0.07f)) + uf.TorsoRot.MulV(V(0.06f * fallArc, 0f, -0.20f * fallArc)),
                 Keyed3(a, K, V(0.42f, 0.57f, -0.175f), V(0.50f, 0.60f, -0.05f), ArmbarFront(uf, 0.10f, 0.40f, 0.60f), ArmbarFront(uf, 0.05f, 0.42f, 0.60f)),
                 Keyed(a, K, 0.55f, 0.2f, 0.3f, 0.5f));
             w.LegR = LegReach(w, B, 'R',
-                Keyed3(a, K, behindN, uf.PelvisPos + V(-0.22f, 0.10f, -0.04f), ArmbarFront(uf, -0.24f, 0.10f, 0.17f), ArmbarFront(uf, -0.25f, 0.12f, 0.07f)),
+                Keyed3(a, K, behindN, uf.PelvisPos + V(-0.22f, 0.10f, -0.04f), ArmbarFront(uf, -0.24f, 0.10f, 0.17f), ArmbarFront(uf, -0.25f, 0.12f, 0.07f)) + uf.TorsoRot.MulV(V(0.20f * fallArc, 0f, 0.145f * fallArc)),
                 Keyed3(a, K, V(-0.42f, 0.57f, -0.175f), V(-0.40f, 0.70f, -0.15f), ArmbarFront(uf, 0.10f, 0.10f, 0.60f), ArmbarFront(uf, 0.05f, 0.10f, 0.60f)),
                 Keyed(a, K, 0.55f, 0.4f, 0.5f, 0.5f));
             LiftClear(ref w, B);

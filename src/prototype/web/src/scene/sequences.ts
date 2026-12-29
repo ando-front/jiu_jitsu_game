@@ -33,6 +33,7 @@ import {
   computeUpaPoses,
   computeXGuardPoses,
   lerpBodyPose,
+  openLegsBlend,
   lowestJointY,
   BOTTOM_PLACEMENT,
   TOP_PLACEMENT,
@@ -91,6 +92,19 @@ function through(
   fixed: FinishStage = {},
 ): (u: number, tMs: number) => ScenePoses {
   return (u, tMs) => computeFinishPoses(kind, 2000 + tMs, { ...fixed, [key]: from + (to - from) * u });
+}
+
+// A closed guard coming open: the legs swing out round the opponent's flanks
+// (pose.ts openLegsBlend) instead of blending straight through the waist.
+function unwrap(from: (tMs: number) => ScenePoses, to: (tMs: number) => ScenePoses): (u: number, tMs: number) => ScenePoses {
+  return (u, tMs) => {
+    const a = from(tMs);
+    const b = to(tMs);
+    return {
+      bottom: clearOfMat(openLegsBlend(a.bottom, b.bottom, u), BOTTOM_PLACEMENT),
+      top: clearOfMat(lerpBodyPose(a.top, b.top, u), TOP_PLACEMENT),
+    };
+  };
 }
 
 export type SequenceStep = Readonly<{
@@ -202,7 +216,8 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       step("袖を引きながら脚で引きつけ、相手の姿勢を前に崩す。",
         scene({ leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") }, { postureBreakY: 0.8 })),
       step("足をほどいて両足を相手の腰に当て、自分の腰を横にずらして角度を作る。",
-        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 }, { postureBreakY: 0.55 })),
+        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 }, { postureBreakY: 0.55 }),
+        { via: unwrap(scene({ leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L") }, { postureBreakY: 0.8 }), scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 }, { postureBreakY: 0.55 })) }),
       step("相手の片腕を外へ押し出し、その側の脚を肩の上から首の後ろへ回す。もう片足は腰に当てたまま。",
         finish("TRIANGLE", { lock: 0 }), { moveMs: 900 }),
       step("腰に当てていた足を外し、膝裏を首の後ろの足首にかぶせてロックする。",
@@ -229,8 +244,10 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       step("袖と襟をつかみ、相手の姿勢を崩す。",
         scene({ rightHand: grip("COLLAR_R"), leftHand: grip("SLEEVE_R") }, { postureBreakY: 0.7 }), { moveMs: 500 }),
       step("足をほどき、相手の片腕を自分の腰の外へ流す。",
-        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.4 }, { postureBreakY: 0.6, armExtractedR: true })),
-      step("その腕の肩の上へ脚を掛ける。", finish("OMOPLATA", { turn: 0 }), { moveMs: 900 }),
+        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.4 }, { postureBreakY: 0.6, armExtractedR: true }),
+        { via: unwrap(scene({ rightHand: grip("COLLAR_R"), leftHand: grip("SLEEVE_R") }, { postureBreakY: 0.7 }), scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.4 }, { postureBreakY: 0.6, armExtractedR: true })) }),
+      step("その腕の肩の上へ脚を掛ける。", finish("OMOPLATA", { turn: 0 }),
+        { moveMs: 900, via: unwrap(scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), hipLateral: 0.4 }, { postureBreakY: 0.6, armExtractedR: true }), finish("OMOPLATA", { turn: 0 })) }),
       step("背中で回って、頭を相手の腰の側へ運ぶ。相手の肩が巻き込まれて前に崩れる。",
         finish("OMOPLATA", { turn: 0.55 }), { moveMs: 1300, via: through("OMOPLATA", "turn", 0, 0.55) }),
       step("相手の肩の横に起き上がる。",
@@ -295,7 +312,8 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
     steps: [
       step("クローズドガード。相手が姿勢を立て直して後ろに体重を戻す瞬間を待つ。", scene({}, { weightForward: -0.6 }), { moveMs: 500 }),
       step("足をほどき、片手を後ろに突いて一気に上体を起こす。",
-        scene({ ...UNLOCKED, windowOpen: true, windowTechnique: "HIP_BUMP" }, { weightForward: -0.6 })),
+        scene({ ...UNLOCKED, windowOpen: true, windowTechnique: "HIP_BUMP" }, { weightForward: -0.6 }),
+        { via: unwrap(scene({}, { weightForward: -0.6 }), scene({ ...UNLOCKED, windowOpen: true, windowTechnique: "HIP_BUMP" }, { weightForward: -0.6 })) }),
       step("反対の腕を相手の肩の上から回し、両足で踏ん張る。",
         finish("HIP_BUMP", { phase: 0 }), { moveMs: 500, holdMs: 500 }),
       step("腰を浮かせて相手の胸にぶつけ、後ろへ崩す。相手は片手を突いてこらえる。",
@@ -308,9 +326,11 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
     steps: [
       step("襟と袖をつかむ。", scene({ leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L") }), { moveMs: 500 }),
       step("足をほどき、腰を横に逃がして相手に対して斜めになる。",
-        scene({ ...UNLOCKED, leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.6, hipAngle: 0.3 })),
+        scene({ ...UNLOCKED, leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.6, hipAngle: 0.3 }),
+        { via: unwrap(scene({ leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L") }), scene({ ...UNLOCKED, leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.6, hipAngle: 0.3 })) }),
       step("片方のすねを相手の腹に当て、もう片方の脚をマットに沿わせる。",
-        scene({ windowOpen: true, windowTechnique: "SCISSOR_SWEEP", leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 })),
+        scene({ windowOpen: true, windowTechnique: "SCISSOR_SWEEP", leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 }),
+        { via: unwrap(scene({ ...UNLOCKED, leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.6, hipAngle: 0.3 }), scene({ windowOpen: true, windowTechnique: "SCISSOR_SWEEP", leftHand: grip("COLLAR_L"), rightHand: grip("SLEEVE_L"), hipLateral: 0.5 })) }),
       step("襟と袖を引いて相手の体重を自分の上に乗せる。",
         finish("SCISSOR_SWEEP", { phase: 0 }), { moveMs: 600, holdMs: 400 }),
       step("両脚をはさみのように交差させ、相手を横に倒す。",
@@ -499,7 +519,8 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
       step("両手を相手の腰に置き、背筋を伸ばして姿勢を作る。",
         scene(SLEEVES, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), { moveMs: 500 }),
       step("腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。",
-        scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })),
+        scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 }),
+        { via: unwrap(scene(SLEEVES, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })) }),
       step("片膝を立てて前に圧をかけ、相手の脚を片側へ流す。",
         scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: reach("COLLAR_L") }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })),
       step("流した脚を越え、相手の横へ回り込む。",

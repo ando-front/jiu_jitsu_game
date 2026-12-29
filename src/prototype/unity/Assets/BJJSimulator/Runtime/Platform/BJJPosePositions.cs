@@ -250,7 +250,9 @@ namespace BJJSimulator.Platform
             BodyPose under = ComputeSideControlBottomPose(tMs);
             BodyPose over = ComputeSideControlTopPose(tMs, 1f);
             over.PelvisX = Lerp(-0.44f, -0.20f, e);
-            over.PelvisY = Lerp(0.38f, 0.52f, e);
+            float kobArc = Mathf.Sin(Mathf.PI * e);
+            over.PelvisX -= 0.025f * kobArc;
+            over.PelvisY = Lerp(0.38f, 0.52f, e) + 0.14f * kobArc;
             over.PelvisZ = TopZ(Lerp(0.28f, 0.10f, e));
             over.PelvisPitch = Lerp(Mathf.PI / 2f, 0.45f, e);
             over.PelvisRoll = Lerp(-Mathf.PI / 2f, 0f, e);
@@ -258,7 +260,7 @@ namespace BJJSimulator.Platform
             over.TorsoPitch = Lerp(0.12f, 0.62f, e);
             over.HeadPitch = Lerp(-0.25f, 0.45f, e);
             over.HeadYaw = Lerp(0.35f, 0.2f, e);
-            Vector3 knee = V3Lerp(V(-0.26f, 0.06f, 0.02f), V(0.16f, 0.29f, 0.25f), e);
+            Vector3 knee = V3Lerp(V(-0.26f, 0.06f, 0.02f), V(0.16f, 0.29f, 0.25f), e) + V(0.10f * kobArc, 0.055f * kobArc, -0.055f * kobArc);
             over.LegR = LegAim(over, T, 'R', knee, V3Lerp(V(-0.60f, 0.05f, 0f), V(-0.24f, 0.225f, 0.02f), e), Lerp(0.6f, 0.3f, e));
             over.LegL = LegReach(over, T, 'L', V3Lerp(V(-1.13f, 0.04f, 0.49f), V(-0.70f, 0.06f, -0.22f), e), V(-0.75f, 0.55f, 0.20f), Lerp(-0.5f, 0f, e));
             LiftClear(ref over, T);
@@ -499,14 +501,16 @@ namespace BJJSimulator.Platform
             float lvl = Smooth(p / 0.35f);
             float drive = Smooth((p - 0.3f) / 0.4f);
             float fall = Smooth((p - 0.5f) / 0.5f);
+            float shoot = drive * (1f - Smooth((p - 0.8f) / 0.2f));
+            float fallArc = Mathf.Sin(Mathf.PI * fall);
             RigPlacement B = BottomPlacement, T = TopPlacement;
             BodyPose w = NeutralDraft(BreathOscillator(tMs, 0.5f), KneelLeg(0.44f));
             BodyPose u = NeutralDraft(BreathOscillator(tMs, 0.45f, Mathf.PI * 0.6f), KneelLeg(0.44f));
 
-            u.PelvisY = Lerp(0.86f, 0.12f, fall) + Mathf.Sin(Mathf.PI * fall) * 0.06f;
-            float uz = Lerp(-0.35f, -1.00f, fall);
+            u.PelvisY = Lerp(0.86f, 0.12f, fall) - fallArc * 0.14f;
+            float uz = Lerp(-0.35f, -1.00f, fall) - 0.01f * fallArc;
             u.PelvisZ = TopZ(uz);
-            u.PelvisPitch = Lerp(0.10f * drive, -Mathf.PI / 2f + 0.03f, fall);
+            u.PelvisPitch = Lerp(0.10f * drive, -Mathf.PI / 2f + 0.03f, fall) + 0.20f * fallArc;
             u.TorsoPitch = Lerp(0.25f, 0.05f, fall);
             u.HeadPitch = 0.3f;
             for (int i = 0; i < 2; i++)
@@ -520,11 +524,13 @@ namespace BJJSimulator.Platform
                 SetLeg(ref u, side, LegReach(u, T, side, foot, V(sx * 0.30f, 0.9f, uz + 0.5f)));
             }
 
-            w.PelvisY = Lerp(Lerp(0.86f, 0.56f, lvl), 0.36f, drive);
-            float wz = Lerp(Lerp(0.37f, 0.30f, lvl), Lerp(-0.02f, -0.74f, fall), drive);
+            w.PelvisX = 0.22f * shoot;
+            w.PelvisY = Lerp(Lerp(0.86f, 0.56f, lvl), 0.36f, drive) + 0.145f * shoot;
+            float wz = Lerp(Lerp(0.37f, 0.30f, lvl), Lerp(-0.02f, -0.74f, fall), drive) + 0.20f * shoot;
             w.PelvisZ = wz;
-            w.PelvisPitch = Lerp(Lerp(0f, 0.45f, lvl), 0.80f, drive) - fall * 0.25f;
-            w.TorsoPitch = Lerp(0.25f, 0.10f, lvl); // leaning into the tie-up, then a straight back for the shot
+            w.PelvisPitch = Lerp(Lerp(0f, 0.45f, lvl), 0.80f, drive) - fall * 0.25f - 0.20f * shoot;
+            w.TorsoPitch = Lerp(0.25f, 0.10f, lvl) - 0.20f * shoot; // leaning into the tie-up, then a straight back for the shot
+            w.TorsoYaw = 0.20f * shoot;
             w.HeadPitch = -0.2f + fall * 0.5f;
             char px = PlusXSide(w, B);
             for (int i = 0; i < 2; i++)
@@ -565,7 +571,7 @@ namespace BJJSimulator.Platform
                 // The opponent holds both lapels.
                 Vector3 wsh = (wf.ShoulderL.x < 0f) == (sh.x < 0f) ? wf.ShoulderL : wf.ShoulderR;
                 Vector3 guard = V(wsh.x * 0.5f, wsh.y - 0.06f, wsh.z - 0.12f);
-                Vector3 onShoulder = V(sx * 0.20f, wf.ShoulderL.y + 0.04f, wf.ShoulderL.z);
+                Vector3 onShoulder = V(wsh.x, wsh.y + 0.04f, wsh.z);
                 Vector3 frame = wf.PelvisPos + V(sx * 0.15f, 0f, -0.10f);
                 SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(V3Lerp(guard, onShoulder, drive), frame, Smooth((p - 0.75f) / 0.25f)), 0.2f, 0.7f));
             }
@@ -588,12 +594,14 @@ namespace BJJSimulator.Platform
             BodyPose w = start.Bottom;
             BodyPose u = start.Top;
             float X = 0.42f * turn;
+            float orb = Mathf.Sin(Mathf.PI * turn);
+            float over = turn * (1f - rise);
 
             // Opponent: pulled flat, rolled onto the back (a turn about the spine
             // is yaw once the body lies along z), ending as a guard player.
-            u.PelvisX = X;
-            u.PelvisY = Lerp(Lerp(0.39f, 0.33f, hug), 0.30f, turn) + bridge * 0.10f;
-            float uz = Lerp(0.12f, 0.16f, turn);
+            u.PelvisX = X - 0.085f * orb;
+            u.PelvisY = Lerp(Lerp(0.39f, 0.33f, hug), 0.30f, turn) + bridge * 0.10f - 0.095f * orb - 0.23f * over - 0.045f * hug * (1f - turn);
+            float uz = Lerp(0.12f, 0.16f, turn) + 0.025f * orb;
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = Lerp(Lerp(0.25f, 1.25f, hug), Mathf.PI / 2f + 0.30f, turn);
             u.PelvisYaw = Mathf.PI * turn;
@@ -602,9 +610,9 @@ namespace BJJSimulator.Platform
             u.HeadPitch = 0.3f;
             u.HeadYaw = 0f;
             // Escaper: bridge, roll with them, then push up to a kneel.
-            w.PelvisX = X;
-            w.PelvisY = Lerp(0.12f, 0.30f, turn) + bridge * 0.14f + rise * 0.13f;
-            float wz = Lerp(0f, -0.20f, turn);
+            w.PelvisX = X + 0.23f * orb;
+            w.PelvisY = Lerp(0.12f, 0.30f, turn) + bridge * 0.14f + rise * 0.13f - 0.035f * orb + 0.115f * over;
+            float wz = Lerp(0f, -0.20f, turn) + 0.015f * orb + 0.015f * over;
             w.PelvisZ = wz;
             w.PelvisPitch = Lerp(-Mathf.PI / 2f - 0.05f, -0.30f, rise);
             w.PelvisYaw = Mathf.PI * turn;
