@@ -164,6 +164,10 @@ IBJJF のルールを参考にしている。
 | ガードが開いた | 立ち技から |
 | 一本 | 試合終了 |
 
+「ガードが開いた」あとにオープンガードの攻防（スパイダー・ラッソー・デラヒーバなど 9 種類）を挟む層を
+[open_guard_v1.md](./open_guard_v1.md) に用意した（`BJJOpenGuard.cs`、`MatchOps.ApplyOpenGuard`）。
+`BJJGameManager` への組み込みはまだなので、いまの試合は上の表のとおり立ち技に戻る。
+
 描画: 技の流れは「rig の下の体が仕掛ける側」として作ってあるので、青が仕掛けるときと
 白が上になったときは、白と青のモデルが受け持つ rig の体を入れ替える（`BJJHumanoidPoseBinder.Swap`）。
 
