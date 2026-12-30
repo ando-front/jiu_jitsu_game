@@ -21,6 +21,11 @@ namespace BJJSimulator.Platform
         bool _seenTouch;
         readonly List<Key> _held = new List<Key>();
         readonly List<Vector2> _pointers = new List<Vector2>();
+        readonly List<int> _pointerIds = new List<int>();
+        // Fingers that were on a button when the buttons changed: each must lift before it presses again.
+        readonly List<int> _swallowed = new List<int>();
+        readonly List<int> _onButton = new List<int>();
+        const int MouseId = -1;
         readonly List<Rect> _rects = new List<Rect>();
         BJJVirtualKeys.TouchButton[] _buttons = new BJJVirtualKeys.TouchButton[0];
         Key[] _stick;
@@ -86,7 +91,6 @@ namespace BJJSimulator.Platform
             _rects.Add(new Rect(left - 14f - aw, H - Margin - ah, aw, ah));
         }
         BJJVirtualKeys.TouchButton[] _withAssist, _withAssistFor;
-        bool _swallow, _heldButton;
 
         void Update()
         {
@@ -94,6 +98,7 @@ namespace BJJSimulator.Platform
 
             // Pointers in GUI space (origin top-left, virtual pixels).
             _pointers.Clear();
+            _pointerIds.Clear();
             float s = BJJGui.Scale;
             var ts = Touchscreen.current;
             if (ts != null)
@@ -104,6 +109,7 @@ namespace BJJSimulator.Platform
                     if (!t.press.isPressed) continue;
                     Vector2 p = t.position.ReadValue();
                     _pointers.Add(new Vector2(p.x / s, (Screen.height - p.y) / s));
+                    _pointerIds.Add(t.touchId.ReadValue());
                 }
                 if (_pointers.Count > 0) _seenTouch = true;
             }
@@ -112,6 +118,7 @@ namespace BJJSimulator.Platform
             {
                 Vector2 p = mouse.position.ReadValue();
                 _pointers.Add(new Vector2(p.x / s, (Screen.height - p.y) / s));
+                _pointerIds.Add(MouseId);
             }
 
             _held.Clear();
@@ -120,13 +127,16 @@ namespace BJJSimulator.Platform
             if (!Visible) { BJJVirtualKeys.SetTouch(_held, Vector2.zero, false); return; }
 
             BJJVirtualKeys.TouchButton[] before = _buttons;
-            bool hadButton = _heldButton;
             Layout(_mgr.CurrentInputContext);
-            // The buttons changed under a finger that was already down: it must lift first,
-            // or the hold would press whatever the new table put at that spot.
-            if (_buttons != before && hadButton) _swallow = true;
-            if (_pointers.Count == 0) _swallow = false;
-            _heldButton = false;
+            // The buttons changed under a finger that was already down on one: that finger must
+            // lift first, or its hold would press whatever the new table put at that spot. Only
+            // that finger: a thumb resting on the stick must not mute the other thumb's taps.
+            if (_buttons != before)
+                for (int i = 0; i < _onButton.Count; i++)
+                    if (!_swallowed.Contains(_onButton[i])) _swallowed.Add(_onButton[i]);
+            for (int i = _swallowed.Count - 1; i >= 0; i--)
+                if (!_pointerIds.Contains(_swallowed[i])) _swallowed.RemoveAt(i);
+            _onButton.Clear();
             Vector2 c = StickCentre;
             for (int i = 0; i < _pointers.Count; i++)
             {
@@ -137,8 +147,8 @@ namespace BJJSimulator.Platform
                     {
                         // おまかせ is meant to be held through every change.
                         bool assistKey = _buttons[b].Key == Key.Enter;
-                        if (!_swallow || assistKey) _held.Add(_buttons[b].Key);
-                        if (!assistKey) _heldButton = true;
+                        if (assistKey || !_swallowed.Contains(_pointerIds[i])) _held.Add(_buttons[b].Key);
+                        if (!assistKey && !_onButton.Contains(_pointerIds[i])) _onButton.Add(_pointerIds[i]);
                         onButton = true;
                     }
                 if (onButton || _stick == null) continue;

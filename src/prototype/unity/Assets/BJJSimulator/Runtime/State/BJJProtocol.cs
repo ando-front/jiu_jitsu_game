@@ -70,7 +70,7 @@ namespace BJJSimulator
             bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
             bool tri = WindowOffers(g, Technique.Triangle), omo = WindowOffers(g, Technique.Omoplata);
 
-            const string HoldGrip = "押している間だけ握る。離すと外れる";
+            const string HoldGrip = "1 回押すと握ったままになる。もう一度押すと離す";
             return new[]
             {
                 new ProtoLine { Name = "シザースイープ", Goal = "相手を横に倒して上になる（2 点）", Steps = new[]

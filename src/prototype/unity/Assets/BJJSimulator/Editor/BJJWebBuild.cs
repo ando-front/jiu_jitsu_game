@@ -24,6 +24,9 @@ namespace BJJSimulator.EditorTools
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.dataCaching = true;
+            // File names carry a hash of their content: a browser that cached the last build can
+            // never mix its old data file with the new code (which showed up as "level0 is corrupted").
+            PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.runInBackground = true;
 
             var opts = new BuildPlayerOptions
@@ -31,7 +34,8 @@ namespace BJJSimulator.EditorTools
                 scenes = new[] { "Assets/Scenes/BJJ.unity" },
                 locationPathName = outDir,
                 target = BuildTarget.WebGL,
-                options = BuildOptions.None,
+                // -bjjWebClean (or BJJWebBuild.Clean = true): throw the build cache away first.
+                options = Clean || HasArg("-bjjWebClean") ? BuildOptions.CleanBuildCache : BuildOptions.None,
             };
             BuildReport report = BuildPipeline.BuildPlayer(opts);
             BuildSummary s = report.summary;
@@ -54,6 +58,9 @@ namespace BJJSimulator.EditorTools
             Debug.Log("BJJWebBuild: " + s.result + " — " + (s.totalSize / (1024f * 1024f)).ToString("F1") + " MB, "
                       + s.totalTime.TotalSeconds.ToString("F0") + " s, " + s.totalErrors + " errors → " + outDir);
         }
+
+        public static bool Clean;
+        static bool HasArg(string flag) => System.Array.IndexOf(System.Environment.GetCommandLineArgs(), flag) >= 0;
 
         static string ArgValue(string flag)
         {

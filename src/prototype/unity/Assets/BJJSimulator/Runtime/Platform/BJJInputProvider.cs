@@ -57,26 +57,28 @@ namespace BJJSimulator.Platform
         // Keyboard "one move = one key" controls (protocol_layer_v1 §4). Tab
         // switches back to the classic stick-and-trigger keyboard mapping.
         // How good the AI opponent is: 0 = white belt … 1 = black belt (opponent_ai §4.12).
-        public float AiSkill = 0.5f;
+        [System.NonSerialized] public float AiSkill = 0.5f;
         // Tutorial: the AI top does nothing (no cuts, no counters, no pass).
-        public bool PassiveOpponent;
+        [System.NonSerialized] public bool PassiveOpponent;
         // Tutorial, hip bump: the otherwise passive top sits back up, which is what the technique needs.
-        public bool PassivePosturesUp;
+        [System.NonSerialized] public bool PassivePosturesUp;
         // The technique the player is aiming for: Space fires it when the window offers it,
         // whatever else is on offer. With CommitOnlyPreferred nothing else can be fired (tutorial).
         // Tutorial, cutting a grip: the AI bottom grips and breaks posture but never finishes a technique.
-        public bool AiBottomNoCommit;
+        [System.NonSerialized] public bool AiBottomNoCommit;
         // Tutorial, passing: the AI bottom waits this long (game ms) into its window before it
         // fires, which is the time the learner has to counter.
-        public float AiBottomCommitDelayMs;
-        public Technique? PreferredCommit;
-        public bool CommitOnlyPreferred;
+        [System.NonSerialized] public float AiBottomCommitDelayMs;
+        // These are set by the game as it runs, never in the Inspector. Not serialized: the WebGL
+        // player read SimpleKeysEnabled out of the scene data as false (the editor reads true).
+        [System.NonSerialized] public Technique? PreferredCommit;
+        [System.NonSerialized] public bool CommitOnlyPreferred;
         static readonly DefenseIntent PostureUpIntent = new DefenseIntent
         {
             Hip = TopHipIntent.Zero, Base = TopBaseIntent.Zero,
             Discrete = new[] { new DefenseDiscreteIntent { Kind = DefenseDiscreteIntentKind.RecoveryHold } },
         };
-        public bool SimpleKeysEnabled = true;
+        [System.NonSerialized] public bool SimpleKeysEnabled = true;
         // The easy controls are the default on every device; Tab (Select on a
         // pad) switches the closed guard to the analog layers.
         public bool SimpleKeysActive => SimpleKeysEnabled;
@@ -259,7 +261,12 @@ namespace BJJSimulator.Platform
             // (measured on the rig), so ← has to feed the "right" slot to move the hips left.
             sk.Left = rightDown; sk.Right = leftDown;
             bool tab = K(Key.Tab);
-            if (tab && !_tabPrev) SimpleKeysEnabled = !SimpleKeysEnabled;
+            if (tab && !_tabPrev)
+            {
+                SimpleKeysEnabled = !SimpleKeysEnabled;
+                Debug.Log("BJJ simple keys -> " + SimpleKeysEnabled + " (kbTab=" + (kb != null && kb[Key.Tab].isPressed)
+                          + " pad=" + (pad != null ? pad.name + " select=" + pad.selectButton.isPressed : "none") + ")");
+            }
             _tabPrev = tab;
             if (sk.Any) _simpleLastMs = nowMs;
             _simpleRecent = !padConnected || (_simpleLastMs != BJJConst.SentinelTimeMs && nowMs - _simpleLastMs < 5000);
