@@ -63,9 +63,7 @@ namespace BJJSimulator.Platform
             }
             _mpb = new MaterialPropertyBlock();
 
-            var proto = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            Mesh sphere = proto.GetComponent<MeshFilter>().sharedMesh;
-            Destroy(proto);
+            Mesh sphere = BJJPrimitive.MeshOf(PrimitiveType.Sphere);
 
             var root = new GameObject("ContactFeedback").transform;
             _pads = new Transform[MaxPads]; _padR = new MeshRenderer[MaxPads]; _padLevel = new float[MaxPads];

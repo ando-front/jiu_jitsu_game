@@ -27,9 +27,8 @@ namespace BJJSimulator.Platform
 
         void Quad(string name, Vector3 centre, float sx, float sz, float y, Color c)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            var go = BJJPrimitive.Create(PrimitiveType.Quad);
             go.name = name;
-            Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(_root, false);
             go.transform.localPosition = new Vector3(centre.x, y, centre.z);
             go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);

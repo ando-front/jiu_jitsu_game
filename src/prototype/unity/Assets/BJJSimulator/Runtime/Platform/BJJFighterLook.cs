@@ -235,10 +235,9 @@ namespace BJJSimulator.Platform
 
         void Feature(Transform head, PrimitiveType type, string name, Material mat, Vector3 pos, Vector3 size, Quaternion rot)
         {
-            var go = GameObject.CreatePrimitive(type);
+            var go = BJJPrimitive.Create(type);
             go.name = name;
             go.hideFlags = HideFlags.DontSave;
-            Destroy(go.GetComponent<Collider>());
             go.transform.SetParent(head, false);
             go.transform.localPosition = pos;
             go.transform.localRotation = rot;

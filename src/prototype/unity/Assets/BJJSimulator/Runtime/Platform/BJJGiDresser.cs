@@ -542,11 +542,9 @@ namespace BJJSimulator.Platform
 
         static Transform Part(Suit s, PrimitiveType type, string name, Material mat)
         {
-            GameObject go = GameObject.CreatePrimitive(type);
+            GameObject go = BJJPrimitive.Create(type);
             go.name = name;
             go.hideFlags = HideFlags.DontSave;
-            Collider c = go.GetComponent<Collider>();
-            if (c != null) Kill(c);
             go.GetComponent<Renderer>().sharedMaterial = mat;
             go.transform.SetParent(s.Root, false);
             return go.transform;

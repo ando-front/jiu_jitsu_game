@@ -963,29 +963,21 @@ namespace BJJSimulator.Platform
 
         private Transform Joint(Transform parent, string name, Material mat, float scaleMul = 1f)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            var go = BJJPrimitive.Create(PrimitiveType.Sphere);
             go.name = name;
             go.transform.SetParent(parent, false);
             go.transform.localScale = Vector3.one * (jointRadius * 2f * scaleMul);
-            StripCollider(go);
             go.GetComponent<Renderer>().sharedMaterial = mat;
             return go.transform;
         }
 
         private Transform Bone(Transform parent, string name, Material mat)
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            var go = BJJPrimitive.Create(PrimitiveType.Cylinder);
             go.name = name + "Bone";
             go.transform.SetParent(parent, false);
-            StripCollider(go);
             go.GetComponent<Renderer>().sharedMaterial = mat;
             return go.transform;
-        }
-
-        private static void StripCollider(GameObject go)
-        {
-            var c = go.GetComponent<Collider>();
-            if (c != null) DestroyImmediate(c);
         }
 
         private static Material MakeMaterial(Color color)
