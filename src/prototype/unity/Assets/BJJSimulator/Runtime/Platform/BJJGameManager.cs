@@ -134,6 +134,61 @@ namespace BJJSimulator.Platform
             // opponent_ai §4.1c: time to see the window and press. The window itself lasts 1.5 s.
             Provider.HumanCounterGraceMs = _easy ? 1100 : 600;
         }
+        // The on-screen button to press right now, drawn large and flashing (hidden with the guide):
+        // the commit while its window is open, or the answer to what the opponent has just started.
+        private Key? UrgentKey()
+        {
+            if (!GuideOn || Lifecycle == null || Lifecycle.CurrentPhase != LifecyclePhase.Active) return null;
+            switch (CurrentInputContext)
+            {
+                case InputContext.ClosedBottom:
+                    if (!Provider.SimpleKeysActive) return null;
+                    return CurrentGameState.JudgmentWindow.State == JudgmentWindowState.Open ? Key.Space
+                         : Provider.NeedsSqueeze ? Key.G : (Key?)null;
+                case InputContext.ClosedTop:
+                    return Provider.SimpleKeysActive && CurrentGameState.CounterWindow.State == CounterWindowState.Open ? Key.Space : (Key?)null;
+                case InputContext.OpenBottom: return FirstAnswerKey(OpenGuardOps.BottomAnswers(_og, NowMs()));
+                case InputContext.OpenTop:    return FirstAnswerKey(OpenGuardOps.TopAnswers(_og, NowMs()));
+                case InputContext.PinBottom:  return FirstAnswerKey(PinOps.BottomAnswers(_pin, NowMs()));
+                case InputContext.PinTop:     return FirstAnswerKey(PinOps.TopAnswers(_pin, NowMs()));
+                case InputContext.Standing:
+                {
+                    if (_stand.Phase != StandPhase.ShotIncoming) return null;
+                    MatchSide me = Lifecycle.SelectedRole == PlayerRole.Top ? MatchSide.Blue : MatchSide.White;
+                    if (_stand.Actor == me) return null;
+                    // The snap-down is answered with the frame, everything else by pulling the hips back.
+                    return _stand.Attack == StandAttack.SnapDown ? Key.D : Key.X;
+                }
+                default: return null;
+            }
+        }
+
+        // "Space / V" → Space: the first key of the first answer that has one.
+        private static Key? FirstAnswerKey(ProtoAnswer[] answers)
+        {
+            for (int i = 0; i < answers.Length; i++)
+            {
+                string k = answers[i].Key;
+                if (string.IsNullOrEmpty(k)) continue;
+                int cut = k.IndexOf(" / ", System.StringComparison.Ordinal);
+                if (cut > 0) k = k.Substring(0, cut);
+                Key key;
+                return BJJVirtualKeys.KeyByName(k, out key) ? key : (Key?)null;
+            }
+            return null;
+        }
+
+        // A press the rules turn down (hands busy, still recovering) is tried again for a moment,
+        // so a tap that came a beat early is not lost. Returns the edges to act on this frame.
+        const float PressBufferS = 0.35f;
+        private static int Buffered(int edges, ref int pending, ref float at)
+        {
+            if (edges != 0) { pending = edges; at = Time.unscaledTime; }
+            else if (Time.unscaledTime - at > PressBufferS) pending = 0;
+            return pending;
+        }
+        private int _ogPending, _pinPending; private float _ogPendingAt, _pinPendingAt;
+
         // The おまかせ button is held this frame (easy mode only).
         public bool AssistHeld { get; private set; }
         private float _assistAt = -9f, _assistAnswerAt = -9f;
@@ -528,6 +583,7 @@ namespace BJJSimulator.Platform
         private BJJHumanoidPoseBinder _binder;
         private BJJPoseRig _rig;
         private int _standKeysPrev;
+        const long EasyStandWindowMs = 350;
 
         private PlayerRole EffectiveRole()
         {
@@ -660,6 +716,12 @@ namespace BJJSimulator.Platform
             _stand = StandOps.Initial(NowMs());
             _stand.White.Mods = StandMods.Of(WhiteProfile, BlueProfile);
             _stand.Blue.Mods = StandMods.Of(BlueProfile, WhiteProfile);
+            // Easy mode (match_rules §イージーモード): the AI's attacks leave the human longer to answer.
+            if (_easy && Lifecycle != null && Lifecycle.SelectedRole != PlayerRole.Spectate)
+            {
+                if (Lifecycle.SelectedRole == PlayerRole.Top) _stand.White.Mods.WindowDeltaMs += EasyStandWindowMs;
+                else _stand.Blue.Mods.WindowDeltaMs += EasyStandWindowMs;
+            }
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
             if (_player != null) _player.Stop();
             ShowStanding(true);
@@ -1050,6 +1112,7 @@ namespace BJJSimulator.Platform
             _ogNext = OgNext.None;
             _og = OpenGuardOps.Initial(NowMs(), sleeves, collar);
             _ogKeysPrev = ~0;   // keys held on entry do not fire
+            _ogPending = 0;
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
             if (_player != null) _player.Stop();
         }
@@ -1153,7 +1216,7 @@ namespace BJJSimulator.Platform
             bool humanTop = human != PlayerRole.Spectate && !humanBottom;
             float skill = Provider != null ? Provider.AiSkill : 0.5f;
             int keys = OpenGuardKeys();
-            int edges = keys & ~_ogKeysPrev;
+            int edges = Buffered(keys & ~_ogKeysPrev, ref _ogPending, ref _ogPendingAt);
             _ogKeysPrev = keys;
             // In the tutorial the other side does nothing.
             OpenGuardBottomAction b = humanBottom ? HumanOpenBottom(edges, now)
@@ -1163,6 +1226,8 @@ namespace BJJSimulator.Platform
             if (Tutorial && Course == 2 && humanBottom) b = TutorialOpenBottom(b, now);
             if (humanBottom && !OpenGuardOps.CanBottom(_og, b, now)) b = OpenGuardBottomAction.None;
             if (humanTop && !OpenGuardOps.CanTop(_og, t, now)) t = OpenGuardTopAction.None;
+            // Taken up: the press is spent.
+            if ((humanBottom && b.Act != OpenGuardBottomAct.None) || (humanTop && t != OpenGuardTopAction.None)) _ogPending = 0;
 
             _ogEvents.Clear();
             if (Mode == GameMode.Match) _og.Mods = AthleteOps.OpenGuardModsFor(BottomProfile, TopProfile);
@@ -1827,7 +1892,7 @@ namespace BJJSimulator.Platform
         {
             _pinActive = true; _pinNext = PinNext.None; _openGuard = false; _standing = false;
             _pin = PinOps.Initial(NowMs(), position, CurrentGameState.Top.Stamina, CurrentGameState.Bottom.Stamina, scoredMask);
-            _pinKeysPrev = ~0;
+            _pinKeysPrev = ~0; _pinPending = 0;
             if (_player == null) _player = GetComponent<BJJSequencePlayer>();
             if (_player != null) _player.Stop();
         }
@@ -1872,7 +1937,7 @@ namespace BJJSimulator.Platform
             if (BJJVirtualKeys.Down(Key.W)) keys |= 64;
             if (BJJVirtualKeys.Down(Key.S)) keys |= 128;
             if (BJJVirtualKeys.Down(Key.R)) keys |= 256;
-            int e = keys & ~_pinKeysPrev;
+            int e = Buffered(keys & ~_pinKeysPrev & ~8, ref _pinPending, ref _pinPendingAt);
             _pinKeysPrev = keys;
 
             // In the tutorial the other side does nothing, and only the lesson's move can be started.
@@ -1886,6 +1951,7 @@ namespace BJJSimulator.Platform
                 if (pinLesson && b.Act == PinBottomAct.Escape)
                     b = _pin.Position == PinLessons[L].Pos ? PinBottomAction.Escape(PinLessons[L].Index) : PinBottomAction.None;
                 if (!PinOps.CanBottom(_pin, b, now)) b = PinBottomAction.None;
+                if (b.Act == PinBottomAct.Escape) _pinPending = 0;
             }
             if (humanTop)
             {
@@ -1899,6 +1965,7 @@ namespace BJJSimulator.Platform
                     t = _pin.Position != pl.Pos ? PinTopAction.None : pl.Kind == 1 ? PinTopAction.Advance(pl.Index) : PinTopAction.Submit(pl.Index);
                 }
                 if (!PinOps.CanTop(_pin, t, now)) t = PinTopAction.None;
+                if (t.Act != PinTopAct.None) _pinPending = 0;
             }
 
             PinPosition before = _pin.Position;
@@ -2096,10 +2163,7 @@ namespace BJJSimulator.Platform
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
             BJJVirtualKeys.Retaining = Mode == GameMode.Match && _openGuard && OpenGuardOps.Passing(_og) && _og.Kind == OpenGuardKind.None;
-            // The button to press now: 仕掛ける while the window is open, 握り直す while a grip is being cut.
-            BJJVirtualKeys.Urgent = CurrentInputContext != InputContext.ClosedBottom || !Provider.SimpleKeysActive ? (Key?)null
-                : CurrentGameState.JudgmentWindow.State == JudgmentWindowState.Open ? Key.Space
-                : Provider.NeedsSqueeze ? Key.G : (Key?)null;
+            BJJVirtualKeys.Urgent = UrgentKey();
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
             UpdateAssist();
 
