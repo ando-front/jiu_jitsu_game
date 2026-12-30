@@ -79,9 +79,16 @@ namespace BJJSimulator.Platform
             Discrete = new[] { new DefenseDiscreteIntent { Kind = DefenseDiscreteIntentKind.RecoveryHold } },
         };
         [System.NonSerialized] public bool SimpleKeysEnabled = true;
+        // Game ms the judgment window stays open before the AI top may counter a human (0 = no grace).
+        [System.NonSerialized] public long HumanCounterGraceMs = 600;
         // The easy controls are the default on every device; Tab (Select on a
         // pad) switches the closed guard to the analog layers.
         public bool SimpleKeysActive => SimpleKeysEnabled;
+        // A cut is under way on a hand the player has not re-squeezed yet: 握り直す (G) is the answer.
+        public bool NeedsSqueeze =>
+            SimpleKeysActive && CurrentRole == PlayerRole.Bottom &&
+            ((SimpleKeysOps.CutOn(_currentGame, HandSide.L) && !_simple.SqueezeL) ||
+             (SimpleKeysOps.CutOn(_currentGame, HandSide.R) && !_simple.SqueezeR));
         static bool K(Key k) => BJJVirtualKeys.Down(k);
         private SimpleKeysState _simple = SimpleKeysState.Initial;
         private bool _simpleRecent = true;
@@ -408,6 +415,7 @@ namespace BJJSimulator.Platform
             if (SimpleKeysActive)
             {
                 Technique? pick = SimpleKeysOps.BottomCommit(_simple, game);
+                if (pick.HasValue) _simple.CommitIndex = -1;   // one technique per press
                 if (pick.HasValue && PreferredCommit.HasValue)
                 {
                     var cands = game.JudgmentWindow.Candidates;
@@ -440,9 +448,19 @@ namespace BJJSimulator.Platform
 
             if (CurrentRole != PlayerRole.Top)
             {
-                return _pendingAiTop?.Role == AIOutputRole.Top
+                CounterTechnique? c = _pendingAiTop?.Role == AIOutputRole.Top
                     ? _pendingAiTop.Value.ConfirmedCounter
                     : null;
+                // opponent_ai §4.1c: against a human the AI cannot counter before the human has
+                // had time to press — the judgment window must have been open for the grace.
+                if (c.HasValue && CurrentRole == PlayerRole.Bottom && HumanCounterGraceMs > 0)
+                {
+                    JudgmentWindow jw = game.JudgmentWindow;
+                    if (jw.State == JudgmentWindowState.Opening ||
+                        (jw.State == JudgmentWindowState.Open && game.NowMs - jw.StateEnteredMs < HumanCounterGraceMs))
+                        c = null;
+                }
+                return c;
             }
             if (SimpleKeysActive) return SimpleKeysOps.TopCommit(simple, game);
 

@@ -131,6 +131,8 @@ namespace BJJSimulator.Platform
             if (Tutorial && Course == 1) s = 0.15f;
             else if (_easy && !Tutorial) s *= 0.5f;
             Provider.AiSkill = s;
+            // opponent_ai §4.1c: time to see the window and press. The window itself lasts 1.5 s.
+            Provider.HumanCounterGraceMs = _easy ? 1100 : 600;
         }
         // The おまかせ button is held this frame (easy mode only).
         public bool AssistHeld { get; private set; }
@@ -1366,7 +1368,9 @@ namespace BJJSimulator.Platform
             switch (ev.Kind)
             {
                 case SimEventKind.WindowOpen:
-                    Warn(b, "技の機会が来た", G("Space") + " で仕掛ける（" + G("V") + " で別の技）");
+                    Warn(b, "技の機会が来た", BJJVirtualKeys.LastDevice == InputDeviceKind.Touch
+                        ? "光っている「" + G("Space") + "」を押す"
+                        : G("Space") + " で仕掛ける（" + G("V") + " で別の技）");
                     Warn(t, "相手の技が来る", "右の「応手」を見て止める");
                     break;
                 case SimEventKind.WindowClosed:
@@ -2092,6 +2096,10 @@ namespace BJJSimulator.Platform
             // Sync role once per Update so prompt cycling shows up immediately.
             Provider.CurrentRole = EffectiveRole();
             BJJVirtualKeys.Retaining = Mode == GameMode.Match && _openGuard && OpenGuardOps.Passing(_og) && _og.Kind == OpenGuardKind.None;
+            // The button to press now: 仕掛ける while the window is open, 握り直す while a grip is being cut.
+            BJJVirtualKeys.Urgent = CurrentInputContext != InputContext.ClosedBottom || !Provider.SimpleKeysActive ? (Key?)null
+                : CurrentGameState.JudgmentWindow.State == JudgmentWindowState.Open ? Key.Space
+                : Provider.NeedsSqueeze ? Key.G : (Key?)null;
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
             UpdateAssist();
 

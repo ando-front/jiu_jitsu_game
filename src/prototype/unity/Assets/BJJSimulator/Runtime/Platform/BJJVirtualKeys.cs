@@ -40,6 +40,9 @@ namespace BJJSimulator.Platform
         static readonly HashSet<Key> _assist = new HashSet<Key>();
         // Easy mode is on: the on-screen controls get the おまかせ button.
         public static bool AssistOffered;
+        // The on-screen button that answers what is happening right now (握り直す while a grip is
+        // being cut): drawn larger and flashing. null = none.
+        public static Key? Urgent;
         // The human's open guard is being passed: OpenBottom shows the retention answers instead.
         public static bool Retaining;
         public static void SetAssist(Key? k, List<Key> held)

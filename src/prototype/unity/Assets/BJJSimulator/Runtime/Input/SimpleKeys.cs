@@ -25,6 +25,7 @@ namespace BJJSimulator
         // One-shot moves raised by a key press, consumed by the next sim step.
         public bool     FootToggle, Breath, PassCommit;
         public int      CommitIndex;          // bottom technique candidate, -1 = none
+        public long     CommitAtMs;           // when that candidate's key was pressed
         public bool     CounterCommit;        // top
         public HandSide CutTarget;            // top: attacker hand to cut
         public bool     Cut;
@@ -66,8 +67,13 @@ namespace BJJSimulator
 
                 if (k.F && !p.F) st.FootToggle = true;
                 if (k.C && !p.C) { st.Breath = true; st.LTarget = GripZone.None; st.RTarget = GripZone.None; }
-                if (k.Space && !p.Space) st.CommitIndex = 0;
-                if (k.V && !p.V) st.CommitIndex = 1;
+                if (k.Space && !p.Space) { st.CommitIndex = 0; st.CommitAtMs = g.NowMs; }
+                if (k.V && !p.V) { st.CommitIndex = 1; st.CommitAtMs = g.NowMs; }
+                // The press waits for the window: a moment after the key is let go, and for as long
+                // as it stays down. Pressed a beat early, or while the window is still opening, it
+                // fires the instant the window is open (once per press).
+                bool commitHeld = st.CommitIndex == 0 ? k.Space : st.CommitIndex == 1 && k.V;
+                if (st.CommitIndex >= 0 && !commitHeld && g.NowMs - st.CommitAtMs > CommitBufferMs) st.CommitIndex = -1;
             }
             else
             {
@@ -96,13 +102,15 @@ namespace BJJSimulator
             (g.CutAttempts.Right.Kind == CutSlotKind.InProgress && g.CutAttempts.Right.TargetAttackerSide == side);
 
         public const long  CutCooldownMs = 3000;
+        public const long  CommitBufferMs = 350;   // game ms a released commit press stays live
         public const float LooseGrip = 0.45f;   // below the 0.5 a cut needs (state_machines §4.2)
 
         // After a sim step has read them.
         public static SimpleKeysState ConsumeOneShots(SimpleKeysState st)
         {
+            // CommitIndex is not a one-shot: it waits for the window (Update lets it lapse).
             st.FootToggle = false; st.Breath = false; st.Cut = false;
-            st.CommitIndex = -1; st.CounterCommit = false;
+            st.CounterCommit = false;
             return st;
         }
 

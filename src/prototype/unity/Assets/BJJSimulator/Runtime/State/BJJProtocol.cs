@@ -42,6 +42,23 @@ namespace BJJSimulator
         static bool IsCollar(GripZone z) => z == GripZone.CollarL || z == GripZone.CollarR;
         static bool Holds(HandFSM h, System.Func<GripZone, bool> zone) => h.State == HandState.Gripped && zone(h.Target);
 
+        // Every step before 仕掛ける is ticked but the window is not offering the technique:
+        // what is in the way, and the key that clears it ("" = just wait).
+        public static bool BottomBlocked(GameState g, int line, out string why, out string key)
+        {
+            why = null; key = "";
+            if (line < 0 || line >= BottomTechniques.Length || WindowOffers(g, BottomTechniques[line])) return false;
+            Technique t = BottomTechniques[line];
+            bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+            bool cut = g.CutAttempts.Left.Kind == CutSlotKind.InProgress || g.CutAttempts.Right.Kind == CutSlotKind.InProgress;
+            if (t == Technique.ScissorSweep && footOff) { why = "足のロックが外れている。掛け直すと出せる"; key = "F"; }
+            else if (cut && t != Technique.HipBump) { why = "握りを切られかけて緩んでいる。握り直す"; key = "G"; }
+            else if (g.NowMs < g.JudgmentWindow.CooldownUntilMs) why = "技の直後。少し待つ";
+            else if (g.JudgmentWindow.State != JudgmentWindowState.Closed) why = "いまは別の技の機会。終わるのを待つ";
+            else why = "まだ条件が足りない。握ったまま続ける";
+            return true;
+        }
+
         static bool WindowOffers(GameState g, Technique t)
         {
             if (g.JudgmentWindow.State != JudgmentWindowState.Open && g.JudgmentWindow.State != JudgmentWindowState.Opening) return false;

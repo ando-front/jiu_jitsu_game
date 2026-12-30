@@ -15,7 +15,7 @@ namespace BJJSimulator.Platform
         public bool Visible = true;
 
         BJJGameManager _mgr;
-        GUIStyle _title, _line, _done, _next, _warn, _box, _big, _key, _why;
+        GUIStyle _title, _line, _done, _next, _warn, _box, _big, _key, _why, _wait;
 
         void Awake() { _mgr = GetComponent<BJJGameManager>(); }
 
@@ -134,12 +134,20 @@ namespace BJJSimulator.Platform
             for (int s = 0; s < ln.Steps.Length; s++) if (!ln.Steps[s].Done) { next = s; break; }
             bool hasGoal = !brief && !string.IsNullOrEmpty(ln.Goal);
             bool hasKey = next >= 0 && keys && ln.Steps[next].Key.Length > 0;
-            bool hasWhy = next >= 0 && !string.IsNullOrEmpty(ln.Steps[next].Why);
+            // Every step ticked and the last one is the commit: the window is open right now.
+            bool fireNow = next < 0 && keys && ln.Steps.Length > 0 && ln.Steps[ln.Steps.Length - 1].Key == "Space";
+            // The closed guard's last step: 仕掛ける only works while the window offers the technique.
+            string blockWhy = null, blockKey = "";
+            bool blocked = next >= 0 && ln.Steps[next].Key == "Space" && !_mgr.OpenGuardActive && !_mgr.PinActive && !_mgr.Standing
+                           && _mgr.Provider.CurrentRole == PlayerRole.Bottom
+                           && ProtocolOps.BottomBlocked(_mgr.CurrentGameState, focus, out blockWhy, out blockKey);
+            string why = next < 0 ? null : blocked ? blockWhy : ln.Steps[next].Why;
+            bool hasWhy = !string.IsNullOrEmpty(why);
             // In a lesson only the lesson's procedure matters.
             // On a phone the stick's labels sit under the board in the closed guard: no room for the list.
             bool others = !_mgr.Tutorial && !(brief && BJJVirtualKeys.TouchVisible && BJJVirtualKeys.TouchStick(BJJVirtualKeys.Context) != null);
             // The reason and the other procedures wrap: measure them, so the box holds what it shows.
-            float whyH = hasWhy ? Mathf.Max(18f, _why.CalcHeight(new GUIContent(ln.Steps[next].Why), w - 54f)) : 0f;
+            float whyH = hasWhy ? Mathf.Max(18f, _why.CalcHeight(new GUIContent(why), w - 54f)) : 0f;
             string rest = "";
             if (others)
             {
@@ -153,7 +161,7 @@ namespace BJJSimulator.Platform
             }
             float restH = others ? Mathf.Max(20f, _why.CalcHeight(new GUIContent(rest), w - 20f)) : 0f;
             float h = 8f + 20f + 24f + (hasGoal ? 18f : 0f) + ln.Steps.Length * 21f
-                      + (hasKey ? 26f : 0f) + whyH + (others ? restH + 2f : 0f) + 6f;
+                      + (hasKey || fireNow ? 26f : 0f) + whyH + (others ? restH + 2f : 0f) + 6f;
             GUI.Box(new Rect(x, y, w, h), GUIContent.none, _box);
             float cy = y + 4f;
             string pick = _mgr.Tutorial ? "レッスン " + (_mgr.Lesson + 1) + " / " + _mgr.LessonCount + "（" + BJJVirtualKeys.Glyph("N") + " で飛ばす）"
@@ -171,14 +179,21 @@ namespace BJJSimulator.Platform
                 if (!isNext) continue;
                 if (hasKey)
                 {
-                    GUI.Label(new Rect(x + 44f, cy, w - 54f, 26f), "押す：" + BJJVirtualKeys.Glyph(st.Key), _key);
+                    GUI.Label(new Rect(x + 44f, cy, w - 54f, 26f),
+                        blocked ? (blockKey.Length > 0 ? "先に：" + BJJVirtualKeys.Glyph(blockKey) : "まだ出せない") : "押す：" + BJJVirtualKeys.Glyph(st.Key),
+                        blocked ? _wait : _key);
                     cy += 26f;
                 }
                 if (hasWhy)
                 {
-                    GUI.Label(new Rect(x + 44f, cy, w - 54f, whyH), st.Why, _why);
+                    GUI.Label(new Rect(x + 44f, cy, w - 54f, whyH), why, _why);
                     cy += whyH;
                 }
+            }
+            if (fireNow)
+            {
+                GUI.Label(new Rect(x + 44f, cy, w - 54f, 26f), "いま押す：" + BJJVirtualKeys.Glyph("Space"), _key);
+                cy += 26f;
             }
             if (!others) return y + h;
             // The others: name and progress only.
@@ -221,6 +236,8 @@ namespace BJJSimulator.Platform
             _big = new GUIStyle(_next) { fontSize = 17 };
             _key = new GUIStyle(_next) { fontSize = 17 };
             _key.normal.textColor = new Color(1f, 0.92f, 0.35f);
+            _wait = new GUIStyle(_key);
+            _wait.normal.textColor = new Color(1f, 0.6f, 0.45f);
             _why = new GUIStyle(_line) { fontSize = 12, wordWrap = true };
             _why.normal.textColor = new Color(0.72f, 0.80f, 0.90f);
             _warn = new GUIStyle(_line) { fontSize = 12 };

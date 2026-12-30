@@ -26,11 +26,15 @@ namespace BJJSimulator.Platform
         readonly List<int> _swallowed = new List<int>();
         readonly List<int> _onButton = new List<int>();
         const int MouseId = -1;
+        // The button to press right now (BJJVirtualKeys.Urgent): its grown rect, -1 = none.
+        int _urgent = -1;
+        Rect _urgentRect;
+        const float UrgentGrow = 18f;
         readonly List<Rect> _rects = new List<Rect>();
         BJJVirtualKeys.TouchButton[] _buttons = new BJJVirtualKeys.TouchButton[0];
         Key[] _stick;
         Vector2 _stickVec;
-        GUIStyle _label, _dir;
+        GUIStyle _label, _dir, _urgentLabel;
         Texture2D _round;
 
         // Smaller on a phone's short virtual screen, so the fighters stay in view.
@@ -137,13 +141,28 @@ namespace BJJSimulator.Platform
             for (int i = _swallowed.Count - 1; i >= 0; i--)
                 if (!_pointerIds.Contains(_swallowed[i])) _swallowed.RemoveAt(i);
             _onButton.Clear();
+            // The urgent button grows over its neighbours, so a thumb in a hurry cannot miss it.
+            _urgent = -1;
+            if (BJJVirtualKeys.Urgent.HasValue)
+                for (int b = 0; b < _rects.Count && b < _buttons.Length; b++)
+                    if (_buttons[b].Key == BJJVirtualKeys.Urgent.Value)
+                    {
+                        Rect r = _rects[b];
+                        r = new Rect(r.x - UrgentGrow, r.y - UrgentGrow, r.width + UrgentGrow * 2f, r.height + UrgentGrow * 2f);
+                        r.x = Mathf.Min(r.x, BJJGui.Width - 4f - r.width);
+                        r.y = Mathf.Min(r.y, BJJGui.Height - 4f - r.height);
+                        _urgent = b; _urgentRect = r;
+                        break;
+                    }
             Vector2 c = StickCentre;
             for (int i = 0; i < _pointers.Count; i++)
             {
                 Vector2 p = _pointers[i];
                 bool onButton = false;
+                // The grown button wins the area it covers.
+                bool onUrgent = _urgent >= 0 && _urgentRect.Contains(p);
                 for (int b = 0; b < _rects.Count; b++)
-                    if (_rects[b].Contains(p))
+                    if (onUrgent ? b == _urgent : _rects[b].Contains(p))
                     {
                         // おまかせ is meant to be held through every change.
                         bool assistKey = _buttons[b].Key == Key.Enter;
@@ -202,11 +221,26 @@ namespace BJJSimulator.Platform
 
             for (int i = 0; i < _rects.Count && i < _buttons.Length; i++)
             {
+                if (i == _urgent) continue;   // drawn last, on top
                 bool down = _held.Contains(_buttons[i].Key);
                 GUI.color = down ? new Color(1f, 0.82f, 0.35f, 0.85f) : new Color(0.08f, 0.10f, 0.14f, 0.62f);
                 GUI.DrawTexture(_rects[i], Texture2D.whiteTexture);
                 GUI.color = down ? Color.black : Color.white;
                 GUI.Label(_rects[i], _buttons[i].Label, _label);
+            }
+
+            if (_urgent >= 0 && _urgent < _buttons.Length)
+            {
+                // Flashes between orange and yellow about three times a second.
+                float f = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 20f);
+                bool down = _held.Contains(_buttons[_urgent].Key);
+                GUI.color = Color.white;
+                Rect o = _urgentRect;
+                GUI.DrawTexture(new Rect(o.x - 3f, o.y - 3f, o.width + 6f, o.height + 6f), Texture2D.whiteTexture);
+                GUI.color = down ? new Color(1f, 0.95f, 0.6f, 1f) : Color.Lerp(new Color(1f, 0.45f, 0.1f, 0.97f), new Color(1f, 0.85f, 0.2f, 0.97f), f);
+                GUI.DrawTexture(o, Texture2D.whiteTexture);
+                GUI.color = Color.black;
+                GUI.Label(o, _buttons[_urgent].Label, _urgentLabel);
             }
 
             if (_stick != null)
@@ -241,6 +275,7 @@ namespace BJJSimulator.Platform
             if (_label != null) return;
             _label = new GUIStyle(GUI.skin.label) { fontSize = BJJGui.Mobile ? 14 : 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             _dir = new GUIStyle(GUI.skin.label) { fontSize = 12, alignment = TextAnchor.MiddleCenter };
+            _urgentLabel = new GUIStyle(_label) { fontSize = BJJGui.Mobile ? 20 : 22 };
             const int n = 64;
             _round = new Texture2D(n, n, TextureFormat.RGBA32, false);
             for (int y = 0; y < n; y++)
