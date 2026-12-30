@@ -134,7 +134,8 @@ namespace BJJSimulator.Platform
 
         // The result screen stays this long before a restart is accepted, so that
         // mashing the confirm key does not skip it (the tutorial sets it).
-        public float RestartLockMs;
+        // Set while playing only; not saved with the scene.
+        [System.NonSerialized] public float RestartLockMs;
 
         public void RestartSession()
         {
