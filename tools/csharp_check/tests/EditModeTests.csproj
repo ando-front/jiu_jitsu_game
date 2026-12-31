@@ -26,7 +26,9 @@
     <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/AI/*.cs" />
     <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJPose.cs" />
     <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJPosePositions.cs" />
-    <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJSequence*.cs" />
+    <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJPoseGuards.cs" />
+    <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJSequences.cs" />
+    <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Runtime/Platform/BJJSequenceData.cs" />
     <Compile Include="../../../src/prototype/unity/Assets/BJJSimulator/Tests/EditMode/**/*.cs" />
   </ItemGroup>
 </Project>
