@@ -715,6 +715,98 @@ namespace BJJSimulator
             }
         }
 
+        // Why CanBottom says no, in the player's words ("" when there is nothing to say).
+        // Starts with the cause: 手順 (the conditions are not there) or タイミング (not yet).
+        public static string WhyNotBottom(OpenGuardState s, OpenGuardBottomAction a, long nowMs)
+        {
+            if (s.Over) return "";
+            if (BottomBusy(s, nowMs)) return "タイミング　前の動きが終わっていない";
+            bool easy;
+            a = Resolve(s, a, nowMs, out easy);
+            switch (a.Act)
+            {
+                case OpenGuardBottomAct.Retain:
+                {
+                    if (!Passing(s)) return "手順　相手がパスに来ていない";
+                    if (s.Kind != OpenGuardKind.None) return "手順　ガードが残っている間は使わない";
+                    OpenGuardRetentionSpec m = OpenGuardPassTable.Move(a.Retention);
+                    if (m != null && s.BottomStamina < m.Cost) return "手順　スタミナが足りない";
+                    return "手順　両手がふさがっている（握りを 1 つ離す）";
+                }
+                case OpenGuardBottomAct.Grip:
+                    if (TotalGrips(s) >= 2) return "手順　両手がふさがっている";
+                    return s.Kind == OpenGuardKind.None ? "手順　その握りはもう持っている" : "手順　このガードには要らない握り";
+                case OpenGuardBottomAct.Enter:
+                    return "手順　握りが足りない（先に握りをそろえる）";
+                case OpenGuardBottomAct.Attack:
+                {
+                    OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+                    if (sp == null) return "手順　先にガードを作る（握る → 足を置く）";
+                    if (a.Tech < 0 || a.Tech >= sp.Techs.Length) return "手順　このガードにその技はない";
+                    return "手順　握りが足りない（切られた握りを取り直す）";
+                }
+                case OpenGuardBottomAct.StandUp:
+                    return s.TMove == OpenGuardTopAction.Pass ? "手順　パスされている最中は立てない" : "手順　ガードを解いてから立つ";
+                default: return "";
+            }
+        }
+
+        public static string WhyNotTop(OpenGuardState s, OpenGuardTopAction a, long nowMs)
+        {
+            if (s.Over) return "";
+            if (TopBusy(s, nowMs)) return "タイミング　前の動きが終わっていない";
+            switch (a)
+            {
+                case OpenGuardTopAction.Strip:
+                    return TotalGrips(s) <= 0 ? "手順　切る握りがない" : "手順　このガードの握りは切れない（先に足を外す）";
+                case OpenGuardTopAction.Clear:
+                    return s.Kind == OpenGuardKind.None ? "手順　外す足がない" : "手順　先に握りを切る";
+                case OpenGuardTopAction.Pass:
+                case OpenGuardTopAction.PassAlt:
+                    if (s.TMove == OpenGuardTopAction.Pass)
+                        return s.PassSwitched ? "手順　パスの切り替えは 1 段に 1 回" : "手順　いまは切り替えられない";
+                    return "手順　ガードが残っている（握りを切って足を外してから）";
+                case OpenGuardTopAction.Base:
+                case OpenGuardTopAction.Posture:
+                    return "手順　もうその構え";
+                default: return "";
+            }
+        }
+
+        // What the action is called, for the input echo.
+        public static string ActionName(OpenGuardState s, OpenGuardBottomAction a)
+        {
+            switch (a.Act)
+            {
+                case OpenGuardBottomAct.Retain: return RetentionName(a.Retention);
+                case OpenGuardBottomAct.Grip:
+                    return a.Grip == OpenGuardGrip.Sleeve ? "袖を握る" : a.Grip == OpenGuardGrip.Collar ? "襟を握る"
+                         : a.Grip == OpenGuardGrip.Ankle ? "足首を握る" : "脇を差す";
+                case OpenGuardBottomAct.Enter: return GuardName(a.Target) + "を作る";
+                case OpenGuardBottomAct.Attack:
+                {
+                    OpenGuardSpec sp = OpenGuardTable.Of(s.Kind);
+                    return sp != null && a.Tech >= 0 && a.Tech < sp.Techs.Length ? sp.Techs[a.Tech].Name : "技を仕掛ける";
+                }
+                case OpenGuardBottomAct.StandUp: return "立つ";
+                default: return "";
+            }
+        }
+
+        public static string ActionName(OpenGuardState s, OpenGuardTopAction a)
+        {
+            switch (a)
+            {
+                case OpenGuardTopAction.Strip:   return "握りを切る";
+                case OpenGuardTopAction.Clear:   return "足を外す";
+                case OpenGuardTopAction.Pass:    return s.TMove == OpenGuardTopAction.Pass ? "パスを切り替える" : "パスを仕掛ける";
+                case OpenGuardTopAction.PassAlt: return s.TMove == OpenGuardTopAction.Pass ? "パスを切り替える" : "別のパスを仕掛ける";
+                case OpenGuardTopAction.Base:    return StanceLabel(OpenGuardStance.Based);
+                case OpenGuardTopAction.Posture: return StanceLabel(OpenGuardStance.Postured);
+                default: return "";
+            }
+        }
+
         // The guards the bottom can enter now, in table order.
         public static OpenGuardKind[] Enterable(OpenGuardState s, long nowMs)
         {

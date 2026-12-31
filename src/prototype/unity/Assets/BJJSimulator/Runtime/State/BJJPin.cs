@@ -408,6 +408,53 @@ namespace BJJSimulator
             }
         }
 
+        // Why CanBottom / CanTop says no, in the player's words ("" when there is nothing to say).
+        public static string WhyNotBottom(PinState s, PinBottomAction a, long nowMs)
+        {
+            if (s.Over || a.Act != PinBottomAct.Escape) return "";
+            if (BottomBusy(s, nowMs)) return "タイミング　前の動きが終わっていない";
+            return "手順　この体勢にその逃げ方はない";
+        }
+
+        public static string WhyNotTop(PinState s, PinTopAction a, long nowMs)
+        {
+            if (s.Over || a.Act == PinTopAct.None) return "";
+            if (TopBusy(s, nowMs)) return "タイミング　前の動きが終わっていない";
+            PinSpec sp = PinTable.Of(s.Position);
+            switch (a.Act)
+            {
+                case PinTopAct.Advance: return "手順　この体勢から進める先がない";
+                case PinTopAct.Submit:  return "手順　この体勢からその極めは出せない";
+                case PinTopAct.Grapevine:
+                    if (!sp.Grapevine) return "手順　この体勢では足を絡められない";
+                    if (GrapevineLocked(s, nowMs)) return "タイミング　外された直後で、まだ絡められない";
+                    return "手順　もうその構え";
+                default: return "手順　もうその構え";
+            }
+        }
+
+        public static string ActionName(PinState s, PinBottomAction a)
+        {
+            PinSpec sp = PinTable.Of(s.Position);
+            if (a.Act == PinBottomAct.Escape)
+                return a.Index >= 0 && a.Index < sp.Escapes.Length ? sp.Escapes[a.Index].Name : "逃げる";
+            return a.Act == PinBottomAct.Defend ? "守る" : "";
+        }
+
+        public static string ActionName(PinState s, PinTopAction a)
+        {
+            PinSpec sp = PinTable.Of(s.Position);
+            switch (a.Act)
+            {
+                case PinTopAct.Advance: return a.Index >= 0 && a.Index < sp.Advances.Length ? sp.Advances[a.Index].Name : "進む";
+                case PinTopAct.Submit:  return a.Index >= 0 && a.Index < sp.Subs.Length ? sp.Subs[a.Index].Name : "極める";
+                case PinTopAct.Post:    return StanceLabel(s.Position, PinStance.Post);
+                case PinTopAct.Tight:   return StanceLabel(s.Position, PinStance.Tight);
+                case PinTopAct.Grapevine: return StanceLabel(s.Position, PinStance.Grapevine);
+                default: return "";
+            }
+        }
+
         public static bool CanTop(PinState s, PinTopAction a, long nowMs)
         {
             if (s.Over || TopBusy(s, nowMs)) return false;

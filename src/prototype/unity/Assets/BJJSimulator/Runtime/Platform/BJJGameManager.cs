@@ -819,6 +819,9 @@ namespace BJJSimulator.Platform
                 else if (human == PlayerRole.Top) blue = StandOps.AiInput(_stand, MatchSide.Blue, now, 0.75f);
             }
 
+            if (!AssistHeld && human != PlayerRole.Spectate)
+                EchoStand(human == PlayerRole.Bottom ? white : blue, _stand, human == PlayerRole.Bottom, now);
+
             _standEvents.Clear();
             _stand = StandOps.Step(_stand, white, blue, now, realDt, _standEvents);
             if (_stand.Phase == StandPhase.Neutral) ShowStanding(false);
@@ -1216,7 +1219,8 @@ namespace BJJSimulator.Platform
             bool humanTop = human != PlayerRole.Spectate && !humanBottom;
             float skill = Provider != null ? Provider.AiSkill : 0.5f;
             int keys = OpenGuardKeys();
-            int edges = Buffered(keys & ~_ogKeysPrev, ref _ogPending, ref _ogPendingAt);
+            int fresh = keys & ~_ogKeysPrev;
+            int edges = Buffered(fresh, ref _ogPending, ref _ogPendingAt);
             _ogKeysPrev = keys;
             // In the tutorial the other side does nothing.
             OpenGuardBottomAction b = humanBottom ? HumanOpenBottom(edges, now)
@@ -1224,8 +1228,22 @@ namespace BJJSimulator.Platform
             OpenGuardTopAction t = humanTop ? HumanOpenTop(edges)
                                  : Tutorial ? OpenGuardTopAction.None : OpenGuardOps.TopAi(_og, now, skill);
             if (Tutorial && Course == 2 && humanBottom) b = TutorialOpenBottom(b, now);
-            if (humanBottom && !OpenGuardOps.CanBottom(_og, b, now)) b = OpenGuardBottomAction.None;
-            if (humanTop && !OpenGuardOps.CanTop(_og, t, now)) t = OpenGuardTopAction.None;
+            if (humanBottom)
+            {
+                bool can = OpenGuardOps.CanBottom(_og, b, now);
+                if (can) EchoOk(OpenGuardOps.ActionName(_og, b));
+                else if (fresh != 0)
+                    EchoRefused(b.Act == OpenGuardBottomAct.None ? "" : OpenGuardOps.ActionName(_og, b), OpenGuardOps.WhyNotBottom(_og, b, now));
+                if (!can) b = OpenGuardBottomAction.None;
+            }
+            if (humanTop)
+            {
+                bool can = OpenGuardOps.CanTop(_og, t, now);
+                if (can) EchoOk(OpenGuardOps.ActionName(_og, t));
+                else if (fresh != 0)
+                    EchoRefused(t == OpenGuardTopAction.None ? "" : OpenGuardOps.ActionName(_og, t), OpenGuardOps.WhyNotTop(_og, t, now));
+                if (!can) t = OpenGuardTopAction.None;
+            }
             // Taken up: the press is spent.
             if ((humanBottom && b.Act != OpenGuardBottomAct.None) || (humanTop && t != OpenGuardTopAction.None)) _ogPending = 0;
 
@@ -1370,6 +1388,7 @@ namespace BJJSimulator.Platform
         {
             public int Verdict;      // +1 went the human's way, −1 against, 0 neutral / warning
             public string Title, Next;
+            public string Cause;     // why it went against the human (shown under the title)
             public float Until;
             public bool Live => Time.unscaledTime < Until && !string.IsNullOrEmpty(Title);
         }
@@ -1382,7 +1401,10 @@ namespace BJJSimulator.Platform
 
         // An outcome. actorText is what the one who did it reads, otherText what
         // the other one reads; success is from the actor's side.
-        private void Tell(MatchSide actor, bool success, string actorText, string otherText, string actorNext, string otherNext)
+        // actorCause: why the actor's move failed (success = false), in the words of CauseX below.
+        // The other side's loss is explained from what the human pressed (LossCause).
+        private void Tell(MatchSide actor, bool success, string actorText, string otherText, string actorNext, string otherNext,
+                          string actorCause = null)
         {
             var n = new Notice { Until = Time.unscaledTime + NoticeHoldS };
             if (Lifecycle.SelectedRole == PlayerRole.Spectate)
@@ -1395,14 +1417,215 @@ namespace BJJSimulator.Platform
                 n.Verdict = success ? 1 : -1;
                 n.Title = (success ? "成功　" : "失敗　") + actorText;
                 n.Next = actorNext;
+                if (!success) n.Cause = actorCause;
             }
             else
             {
                 n.Verdict = success ? -1 : 1;
                 n.Title = (success ? "" : "成功　") + otherText;
                 n.Next = otherNext;
+                if (success) n.Cause = LossCause(null);
             }
             CurrentNotice = n;
+        }
+
+        // ---------------------------------------------------------------------
+        // Why it failed, and whether a press counted (match_rules_v1 §1.2).
+        //
+        // Four causes, always in the same words, so a loss can be told apart:
+        //   入力なし   the button that was lit was never pressed
+        //   手順       another button was pressed / the conditions were not there
+        //   タイミング  pressed, but too late
+        //   相手       done right, and the opponent stopped it
+        // ---------------------------------------------------------------------
+
+        static string CauseNoInput(string d) => "入力なし　" + d;
+        static string CauseProcedure(string d) => "手順　" + d;
+        static string CauseTiming(string d) => "タイミング　" + d;
+        static string CauseOpponent(string d) => "相手　" + d;
+
+        // The lit button ("press this now") and what the human did about it.
+        private Key? _litKey; private float _litAt = -10f;
+        private bool _litPressed, _litOther;
+        private int _echoKeysPrev;
+        static readonly Key[] EchoKeys =
+        {
+            Key.Q, Key.W, Key.E, Key.R, Key.A, Key.S, Key.D, Key.F, Key.G, Key.Z, Key.X, Key.C, Key.V, Key.B, Key.Space, Key.O,
+        };
+
+        private void TrackLit(Key? lit)
+        {
+            int keys = 0;
+            for (int i = 0; i < EchoKeys.Length; i++) if (BJJVirtualKeys.Down(EchoKeys[i])) keys |= 1 << i;
+            int edges = keys & ~_echoKeysPrev;
+            _echoKeysPrev = keys;
+            if (lit.HasValue)
+            {
+                // A new thing to answer starts a new record.
+                if (!_litKey.HasValue || _litKey.Value != lit.Value || Time.unscaledTime - _litAt > 1.0f) { _litPressed = false; _litOther = false; }
+                _litKey = lit; _litAt = Time.unscaledTime;
+                int bit = System.Array.IndexOf(EchoKeys, lit.Value);
+                if (bit >= 0 && (keys & 1 << bit) != 0) _litPressed = true;
+                if ((edges & ~(bit >= 0 ? 1 << bit : 0)) != 0) _litOther = true;
+            }
+        }
+
+        // The cause of a loss the human could have answered: from the lit button and the presses.
+        // fallback: the cause when nothing was lit (no chance to answer, or the answer is not a button).
+        private string LossCause(string fallback)
+        {
+            if (!_litKey.HasValue || Time.unscaledTime - _litAt > 1.2f) return fallback;
+            string key = BJJVirtualKeys.Glyph(_litKey.Value.ToString());
+            if (_litPressed) return CauseTiming(key + " は押せていたが、間に合わなかった");
+            if (_litOther) return CauseProcedure("違うボタンを押した（光っていたのは " + key + "）");
+            return CauseNoInput("光っていた " + key + " を押していない");
+        }
+
+        // Whether the last press counted. Ok: +1 taken, −1 refused.
+        public struct InputEcho
+        {
+            public int Ok; public string Text; public float Until;
+            public bool Live => Time.unscaledTime < Until && !string.IsNullOrEmpty(Text);
+        }
+        public InputEcho CurrentEcho { get; private set; }
+        // A refusal waits for the press buffer: the press may still be taken a moment later.
+        private string _echoRefused; private float _echoRefusedAt;
+
+        private void EchoOk(string what)
+        {
+            _echoRefused = null;
+            CurrentEcho = new InputEcho { Ok = 1, Text = "入力 ○　" + what, Until = Time.unscaledTime + 1.3f };
+        }
+
+        private void EchoNo(string what, string why, bool afterBuffer)
+        {
+            string text = "入力 ✕　" + what + "　— " + why;
+            if (afterBuffer) { _echoRefused = text; _echoRefusedAt = Time.unscaledTime + PressBufferS; }
+            else { _echoRefused = null; CurrentEcho = new InputEcho { Ok = -1, Text = text, Until = Time.unscaledTime + 2.2f }; }
+        }
+
+        // A press that was not taken. what "" = a button with no use here; why "" = no reason known.
+        private void EchoRefused(string what, string why)
+        {
+            if (string.IsNullOrEmpty(what)) { EchoNo("このボタン", "いまの場面では使わない", false); return; }
+            EchoNo(what, string.IsNullOrEmpty(why) ? "いまは出せない" : why, true);
+        }
+
+        // Standing: StandOps drops a press it cannot use without a word. Say why, from the same rules.
+        private void EchoStand(StandInput i, StandState st, bool humanIsWhite, long now)
+        {
+            StandFighter me = humanIsWhite ? st.White : st.Blue, opp = humanIsWhite ? st.Blue : st.White;
+            MatchSide side = humanIsWhite ? MatchSide.White : MatchSide.Blue;
+            bool incoming = st.Phase == StandPhase.ShotIncoming && st.Actor != side;
+            if (i.Sprawl)
+            {
+                if (incoming && now >= me.NoSprawlUntilMs) EchoOk("腰を引いて切る");
+                else EchoNo("腰を引いて切る", incoming ? "タイミング　体勢が崩れていて、まだ動けない" : "手順　相手の攻めが来ていない", false);
+                return;
+            }
+            if (st.Phase != StandPhase.Neutral)
+            {
+                if (i.Sleeve || i.Collar || i.Break || i.Shoot || i.Pull || i.Snap || i.Sweep || i.Imanari)
+                    EchoNo("この動き", "タイミング　攻防の最中は出せない", false);
+                return;
+            }
+            float gap = st.Gap;
+            if (i.Sleeve || i.Collar)
+            {
+                StandGrip g = i.Sleeve ? me.Sleeve : me.Collar;
+                string name = i.Sleeve ? "袖を握る" : "襟を握る";
+                if (g.State != StandGripState.None) EchoOk(i.Sleeve ? "袖を離す" : "襟を離す");
+                else if (me.Frame) EchoNo(name, "手順　フレームを張っている手では握れない（" + G("D") + " を離す）", false);
+                else if (gap > StandOps.GripRange) EchoNo(name, "手順　遠い。もう一歩近づく", false);
+                else if (now < g.LockedUntilMs) EchoNo(name, "タイミング　切られた直後で、まだ握れない", false);
+                else EchoOk(name);
+            }
+            else if (i.Break)
+            {
+                bool held = opp.Sleeve.State == StandGripState.Held || opp.Collar.State == StandGripState.Held;
+                if (!held) EchoNo("握りを切る", "手順　相手に握られていない", false);
+                else if (now < me.BreakReadyMs) EchoNo("握りを切る", "タイミング　切った直後で、まだ切れない", false);
+                else EchoOk("握りを切る");
+            }
+            else if (i.Pull)
+            {
+                if (me.Tied) EchoOk("引き込む"); else EchoNo("引き込む", "手順　袖か襟を握ってから", false);
+            }
+            else if (i.Shoot || i.Snap || i.Sweep || i.Imanari)
+            {
+                string name = i.Shoot ? "タックル" : i.Snap ? "引き落とし" : i.Sweep ? "足払い" : "イマナリロール";
+                if (now < me.NoShotUntilMs) EchoNo(name, "タイミング　体勢が崩れていて、まだ仕掛けられない", false);
+                else if (i.Shoot) { if (gap <= StandOps.ShotRange) EchoOk(name); else EchoNo(name, "手順　遠い。もう少し近づく", false); }
+                else if (i.Snap) { if (me.Collar.State == StandGripState.Held) EchoOk(name); else EchoNo(name, "手順　襟を握ってから", false); }
+                else if (i.Sweep)
+                {
+                    if (me.Sleeve.State == StandGripState.Held && me.Collar.State == StandGripState.Held) EchoOk(name);
+                    else EchoNo(name, "手順　袖と襟の両方を握ってから", false);
+                }
+                else if (gap > StandOps.ShotRange) EchoNo(name, "手順　遠い。もう少し近づく", false);
+                else if (gap < StandOps.ImanariMinGap) EchoNo(name, "手順　近すぎる。少し離れる", false);
+                else EchoOk(name);
+            }
+            else if (i.Stance)
+            {
+                if (now >= me.StanceLockMs) EchoOk(me.Low ? "高く構える" : "低く構える");
+                else EchoNo("構えを変える", "タイミング　変えた直後", false);
+            }
+        }
+
+        // Closed guard (simple keys): the commit and the cut are the presses that can miss.
+        private int _closedEchoPrev;
+        private void EchoClosed()
+        {
+            int keys = (BJJVirtualKeys.Down(Key.Space) ? 1 : 0) | (BJJVirtualKeys.Down(Key.V) ? 2 : 0)
+                     | (BJJVirtualKeys.Down(Key.Q) ? 4 : 0) | (BJJVirtualKeys.Down(Key.E) ? 8 : 0) | (BJJVirtualKeys.Down(Key.G) ? 16 : 0);
+            int e = keys & ~_closedEchoPrev;
+            _closedEchoPrev = keys;
+            GameState g = CurrentGameState;
+            // A commit pressed a beat early is taken when the window opens: no refusal then.
+            if (_echoRefused != null && CurrentInputContext == InputContext.ClosedBottom
+                && g.JudgmentWindow.State == JudgmentWindowState.Open) EchoOk("仕掛ける");
+            if (e == 0 || !Provider.SimpleKeysActive) return;
+            if (CurrentInputContext == InputContext.ClosedBottom)
+            {
+                if ((e & 3) != 0)
+                {
+                    JudgmentWindowState w = g.JudgmentWindow.State;
+                    if (w == JudgmentWindowState.Open || w == JudgmentWindowState.Opening) EchoOk("仕掛ける");
+                    else EchoNo("仕掛ける", "手順　技の機会がまだ来ていない（握って崩してから）", true);
+                }
+                else if ((e & 16) != 0)
+                {
+                    if (SimpleKeysOps.CutOn(g, HandSide.L) || SimpleKeysOps.CutOn(g, HandSide.R)) EchoOk("握り直す");
+                    else EchoNo("握り直す", "手順　握りを切られていない", false);
+                }
+            }
+            else if (CurrentInputContext == InputContext.ClosedTop)
+            {
+                if ((e & 1) != 0)
+                {
+                    bool footOff = g.Bottom.LeftFoot.State == FootState.Unlocked || g.Bottom.RightFoot.State == FootState.Unlocked;
+                    if (g.CounterWindow.State == CounterWindowState.Open) EchoOk("カウンター");
+                    else if (footOff) EchoOk("パスを仕掛ける");
+                    else EchoNo("仕掛ける", "手順　相手の技の機会でも、足が開いた状態でもない", false);
+                }
+                else if ((e & 12) != 0)
+                {
+                    bool left = (e & 4) != 0;
+                    HandState hs = left ? g.Bottom.LeftHand.State : g.Bottom.RightHand.State;
+                    if (hs != HandState.Gripped) EchoNo("握りを切る", "手順　そちらの手には握られていない", false);
+                    else if (_cutEchoAt > 0f && Time.time - _cutEchoAt < 3.0f) EchoNo("握りを切る", "タイミング　手が戻るまで待つ（3 秒に 1 回）", false);
+                    else { _cutEchoAt = Time.time; EchoOk("握りを切る"); }
+                }
+            }
+        }
+        private float _cutEchoAt;
+
+        private void TickEcho()
+        {
+            if (_echoRefused == null || Time.unscaledTime < _echoRefusedAt) return;
+            CurrentEcho = new InputEcho { Ok = -1, Text = _echoRefused, Until = Time.unscaledTime + 2.2f };
+            _echoRefused = null;
         }
 
         // Something is coming at this side: shown only to a human playing it.
@@ -1441,7 +1664,12 @@ namespace BJJSimulator.Platform
                 case SimEventKind.WindowClosed:
                     if (ev.WindowCloseReason != WindowCloseReason.Confirmed)
                         Tell(b, false, "技の機会を逃した", "相手の技をしのいだ",
-                             "左の「自分の手順」をもう一度そろえる", "握りを切る、姿勢を戻す");
+                             "左の「自分の手順」をもう一度そろえる", "握りを切る、姿勢を戻す",
+                             ev.WindowCloseReason == WindowCloseReason.Disrupted
+                                 ? CauseOpponent("握りを切られた／姿勢を戻されて、条件が崩れた")
+                                 : ev.WindowCloseReason == WindowCloseReason.TimedOut
+                                     ? LossCause(CauseNoInput("時間内に " + G("Space") + " を押していない"))
+                                     : null);
                     break;
                 case SimEventKind.CounterConfirmed:
                     Tell(t, true, CounterName(ev.ConfirmedCounter), "技を返された（" + CounterName(ev.ConfirmedCounter) + "）",
@@ -1452,7 +1680,8 @@ namespace BJJSimulator.Platform
                     break;
                 case SimEventKind.PassFailed:
                     Tell(t, false, "パスを止められた", "相手のパスを止めた",
-                         "握りを切って、姿勢を作り直してからもう一度", "いまが攻め時。握りを作って崩す");
+                         "握りを切って、姿勢を作り直してからもう一度", "いまが攻め時。握りを作って崩す",
+                         CauseOpponent("握りと足で崩されて、手を着かされた"));
                     break;
                 case SimEventKind.CutSucceeded:
                     Tell(t, true, "握りを切った", "握りを切られた",
@@ -1460,11 +1689,13 @@ namespace BJJSimulator.Platform
                     break;
                 case SimEventKind.CutFailed:
                     Tell(t, false, "握りを切れなかった", "握りを守った",
-                         "少し待ってからもう一度", "そのまま崩して技へ");
+                         "少し待ってからもう一度", "そのまま崩して技へ",
+                         CauseOpponent("相手が握り直して、握りが強いままだった"));
                     break;
                 case SimEventKind.HandParried:
                     Tell(b, false, "手を払われた", "相手の手を払った",
-                         "別の場所をつかみにいく", "握られる前に姿勢を作る");
+                         "別の場所をつかみにいく", "握られる前に姿勢を作る",
+                         CauseOpponent("つかむ前に手を払われた"));
                     break;
             }
         }
@@ -1481,7 +1712,8 @@ namespace BJJSimulator.Platform
                     break;
                 case StandEventKind.ShotStuffed:
                     Tell(e.By, false, atk + "を止められた", "相手の" + atk + "を止めた",
-                         "組み直す。握りを作ってから仕掛ける", "相手は崩れている。いま仕掛ける");
+                         "組み直す。握りを作ってから仕掛ける", "相手は崩れている。いま仕掛ける",
+                         CauseOpponent(e.Attack == StandAttack.SnapDown ? "フレームか高い構えで耐えられた" : "相手の反応が間に合った（遠い・握りなしだと読まれやすい）"));
                     break;
                 case StandEventKind.Takedown:
                     Tell(e.By, true, atk + "が決まった", "相手の" + atk + "で倒された",
@@ -1497,7 +1729,8 @@ namespace BJJSimulator.Platform
                     break;
                 case StandEventKind.AttackWhiffed:
                     Tell(e.By, false, atk + "が空振り", "相手の" + atk + "が空振り",
-                         "距離を詰めるか、握りを作ってから", "体勢が崩れている。いま仕掛ける");
+                         "距離を詰めるか、握りを作ってから", "体勢が崩れている。いま仕掛ける",
+                         CauseProcedure("相手が高く構えているときは引き落とせない（低い相手に使う）"));
                     break;
                 case StandEventKind.GripBroken:
                     Tell(e.By, true, "握りを切った", "握りを切られた",
@@ -1505,7 +1738,8 @@ namespace BJJSimulator.Platform
                     break;
                 case StandEventKind.GripBreakFailed:
                     Tell(e.By, false, "握りを切れなかった（握りが深い）", "握りを守った",
-                         "下がりながらもう一度切る", "そのまま仕掛ける");
+                         "下がりながらもう一度切る", "そのまま仕掛ける",
+                         CauseTiming("握られてから時間がたち、握りが深くなっていた"));
                     break;
                 case StandEventKind.OutOfBounds:
                     CurrentNotice = new Notice { Title = "場外", Next = "中央から再開", Until = Time.unscaledTime + NoticeHoldS };
@@ -1544,12 +1778,16 @@ namespace BJJSimulator.Platform
                     break;
                 case OpenGuardEventKind.RetentionMissed:
                     Tell(b, false, OpenGuardOps.RetentionName(e.Retention) + "は効かなかった", "相手の応手は効いていない",
-                         "別の応手に替える", "そのまま進める");
+                         "別の応手に替える", "そのまま進める",
+                         CauseProcedure("いまのパスのこの段には合わない応手"));
                     break;
                 case OpenGuardEventKind.Stuffed:
                     Tell(by, false, tech + "を止められた", "相手の" + tech + "を止めた",
                          e.By == OpenGuardRole.Bottom ? "握りと足を作り直す。別の技かガードへ" : "握りを切り直して、別のパスへ",
-                         "いまが攻め時");
+                         "いまが攻め時",
+                         e.By == OpenGuardRole.Bottom
+                             ? CauseOpponent("相手が「" + OpenGuardOps.StanceLabel(_og.Stance) + "」構えで受けた（この技を止める構え）")
+                             : CauseOpponent("ガードの足か応手で受け止められた"));
                     break;
                 case OpenGuardEventKind.Swept:
                     Tell(b, true, tech + "　スイープ成功", "スイープされた", "上になる。パスを狙う", "下になる。ガードを作る");
@@ -1591,7 +1829,10 @@ namespace BJJSimulator.Platform
                     break;
                 case PinEventKind.Stuffed:
                     Tell(by, false, "止められた", "相手の動きを止めた",
-                         ev.By == PinRole.Bottom ? "別の逃げ方に替える" : "構えを変えて、もう一度", "いまが動き時");
+                         ev.By == PinRole.Bottom ? "別の逃げ方に替える" : "構えを変えて、もう一度", "いまが動き時",
+                         ev.By == PinRole.Bottom
+                             ? CauseOpponent("相手が「" + PinOps.StanceLabel(_pin.Position, _pin.Stance) + "」構えで受けた（この逃げ方を止める構え）")
+                             : CauseOpponent("相手が守りを固めていた（守っている間は進めない・極められない）"));
                     break;
                 case PinEventKind.Turtled:
                     Tell(b, true, "亀になった", "亀になられた", "立つか、転がってガードへ", "バックを取りにいく");
@@ -1613,7 +1854,7 @@ namespace BJJSimulator.Platform
 
         GUIStyle _menuStyle;
         bool _menuAsked, _menuKeyPrev;
-        GUIStyle _noticeTitle, _noticeNext;
+        GUIStyle _noticeTitle, _noticeNext, _noticeCause, _echoStyle;
         Texture2D _noticeBg;
 
         void OnGUI()
@@ -1651,22 +1892,41 @@ namespace BJJSimulator.Platform
                               : "イージー：" + BJJVirtualKeys.AssistName + " で次の一手（押し続けでおまかせ）", _menuStyle);
             }
             Notice n = CurrentNotice;
-            if (!n.Live) return;
+            InputEcho echo = CurrentEcho;
             LifecyclePhase ph = Lifecycle.CurrentPhase;
             // The result label owns the screen while an exchange has ended.
             if (ph == LifecyclePhase.Prompt || ph == LifecyclePhase.SessionEnded) return;
+            bool showEcho = echo.Live && GuideOn && ph == LifecyclePhase.Active;
+            if (!n.Live && !showEcho) return;
             BJJGui.Begin();
             if (_noticeTitle == null)
             {
                 _noticeTitle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 22, fontStyle = FontStyle.Bold };
                 _noticeNext = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15 };
                 _noticeNext.normal.textColor = Color.white;
+                _noticeCause = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 15, fontStyle = FontStyle.Bold };
+                _noticeCause.normal.textColor = new Color(1f, 0.86f, 0.4f);
+                _echoStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 14 };
                 _noticeBg = new Texture2D(1, 1); _noticeBg.SetPixel(0, 0, Color.white); _noticeBg.Apply();
             }
             bool hasNext = GuideOn && !string.IsNullOrEmpty(n.Next);
-            float w = Mathf.Min(BJJGui.Width - 40f, 520f), h = hasNext ? 66f : 40f;
+            bool hasCause = n.Verdict < 0 && !string.IsNullOrEmpty(n.Cause);
+            float w = Mathf.Min(BJJGui.Width - 40f, 520f), h = 40f + (hasCause ? 24f : 0f) + (hasNext ? 26f : 0f);
             // Under the scoreboard and the referee's call in a match, at the top edge in practice.
             float x = (BJJGui.Width - w) * 0.5f, y = Mode == GameMode.Match ? 112f : 10f;
+            if (showEcho)
+            {
+                // Whether the last press counted: a thin line under where the notice sits.
+                float ey = y + (n.Live ? h + 4f : 0f);
+                Color ec = echo.Ok > 0 ? new Color(0.45f, 0.95f, 0.55f) : new Color(1f, 0.62f, 0.5f);
+                Color p0 = GUI.color;
+                GUI.color = new Color(0.04f, 0.06f, 0.09f, 0.7f);
+                GUI.DrawTexture(new Rect(x, ey, w, 24f), _noticeBg);
+                GUI.color = p0;
+                _echoStyle.normal.textColor = ec;
+                GUI.Label(new Rect(x, ey, w, 24f), echo.Text, _echoStyle);
+            }
+            if (!n.Live) return;
             Color c = n.Verdict > 0 ? new Color(0.45f, 0.95f, 0.55f) : n.Verdict < 0 ? new Color(1f, 0.5f, 0.42f) : new Color(1f, 0.86f, 0.4f);
             Color prev = GUI.color;
             GUI.color = new Color(0.04f, 0.06f, 0.09f, 0.78f);
@@ -1676,7 +1936,8 @@ namespace BJJSimulator.Platform
             GUI.color = prev;
             _noticeTitle.normal.textColor = c;
             GUI.Label(new Rect(x, y + 3f, w, 34f), n.Title, _noticeTitle);
-            if (hasNext) GUI.Label(new Rect(x, y + 36f, w, 26f), "次：" + n.Next, _noticeNext);
+            if (hasCause) GUI.Label(new Rect(x, y + 36f, w, 24f), "原因：" + n.Cause, _noticeCause);
+            if (hasNext) GUI.Label(new Rect(x, y + 36f + (hasCause ? 24f : 0f), w, 26f), "次：" + n.Next, _noticeNext);
         }
 
         // ---------------------------------------------------------------------
@@ -1937,7 +2198,8 @@ namespace BJJSimulator.Platform
             if (BJJVirtualKeys.Down(Key.W)) keys |= 64;
             if (BJJVirtualKeys.Down(Key.S)) keys |= 128;
             if (BJJVirtualKeys.Down(Key.R)) keys |= 256;
-            int e = Buffered(keys & ~_pinKeysPrev & ~8, ref _pinPending, ref _pinPendingAt);
+            int freshPin = keys & ~_pinKeysPrev & ~8;
+            int e = Buffered(freshPin, ref _pinPending, ref _pinPendingAt);
             _pinKeysPrev = keys;
 
             // In the tutorial the other side does nothing, and only the lesson's move can be started.
@@ -1950,7 +2212,14 @@ namespace BJJSimulator.Platform
                   : (e & 4) != 0 ? PinBottomAction.Escape(2) : (keys & 8) != 0 ? PinBottomAction.Defend : PinBottomAction.None;
                 if (pinLesson && b.Act == PinBottomAct.Escape)
                     b = _pin.Position == PinLessons[L].Pos ? PinBottomAction.Escape(PinLessons[L].Index) : PinBottomAction.None;
-                if (!PinOps.CanBottom(_pin, b, now)) b = PinBottomAction.None;
+                bool canB = PinOps.CanBottom(_pin, b, now);
+                if (b.Act == PinBottomAct.Escape)
+                {
+                    if (canB) EchoOk(PinOps.ActionName(_pin, b));
+                    else if (freshPin != 0) EchoRefused(PinOps.ActionName(_pin, b), PinOps.WhyNotBottom(_pin, b, now));
+                }
+                else if (freshPin != 0 && b.Act == PinBottomAct.None) EchoRefused("", "");
+                if (!canB) b = PinBottomAction.None;
                 if (b.Act == PinBottomAct.Escape) _pinPending = 0;
             }
             if (humanTop)
@@ -1964,7 +2233,10 @@ namespace BJJSimulator.Platform
                     PinLesson pl = PinLessons[L];
                     t = _pin.Position != pl.Pos ? PinTopAction.None : pl.Kind == 1 ? PinTopAction.Advance(pl.Index) : PinTopAction.Submit(pl.Index);
                 }
-                if (!PinOps.CanTop(_pin, t, now)) t = PinTopAction.None;
+                bool canT = PinOps.CanTop(_pin, t, now);
+                if (canT) EchoOk(PinOps.ActionName(_pin, t));
+                else if (freshPin != 0) EchoRefused(t.Act == PinTopAct.None ? "" : PinOps.ActionName(_pin, t), PinOps.WhyNotTop(_pin, t, now));
+                if (!canT) t = PinTopAction.None;
                 if (t.Act != PinTopAct.None) _pinPending = 0;
             }
 
@@ -2164,6 +2436,9 @@ namespace BJJSimulator.Platform
             Provider.CurrentRole = EffectiveRole();
             BJJVirtualKeys.Retaining = Mode == GameMode.Match && _openGuard && OpenGuardOps.Passing(_og) && _og.Kind == OpenGuardKind.None;
             BJJVirtualKeys.Urgent = UrgentKey();
+            TrackLit(Lifecycle.SelectedRole == PlayerRole.Spectate ? null : BJJVirtualKeys.Urgent);
+            TickEcho();
+            if (Lifecycle.CurrentPhase == LifecyclePhase.Active && Lifecycle.SelectedRole != PlayerRole.Spectate) EchoClosed();
             BJJVirtualKeys.UpdatePad(CurrentInputContext, Provider.SimpleKeysEnabled);
             UpdateAssist();
 
