@@ -29,6 +29,9 @@ namespace BJJSimulator.EditorTools
             PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.runInBackground = true;
 
+            int stale = RemoveStaleTypeDbCopies();
+            if (stale > 0) Debug.Log("BJJWebBuild: removed " + stale + " stale copies from Library/BuildPlayerData");
+
             var opts = new BuildPlayerOptions
             {
                 scenes = new[] { "Assets/Scenes/BJJ.unity" },
@@ -57,6 +60,26 @@ namespace BJJSimulator.EditorTools
             }
             Debug.Log("BJJWebBuild: " + s.result + " — " + (s.totalSize / (1024f * 1024f)).ToString("F1") + " MB, "
                       + s.totalTime.TotalSeconds.ToString("F0") + " s, " + s.totalErrors + " errors → " + outDir);
+        }
+
+        // The project sits in an iCloud-synced folder, and iCloud leaves conflict copies beside the
+        // files Unity rewrites on every build ("TypeDb-All 2.json", "RuntimeInitializeOnLoads 3.json").
+        // Unity reads every TypeDb file in the folder and keeps the FIRST declaration of a class, so
+        // an old copy wins: the scene is written with last week's field list while the player reads
+        // today's. That showed up as "level0 is corrupted" and as fields reading false in WebGL only
+        // (the build log says "TypeDB: Class ... was already registered"). Clear the copies first.
+        public static int RemoveStaleTypeDbCopies()
+        {
+            int n = 0;
+            string root = Path.Combine(Directory.GetCurrentDirectory(), "Library/BuildPlayerData");
+            if (!Directory.Exists(root)) return 0;
+            foreach (string f in Directory.GetFiles(root, "*.json", SearchOption.AllDirectories))
+            {
+                if (!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), @" \d+\.json$")) continue;
+                File.Delete(f);
+                n++;
+            }
+            return n;
         }
 
         public static bool Clean;

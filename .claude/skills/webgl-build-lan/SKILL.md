@@ -42,8 +42,14 @@ description: Unity の WebGL ビルドを作り直し、Mac の LAN 配信（ポ
 ## 注意
 
 - ポート 8765 は別プロジェクトのサーバーが使っている。触らない。
-- ビルドのログに出る `TypeDB: Class … was already registered` は Unity 付属パッケージのもの。
-  ゲームコードの `error CS` が無ければビルドは使える。
+- ビルドのログに `TypeDB: Class … was already registered` が出たら**使えないビルド**。
+  `Library/BuildPlayerData/Player` と `Editor` に iCloud の複製（`TypeDb-All 2.json` など）が残っていて、
+  Unity が古い複製のほうの型定義でシーンを書き出している。症状は起動時の
+  「level0 is corrupted」や、WebGL 版でだけ公開フィールドが初期値にならないこと。
+  `BJJWebBuild.Build()` は始めに複製を消すので、ログの `BJJWebBuild: Succeeded … 0 errors` を確かめる
+  （複製が残っていたときは 2 万件を超える errors になる）。
+- 実行中にコードから入れるだけの公開フィールドには `[System.NonSerialized]` を付ける
+  （シーンに保存する必要がなく、上の事故の影響も受けない）。
 - ヘッドレス Chrome の FPS（20 前後）は実機の目安にならない。実機の重さはユーザーに聞く。
 - GitHub Pages などへの公開は、ユーザーの承認を取ってから。
 - ビルドすると Unity のビルド対象が WebGL に切り替わったままになる。`ProjectSettings.asset` はコミットしない。
