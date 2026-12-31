@@ -518,13 +518,16 @@ namespace BJJSimulator.Platform
                 float sx = i == 0 ? -1f : 1f;
                 char side = i == 0 ? 'L' : 'R';
                 Vector3 standing = V(sx * 0.18f, 0.07f, -0.37f);
-                Vector3 lifted = V(sx * 0.20f, 0.30f, -0.25f);
-                Vector3 landed = V(sx * 0.34f, 0.06f, -0.52f);
+                Vector3 lifted = V(sx > 0f ? 0.10f : -0.20f, 0.30f, -0.25f);
+                // The attacker cuts the corner and lands astride the leg on their
+                // side (+x): that leg ends long between their knees, the other
+                // knee up and wide.
+                Vector3 landed = sx > 0f ? V(0.19f, 0.06f, -0.24f) : V(-0.48f, 0.06f, -0.52f);
                 Vector3 foot = fall < 0.5f ? V3Lerp(standing, lifted, fall * 2f) : V3Lerp(lifted, landed, fall * 2f - 1f);
-                SetLeg(ref u, side, LegReach(u, T, side, foot, V(sx * 0.30f, 0.9f, uz + 0.5f)));
+                SetLeg(ref u, side, LegReach(u, T, side, foot, V(sx > 0f ? 0.18f - 0.16f * fallArc : -0.45f, 0.9f, uz + 0.5f)));
             }
 
-            w.PelvisX = 0.22f * shoot;
+            w.PelvisX = Lerp(0.22f * shoot, 0.12f, Smooth((p - 0.8f) / 0.2f));
             w.PelvisY = Lerp(Lerp(0.86f, 0.56f, lvl), 0.36f, drive) + 0.145f * shoot;
             float wz = Lerp(Lerp(0.37f, 0.30f, lvl), Lerp(-0.02f, -0.74f, fall), drive) + 0.20f * shoot;
             w.PelvisZ = wz;
@@ -540,9 +543,9 @@ namespace BJJSimulator.Platform
                 bool lead = sx < 0f;
                 Vector3 stand = V(sx * 0.17f, 0.07f, Lerp(lead ? 0.33f : 0.45f, lead ? 0.24f : 0.52f, lvl));
                 Vector3 shotFoot = lead ? V(sx * 0.10f, 0.05f, wz + 0.34f) : V(sx * 0.24f, 0.07f, wz + 0.50f);
-                Vector3 endFoot = V(sx * 0.26f, 0.05f, wz + 0.36f);
+                Vector3 endFoot = V(lead ? -0.07f : 0.40f, 0.05f, wz + 0.36f);
                 Vector3 ankle = V3Lerp(V3Lerp(stand, shotFoot, drive), endFoot, fall);
-                Vector3 hint = V(sx * 0.30f, lead ? -0.2f : 0.2f, wz - 0.6f);
+                Vector3 hint = V(Lerp(sx * 0.30f, lead ? -0.07f : 0.42f, fall), lead ? -0.2f : 0.2f, wz - 0.6f);
                 SetLeg(ref w, side, LegReach(w, B, side, ankle, hint, 0.4f * drive));
             }
             LiftClear(ref w, B);

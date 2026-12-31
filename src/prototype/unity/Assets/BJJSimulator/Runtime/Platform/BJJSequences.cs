@@ -308,11 +308,13 @@ namespace BJJSimulator.Platform
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }),
                       Unwrap(Scene(b => { b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); }),
                              Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }))),
-                new P(Scene(b => { Window(b, Technique.ScissorSweep); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; }),
+                // (From here on the tableau is walked by its phase, so the legs are
+                // solved round the opponent at every frame instead of blended.)
+                new P(Finish(FinishKind.ScissorSweep, Phase(0f)),
                       Unwrap(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.6f; b.V.HipAngle = 0.3f; }),
-                             Scene(b => { Window(b, Technique.ScissorSweep); b.V.LeftHand = Grip(GripZone.CollarL); b.V.RightHand = Grip(GripZone.SleeveL); b.V.HipLateral = 0.5f; }))),
-                new P(Finish(FinishKind.ScissorSweep, Phase(0f))),
-                new P(Finish(FinishKind.ScissorSweep, Phase(0.7f)), Through(FinishKind.ScissorSweep, Phase, 0f, 0.7f)),
+                             Finish(FinishKind.ScissorSweep, Phase(0f)))),
+                new P(Finish(FinishKind.ScissorSweep, Phase(0.2f)), Through(FinishKind.ScissorSweep, Phase, 0f, 0.2f)),
+                new P(Finish(FinishKind.ScissorSweep, Phase(0.7f)), Through(FinishKind.ScissorSweep, Phase, 0.2f, 0.7f)),
                 new P(Finish(FinishKind.ScissorSweep, Phase(1f)), Through(FinishKind.ScissorSweep, Phase, 0.7f, 1f)),
             },
             ["side_to_mount"] = Walk2((t, m, d) => BJJPose.ComputeOpponentMountPoses(t, m, d), (0f, 0f), (0.5f, 0f), (1f, 0f)),
