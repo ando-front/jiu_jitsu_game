@@ -201,7 +201,9 @@ namespace BJJSimulator.Platform
             Vector3 collarP = uf.TorsoPos + uf.TorsoRot.MulV(V(0.06f, 0.44f, 0.11f));
             Vector3 collarM = uf.TorsoPos + uf.TorsoRot.MulV(V(-0.06f, 0.44f, 0.11f));
             over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), collarP, e), dp * 0.4f, 0.95f);
-            over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), collarM, e), dp * 0.4f, Lerp(0.3f, 0.95f, e));
+            over.ArmR = LerpArm(
+                ArmReach(over, T, 'R', V3Lerp(SideHipHand, collarM, e), dp * 0.4f, Lerp(0.3f, 0.95f, e), SideHipElbow),
+                ArmReach(over, T, 'R', V3Lerp(SideHipHand, collarM, e), dp * 0.4f, Lerp(0.3f, 0.95f, e)), e);
             BodyFrames of = ComputeBodyFrames(over, T);
             for (int i = 0; i < 2; i++)
             {
@@ -237,7 +239,9 @@ namespace BJJSimulator.Platform
             Vector3 wrist = V3Lerp(V3Lerp(frameHand, V(0.50f, 0.05f, 0.68f), pinned), V(0.54f, 0.05f, 0.46f), cr);
             SetArm(ref under, far, ArmReach(under, B, far, wrist, 0.2f + cr * 0.5f, 0.8f));
             over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), wrist + V(0f, 0.04f, 0f), pinned), 0.2f + cr * 0.3f, 0.95f);
-            over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), wrist + V(-0.05f, 0.05f, -0.05f), threaded), 0.2f + cr * 0.3f, Lerp(0.3f, 0.95f, threaded));
+            over.ArmR = LerpArm(
+                ArmReach(over, T, 'R', V3Lerp(SideHipHand, wrist + V(-0.05f, 0.05f, -0.05f), threaded), 0.2f + cr * 0.3f, Lerp(0.3f, 0.95f, threaded), SideHipElbow),
+                ArmReach(over, T, 'R', V3Lerp(SideHipHand, wrist + V(-0.05f, 0.05f, -0.05f), threaded), 0.2f + cr * 0.3f, Lerp(0.3f, 0.95f, threaded)), threaded);
             return new ScenePoses { Bottom = under, Top = over };
         }
 
@@ -266,7 +270,7 @@ namespace BJJSimulator.Platform
             LiftClear(ref over, T);
             BodyFrames uf = ComputeBodyFrames(under, B);
             over.ArmL = ArmReach(over, T, 'L', V3Lerp(V(0.14f, 0.15f, 0.64f), uf.TorsoPos + uf.TorsoRot.MulV(V(0.05f, 0.44f, 0.11f)), e), 0.1f, 0.95f);
-            over.ArmR = ArmReach(over, T, 'R', V3Lerp(V(0.26f, 0.04f, 0.02f), knee + V(-0.06f, 0.09f, 0.03f), e), 0.1f, Lerp(0.3f, 0.9f, e));
+            over.ArmR = ArmReach(over, T, 'R', V3Lerp(SideHipHand, knee + V(-0.06f, 0.09f, 0.03f), e), 0.1f, Lerp(0.3f, 0.9f, e), SideHipElbow);
             for (int i = 0; i < 2; i++)
             {
                 char side = i == 0 ? 'L' : 'R';
@@ -585,6 +589,7 @@ namespace BJJSimulator.Platform
         // one arm and the same-side foot trapped, the opponent hugged down;
         // 0.3–0.75 = bridge and roll, both bodies turning about their own
         // length; 1 = up on the knees inside their closed guard.
+        const float UpaAbreast = 0.08f;
         public static ScenePoses ComputeUpaPoses(float tMs, float roll = 0f)
         {
             float r = Clamp01(roll);
@@ -602,8 +607,7 @@ namespace BJJSimulator.Platform
 
             // Opponent: pulled flat, rolled onto the back (a turn about the spine
             // is yaw once the body lies along z), ending as a guard player.
-            u.PelvisX = X - 0.085f * orb;
-            u.PelvisY = Lerp(Lerp(0.39f, 0.33f, hug), 0.30f, turn) + bridge * 0.10f - 0.095f * orb - 0.23f * over - 0.045f * hug * (1f - turn);
+            // (Their hips are placed from the escaper's, below: the pair turns as one.)
             float uz = Lerp(0.12f, 0.16f, turn) + 0.025f * orb;
             u.PelvisZ = TopZ(uz);
             u.PelvisPitch = Lerp(Lerp(0.25f, 1.25f, hug), Mathf.PI / 2f + 0.30f, turn);
@@ -614,7 +618,9 @@ namespace BJJSimulator.Platform
             u.HeadYaw = 0f;
             // Escaper: bridge, roll with them, then push up to a kneel.
             w.PelvisX = X + 0.23f * orb;
-            w.PelvisY = Lerp(0.12f, 0.30f, turn) + bridge * 0.14f + rise * 0.13f - 0.035f * orb + 0.115f * over;
+            // (Coming over the top they ride high: the opponent is underneath by then.)
+            w.PelvisY = Lerp(0.12f, 0.30f, turn) + bridge * 0.14f + rise * 0.13f - 0.035f * orb + 0.115f * over +
+                        0.09f * Mathf.Sin(Mathf.PI * Clamp01((turn - 0.35f) / 0.65f));
             float wz = Lerp(0f, -0.20f, turn) + 0.015f * orb + 0.015f * over;
             w.PelvisZ = wz;
             w.PelvisPitch = Lerp(-Mathf.PI / 2f - 0.05f, -0.30f, rise);
@@ -637,15 +643,31 @@ namespace BJJSimulator.Platform
             }
             LiftClear(ref w, B);
             BodyFrames wf = ComputeBodyFrames(w, B);
+            // The opponent's hips ride round the escaper's as the pair turns:
+            // above at the start, alongside half-way, underneath at the end.
+            float th = Mathf.PI * turn;
+            float apart = Lerp(Lerp(0.27f, 0.20f, hug), 0.22f, turn) + UpaAbreast * orb;
+            u.PelvisX = wf.PelvisPos.x - apart * Mathf.Sin(th);
+            u.PelvisY = wf.PelvisPos.y + apart * Mathf.Cos(th);
             for (int i = 0; i < 2; i++)
             {
                 char side = i == 0 ? 'L' : 'R';
-                float s0 = side == 'R' ? 1f : -1f, s1 = -s0; // top rig: R starts on +x
-                Vector3 kneel = V(s0 * 0.30f, KneeOnMat, 0.24f);
-                Vector3 kneelFoot = V(s0 * 0.26f, 0.05f, -0.12f);
-                Vector3 lockKnee = V(X + s1 * 0.30f, wf.PelvisPos.y + 0.16f, wz + 0.10f);
-                Vector3 lockFoot = V(X - s1 * 0.04f, wf.PelvisPos.y + 0.06f, wz - 0.12f);
-                SetLeg(ref u, side, LegAim(u, T, side, V3Lerp(kneel, lockKnee, turn), V3Lerp(kneelFoot, lockFoot, turn), Lerp(0.6f, 0.55f, turn)));
+                float s0 = side == 'R' ? 1f : -1f; // top rig: R starts on +x
+                // Astride on the knees → legs locked behind the escaper's back.
+                // The legs stay astride the escaper's trunk all the way round:
+                // knee and foot are offsets from the escaper's hips, turned with
+                // the roll (the −x knee stays down as the pivot, the +x leg goes
+                // up and over).
+                float lockIn = Smooth((turn - 0.5f) / 0.5f);
+                float kx = s0 * 0.30f, ky = Lerp(KneeOnMat - wf.PelvisPos.y, -0.16f, turn);
+                float fx = Lerp(s0 * 0.26f, -s0 * 0.04f, lockIn), fy = Lerp(0.05f - wf.PelvisPos.y, -0.06f, turn);
+                Vector3 knee = V(wf.PelvisPos.x + kx * Mathf.Cos(th) - ky * Mathf.Sin(th),
+                                 wf.PelvisPos.y + kx * Mathf.Sin(th) + ky * Mathf.Cos(th),
+                                 Lerp(0.24f, wz + 0.10f, turn));
+                Vector3 foot = V(wf.PelvisPos.x + fx * Mathf.Cos(th) - fy * Mathf.Sin(th),
+                                 wf.PelvisPos.y + fx * Mathf.Sin(th) + fy * Mathf.Cos(th),
+                                 Lerp(-0.12f, wz - 0.17f, turn));
+                SetLeg(ref u, side, LegAim(u, T, side, knee, foot, Lerp(0.6f, 0.55f, turn)));
             }
             LiftClear(ref u, T);
 
@@ -665,7 +687,9 @@ namespace BJJSimulator.Platform
                 char side = i == 0 ? 'L' : 'R';
                 float s0 = side == 'R' ? 1f : -1f;
                 Vector3 collar = wf2.TorsoPos + wf2.TorsoRot.MulV(V(-s0 * 0.07f, 0.42f, 0.11f));
-                Vector3 matPost = V(s0 * 0.34f, 0.04f, 0.72f);
+                // The arm on the side they travel to is the trapped one: it stays
+                // hugged to the escaper's chest and cannot post.
+                Vector3 matPost = s0 > 0f ? collar : V(s0 * 0.34f, 0.04f, 0.72f);
                 Vector3 guardGrip = wf2.TorsoPos + wf2.TorsoRot.MulV(V(s0 * 0.08f, 0.40f, 0.12f));
                 SetArm(ref u, side, ArmReach(u, T, side, V3Lerp(V3Lerp(collar, matPost, hug), guardGrip, rise), 0.2f, 0.8f));
             }

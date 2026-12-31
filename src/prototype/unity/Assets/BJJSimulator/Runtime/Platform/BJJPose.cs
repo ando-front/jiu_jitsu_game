@@ -1139,6 +1139,12 @@ namespace BJJSimulator.Platform
         // driving weight down. Static holds — the rig springs ease them in.
         // Ported 1:1 from pose.ts computeSideControl{Bottom,Top}Pose.
 
+        // Where the hip-side hand of a side control plants: on the mat past the
+        // far hip. The elbow of that arm stays up and outside, over the pinned
+        // body — clear of the thigh that comes up from that hip.
+        static readonly Vector3 SideHipHand = new Vector3(0.26f, 0.04f, 0.02f);
+        static readonly Vector3 SideHipElbow = new Vector3(0.50f, 0.40f, 0.05f);
+
         public static BodyPose ComputeSideControlBottomPose(float nowMs)
         {
             float breath = BreathOscillator(nowMs, 0.32f);
@@ -1203,7 +1209,7 @@ namespace BJJSimulator.Platform
             // head-side leg sprawled on the toes. All by world target.
             BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
             ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.14f, 0.15f, 0.64f), 0f, 1f);
-            ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', new Vector3(0.26f, 0.04f, 0.02f), 0f, 0.3f);
+            ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', SideHipHand, 0f, 0.3f, SideHipElbow);
             float px = fr.PelvisPos.x, pz = fr.PelvisPos.z;
             LegPose tucked = LegAim(pose, TopPlacement, 'R', new Vector3(px + 0.18f, KneeOnMat, pz - 0.26f), new Vector3(px - 0.16f, 0.05f, pz - 0.28f), 0.6f);
             LegPose sprawled = LegAim(pose, TopPlacement, 'L', new Vector3(px - 0.30f, 0.10f, pz + 0.17f), new Vector3(px - 0.62f, 0.05f, pz + 0.20f), -0.5f);
@@ -1322,7 +1328,17 @@ namespace BJJSimulator.Platform
             // mat outside the knee it is about to chop.
             bool scissor = bottomIn.Guard == GuardState.Closed && bottomIn.WindowOpen &&
                 bottomIn.HasWindowTechnique && bottomIn.WindowTechnique == Technique.ScissorSweep;
-            if (scissor)
+            // Omoplata entry: the hips have turned out; the near leg swings up
+            // outside the trapped shoulder (foot beside it, knee flared), the
+            // other foot frames on the hip.
+            bool omoplata = bottomIn.Guard == GuardState.Closed && bottomIn.WindowOpen &&
+                bottomIn.HasWindowTechnique && bottomIn.WindowTechnique == Technique.Omoplata;
+            if (omoplata)
+            {
+                b1.LegL = LegReach(b0, BottomPlacement, 'L', tF0.ShoulderR + V(0.13f, 0.06f, -0.02f), V(b0.PelvisX + 0.70f, 0.60f, b0.PelvisZ + 0.10f), 0.3f);
+                b1.LegR = FramedLegOn(b0, tF0, 'R', -1f);
+            }
+            else if (scissor)
             {
                 Vector3 hipsAt = tF0.PelvisPos;
                 b1.LegR = LegReach(b0, BottomPlacement, 'R', hipsAt + V(0.17f, 0.05f, 0.18f), hipsAt + V(-0.34f, 0.16f, 0.22f), -0.1f);

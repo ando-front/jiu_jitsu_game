@@ -237,7 +237,7 @@ namespace BJJSimulator.Platform
 
             // Hands free of the sleeve grips and onto the knees; then the
             // hip-side hand to the mat past the far hip, the other toward the head.
-            u.ArmR = ArmReach(u, T, 'R', Keyed3(a, K, GuardSleeveR(lasso), wf.KneeL + V(0f, 0.04f, 0f), V(0.26f, 0.04f, 0.02f)), 0.1f, Keyed(a, K, 0.3f, 0.9f, 0.3f));
+            u.ArmR = ArmReach(u, T, 'R', Keyed3(a, K, GuardSleeveR(lasso), wf.KneeL + V(0f, 0.04f, 0f), SideHipHand), 0.1f, Keyed(a, K, 0.3f, 0.9f, 0.3f));
             u.ArmL = ArmReach(u, T, 'L', Keyed3(a, K, GuardSleeveL, wf.KneeR + V(0f, 0.04f, 0f), V(0.05f, 0.25f, 0.50f)), 0.1f, Keyed(a, K, 0.3f, 0.9f, 0.9f));
             BodyFrames uf = ComputeBodyFrames(u, T);
             w.ArmL = ArmReach(w, B, 'L', Keyed3(a, K, uf.HandR, V(0.22f, 0.40f, 0.22f), V(0.20f, 0.26f, 0.36f)), 0.25f, Keyed(a, K, 0.9f, 0.4f, 0.8f));
@@ -344,7 +344,7 @@ namespace BJJSimulator.Platform
                     : Keyed3(a, K, sleeve, V(-0.30f, 0.50f, uz + 0.35f), V(-0.32f, 0.04f, uz - 0.32f), V(-0.34f, 0.04f, uz - 0.30f)), 0.1f, 0.3f);
             u.ArmR = ArmReach(u, T, 'R',
                 passing
-                    ? Keyed3(a, K, wf.KneeL + V(0f, 0.06f, 0f), collar, V(0.26f, 0.04f, 0.02f))
+                    ? Keyed3(a, K, wf.KneeL + V(0f, 0.06f, 0f), collar, SideHipHand)
                     : Keyed3(a, K, wf.KneeL + V(0f, 0.06f, 0f), V(0.40f, 0.50f, uz + 0.35f), V(0.42f, 0.04f, uz - 0.32f), V(0.44f, 0.04f, uz - 0.30f)), 0.1f, 0.3f);
             BodyFrames uf2 = ComputeBodyFrames(u, T);
 
