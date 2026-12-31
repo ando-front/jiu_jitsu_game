@@ -1314,6 +1314,22 @@ namespace BJJSimulator.Platform
                 TopLegs(topIn, tY, out LegPose tl, out LegPose tr);
                 t0.LegL = tl; t0.LegR = tr;
             }
+            // Driving a pass through a closed guard, the passer has come up
+            // beside the guard player's hip: the trailing knee tucks in under
+            // their own hips, and the guard player's legs are thrown to the far
+            // side.
+            float passT = (bottomIn.Guard == GuardState.Closed && topIn.HasPass) ? Clamp01(topIn.PassElapsedMs / 400f) : 0f;
+            float passDir = topIn.WeightLateral >= 0f ? 1f : -1f;
+            if (passT != 0f)
+            {
+                char passIn = passDir > 0f ? 'L' : 'R';
+                float kz = t0.PelvisZ + TopPlacement.Origin.z;
+                LegPose tucked = LegAim(t0, TopPlacement, passIn,
+                    V(t0.PelvisX + passDir * 0.10f, KneeOnMat, kz - 0.06f),
+                    V(t0.PelvisX + passDir * 0.10f, 0.04f, kz - 0.42f), 0.6f);
+                if (passIn == 'L') t0.LegL = LerpLeg(t0.LegL, tucked, passT);
+                else t0.LegR = LerpLeg(t0.LegR, tucked, passT);
+            }
 
             BodyFrames tF0 = ComputeBodyFrames(t0, TopPlacement);
             // 0. A locked closed guard wraps the waist where the waist actually
@@ -1359,6 +1375,24 @@ namespace BJJSimulator.Platform
                     b1.LegL = FramedLegOn(b0, tF0, 'L', 1f);
                 if (bottomIn.Guard == GuardState.Closed && bottomIn.RightFoot == FootState.Unlocked && !entryLegs.HasLegR)
                     b1.LegR = FramedLegOn(b0, tF0, 'R', -1f);
+            }
+            if (passT != 0f)
+            {
+                // (The legs go first — they are out of the way before the passer arrives.)
+                float throwT = Clamp01(passT * 2f);
+                BodyPose bLegs = b1;
+                LegPose farLeg = LegAim(bLegs, BottomPlacement, passDir > 0f ? 'R' : 'L', V(-passDir * 0.40f, 0.22f, -0.28f), V(-passDir * 0.55f, 0.06f, -0.58f));
+                LegPose nearLeg = LegAim(bLegs, BottomPlacement, passDir > 0f ? 'L' : 'R', V(-passDir * 0.18f, 0.30f, -0.30f), V(-passDir * 0.36f, 0.08f, -0.60f));
+                if (passDir > 0f)
+                {
+                    b1.LegR = LerpLeg(bLegs.LegR, farLeg, throwT);
+                    b1.LegL = LerpLeg(bLegs.LegL, nearLeg, throwT);
+                }
+                else
+                {
+                    b1.LegL = LerpLeg(bLegs.LegL, farLeg, throwT);
+                    b1.LegR = LerpLeg(bLegs.LegR, nearLeg, throwT);
+                }
             }
             BodyFrames bF0 = ComputeBodyFrames(b1, BottomPlacement);
 

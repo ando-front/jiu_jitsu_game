@@ -199,6 +199,24 @@ namespace BJJSimulator.Platform
                 };
             };
 
+        // A solved path that ends in a given pose: follows `path`, then settles
+        // into `end` over the last part of the move. (For a path solved without
+        // the grips of the pose it leads to — a grip slipping out of reach
+        // mid-way makes the solver switch how it closes the gap, which shows
+        // as a jolt.)
+        static Func<float, float, ScenePoses> Settle(Func<float, float, ScenePoses> path, Func<float, ScenePoses> end) =>
+            (u, tMs) =>
+            {
+                ScenePoses a = path(u, tMs);
+                ScenePoses b = end(tMs);
+                float w = Smooth(Mathf.Max(0f, (u - 0.55f) / 0.45f));
+                return new ScenePoses
+                {
+                    Bottom = ClearOfMat(BJJPose.LerpBodyPose(a.Bottom, b.Bottom, w), BJJPose.BottomPlacement),
+                    Top = ClearOfMat(BJJPose.LerpBodyPose(a.Top, b.Top, w), BJJPose.TopPlacement),
+                };
+            };
+
         static BJJPose.FinishStage Phase(float v) => new BJJPose.FinishStage { Phase = v };
         static BJJPose.FinishStage Lock(float v) => new BJJPose.FinishStage { Lock = v };
         static BJJPose.FinishStage LockTight(float v) => new BJJPose.FinishStage { Lock = 1f, Tight = v };
@@ -350,7 +368,17 @@ namespace BJJSimulator.Platform
                              Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Grip(GripZone.SleeveL); },
                             t => { t.V.LeftHand = Post(BaseZone.Hip); t.V.RightHand = Post(BaseZone.Hip); t.V.WeightForward = -0.4f; }))),
                 new P(Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Reach(GripZone.CollarL); },
-                            t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; })),
+                            t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; }),
+                      // The legs are thrown aside first; only then does the weight come forward and across.
+                      // (The side is committed from the start, so the throw never changes direction.)
+                      Settle((u, tMs) =>
+                             {
+                                 float late = Smooth(Mathf.Max(0f, (u - 0.3f) / 0.7f));
+                                 return Scene(b => { Unlock(b); },
+                                              t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f * u; t.V.WeightForward = -0.4f + 1.0f * late; t.V.WeightLateral = -0.02f - 0.58f * late; })(tMs);
+                             },
+                             Scene(b => { Unlock(b); b.V.LeftHand = Grip(GripZone.SleeveR); b.V.RightHand = Reach(GripZone.CollarL); },
+                                   t => { t.V.HasPass = true; t.V.PassElapsedMs = 800f; t.V.WeightForward = 0.6f; t.V.WeightLateral = -0.6f; }))),
                 new P(Finish(FinishKind.Pass, Phase(0.5f)), Through(FinishKind.Pass, Phase, 0f, 0.5f)),
                 new P(Finish(FinishKind.Pass, Phase(1f)), Through(FinishKind.Pass, Phase, 0.5f, 1f)),
             },

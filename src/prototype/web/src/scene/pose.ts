@@ -2290,7 +2290,8 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
   u.torsoPitch = keyed(a, K, [0.40, 0.45, 0.35, 0.20]);
   u.headPitch = 0.3;
   // The leg on the shoulder, then carried up as the guard player rises.
-  const heldAnkle = keyed3(a, K, [[-0.34, 0.10, 0.16], [-0.34, 0.12, 0.14], [-0.14, 0.34, 0.02], [-0.02, 0.50, -0.22]]);
+  // (Sitting up, it is under the armpit beside the ribs — not through the trunk.)
+  const heldAnkle = keyed3(a, K, [[-0.34, 0.10, 0.16], [-0.34, 0.12, 0.14], [-0.30, 0.42, 0.04], [-0.02, 0.50, -0.22]]);
   u.legL = legReach(u, T, "L", heldAnkle, [-0.5, 0.6, uz + 0.5], 0);
   const farFoot = keyed3(a, K, [[0.34, 0.07, -0.24], [0.62, 0.28, -0.50], [1.02, 0.10, -0.88], [1.16, 0.08, -0.98]]);
   u.legR = legReach(u, T, "R", farFoot, [farFoot[0] * 1.1, 0.75, uz + 0.4], 0);
@@ -4067,12 +4068,26 @@ function solveScenePoses(
   // ride on the kneeling thighs, not half a metre away.
   const close = bottomIn.guard === "CLOSED" ? CLOSED_GUARD_CLOSENESS : 0;
   const tY = tBase.pelvisY - sink;
-  const t0: BodyPose = {
+  const tKneel: BodyPose = {
     ...tBase,
     torsoPitch: tBase.torsoPitch + fold,
     pelvisY: tY,
     pelvisZ: tBase.pelvisZ + close + fold * 0.12,
     ...topLegs(topIn, tY),
+  };
+  // Driving a pass through a closed guard, the passer has come up beside the
+  // guard player's hip: the trailing knee tucks in under their own hips (not
+  // under the body they are passing), and the guard player's legs are being
+  // thrown to the far side.
+  const passT = bottomIn.guard === "CLOSED" && topIn.passElapsedMs !== null ? clamp01(topIn.passElapsedMs / 400) : 0;
+  const passDir = topIn.weightLateral >= 0 ? 1 : -1;
+  const passIn: "L" | "R" = passDir > 0 ? "L" : "R";
+  const t0: BodyPose = passT === 0 ? tKneel : {
+    ...tKneel,
+    [legKey(passIn)]: lerpLeg(tKneel[legKey(passIn)],
+      legAim(tKneel, TOP_PLACEMENT, passIn,
+        [tKneel.pelvisX + passDir * 0.10, KNEE_ON_MAT, tKneel.pelvisZ + TOP_PLACEMENT.origin[2] - 0.06],
+        [tKneel.pelvisX + passDir * 0.10, 0.04, tKneel.pelvisZ + TOP_PLACEMENT.origin[2] - 0.42], 0.6), passT),
   };
 
   // 1. Defender hands plant on the attacker's torso-level anchors. (Cut
@@ -4102,7 +4117,16 @@ function solveScenePoses(
   // on the hip.
   const omoplata = bottomIn.guard === "CLOSED" && bottomIn.windowOpen && bottomIn.windowTechnique === "OMOPLATA";
   const tp = tFrames0.pelvisPos;
-  const b1: BodyPose = scissor ? {
+  // (The legs go first — they are out of the way before the passer arrives.)
+  const throwT = clamp01(passT * 2);
+  const thrown = (b: BodyPose): BodyPose => passT === 0 ? b : {
+    ...b,
+    [legKey(passDir > 0 ? "R" : "L")]: lerpLeg(b[legKey(passDir > 0 ? "R" : "L")],
+      legAim(b, BOTTOM_PLACEMENT, passDir > 0 ? "R" : "L", [-passDir * 0.40, 0.22, -0.28], [-passDir * 0.55, 0.06, -0.58]), throwT),
+    [legKey(passDir > 0 ? "L" : "R")]: lerpLeg(b[legKey(passDir > 0 ? "L" : "R")],
+      legAim(b, BOTTOM_PLACEMENT, passDir > 0 ? "L" : "R", [-passDir * 0.18, 0.30, -0.30], [-passDir * 0.36, 0.08, -0.60]), throwT),
+  };
+  const bLegs: BodyPose = scissor ? {
     ...b0,
     legR: legReach(b0, BOTTOM_PLACEMENT, "R", v3add(tp, [0.17, 0.05, 0.18]), v3add(tp, [-0.34, 0.16, 0.22]), -0.1),
     legL: legReach(b0, BOTTOM_PLACEMENT, "L", [tFrames0.kneeR[0] + 0.17, 0.06, tFrames0.kneeR[2] - 0.34], [tFrames0.kneeR[0] + 0.60, 0.10, tFrames0.kneeR[2] + 0.10], 0.3),
@@ -4115,6 +4139,7 @@ function solveScenePoses(
     ...(frames(bottomIn.leftFootState, entryLegs.legL) ? { legL: framedLegOn(b0, tFrames0, "L", 1) } : {}),
     ...(frames(bottomIn.rightFootState, entryLegs.legR) ? { legR: framedLegOn(b0, tFrames0, "R", -1) } : {}),
   };
+  const b1 = thrown(bLegs);
   const bFrames0 = computeBodyFrames(b1, BOTTOM_PLACEMENT);
 
   const topArmL =

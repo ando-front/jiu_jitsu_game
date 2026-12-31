@@ -399,7 +399,7 @@ namespace BJJSimulator.Platform
                 {
                     new StepData { Caption = "両手を相手の腰に置き、背筋を伸ばして姿勢を作る。", MoveMs = 500f, HoldMs = 1000f, HasVia = false },
                     new StepData { Caption = "腰を押さえたまま後ろに体重をかけ、相手の足をほどかせる。", MoveMs = 750f, HoldMs = 1000f, HasVia = true },
-                    new StepData { Caption = "片膝を立てて前に圧をかけ、相手の脚を片側へ流す。", MoveMs = 750f, HoldMs = 1000f, HasVia = false },
+                    new StepData { Caption = "片膝を立てて前に圧をかけ、相手の脚を片側へ流す。", MoveMs = 1100f, HoldMs = 1000f, HasVia = true },
                     new StepData { Caption = "流した脚を越え、相手の横へ回り込む。", MoveMs = 900f, HoldMs = 300f, HasVia = true },
                     new StepData { Caption = "胸を合わせ、枕と脇を取ってサイドコントロールで抑える。", MoveMs = 700f, HoldMs = 2200f, HasVia = true },
                 },

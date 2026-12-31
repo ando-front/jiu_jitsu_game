@@ -46,6 +46,7 @@ import {
   type TopPoseInput,
 } from "./pose.js";
 
+const smooth = (u: number): number => u * u * (3 - 2 * u);
 const IDLE = { state: "IDLE", target: null } as const;
 const grip = (target: string) => ({ state: "GRIPPED", target }) as const;
 const reach = (target: string) => ({ state: "REACHING", target }) as const;
@@ -92,6 +93,22 @@ function through(
   fixed: FinishStage = {},
 ): (u: number, tMs: number) => ScenePoses {
   return (u, tMs) => computeFinishPoses(kind, 2000 + tMs, { ...fixed, [key]: from + (to - from) * u });
+}
+
+// A solved path that ends in a given pose: follows `path`, then settles into
+// `end` over the last part of the move. (For a path solved without the grips
+// of the pose it leads to — a grip slipping out of reach mid-way makes the
+// solver switch how it closes the gap, which shows as a jolt.)
+function settle(path: (u: number, tMs: number) => ScenePoses, end: (tMs: number) => ScenePoses): (u: number, tMs: number) => ScenePoses {
+  return (u, tMs) => {
+    const a = path(u, tMs);
+    const b = end(tMs);
+    const w = smooth(Math.max(0, (u - 0.55) / 0.45));
+    return {
+      bottom: clearOfMat(lerpBodyPose(a.bottom, b.bottom, w), BOTTOM_PLACEMENT),
+      top: clearOfMat(lerpBodyPose(a.top, b.top, w), TOP_PLACEMENT),
+    };
+  };
 }
 
 // A closed guard coming open: the legs swing out round the opponent's flanks
@@ -524,7 +541,15 @@ export const SEQUENCES: readonly TechniqueSequence[] = Object.freeze([
         scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 }),
         { via: unwrap(scene(SLEEVES, { counterWindowOpen: true, leftHand: grip("HIP"), rightHand: grip("HIP") }), scene({ ...UNLOCKED, ...SLEEVES }, { leftHand: grip("HIP"), rightHand: grip("HIP"), weightForward: -0.4 })) }),
       step("片膝を立てて前に圧をかけ、相手の脚を片側へ流す。",
-        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: reach("COLLAR_L") }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })),
+        scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: reach("COLLAR_L") }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 }),
+        // The legs are thrown aside first; only then does the weight come forward and across.
+        // (The side is committed from the start, so the throw never changes direction.)
+        { moveMs: 1100, via: settle(
+          (u, t) => {
+            const late = smooth(Math.max(0, (u - 0.3) / 0.7));
+            return scene(UNLOCKED, { passElapsedMs: 800 * u, weightForward: -0.4 + 1.0 * late, weightLateral: -0.02 - 0.58 * late })(t);
+          },
+          scene({ ...UNLOCKED, leftHand: grip("SLEEVE_R"), rightHand: reach("COLLAR_L") }, { passElapsedMs: 800, weightForward: 0.6, weightLateral: -0.6 })) }),
       step("流した脚を越え、相手の横へ回り込む。",
         finish("PASS", { phase: 0.5 }), { moveMs: 900, via: through("PASS", "phase", 0, 0.5), holdMs: 300 }),
       step("胸を合わせ、枕と脇を取ってサイドコントロールで抑える。",
@@ -549,7 +574,6 @@ export type SequenceSample = Readonly<{
   moving: boolean;
 }>;
 
-const smooth = (u: number): number => u * u * (3 - 2 * u);
 
 // Blending joint angles between two very different key poses (a half-turn,
 // a roll) can swing a knee or foot through the mat mid-way. A body cannot do
