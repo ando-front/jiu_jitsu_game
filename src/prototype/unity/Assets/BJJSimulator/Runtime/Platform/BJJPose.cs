@@ -585,6 +585,7 @@ namespace BJJSimulator.Platform
 
         // ---- Bottom / Top pose ------------------------------------------------
 
+        const float HipEscapeBack = 0.25f;
         public static BodyPose ComputeBottomPose(BottomPoseInputs input)
         {
             float fatigue = Clamp01(1f - input.Stamina);
@@ -620,7 +621,9 @@ namespace BJJSimulator.Platform
                 PelvisX = input.HipLateral * 0.20f + sway * 0.012f,
                 PelvisY = 0.16f + (legsLocked ? 0.16f : 0f) + Mathf.Abs(input.HipPush) * 0.03f + coil * 0.04f +
                           (entry.HasPelvisY ? entry.PelvisY : 0f),
-                PelvisZ = input.HipPush * 0.42f + sway2 * 0.008f,
+                // A hip escape goes out *and away*: the hips cannot slide sideways
+                // into the kneeling opponent's knee.
+                PelvisZ = input.HipPush * 0.42f + sway2 * 0.008f + Mathf.Abs(input.HipLateral) * HipEscapeBack,
                 PelvisPitch = -Mathf.PI / 2f + (legsLocked ? SupineLockedPitch : SupineUnlockedPitch) +
                               openShield * OpenGuardPelvisPitch + (entry.HasPelvisPitch ? entry.PelvisPitch : 0f),
                 PelvisYaw = input.HipAngle + (entry.HasPelvisYaw ? entry.PelvisYaw : 0f) + shuffleYaw,
@@ -1136,6 +1139,12 @@ namespace BJJSimulator.Platform
         // driving weight down. Static holds — the rig springs ease them in.
         // Ported 1:1 from pose.ts computeSideControl{Bottom,Top}Pose.
 
+        // Where the hip-side hand of a side control plants: on the mat past the
+        // far hip. The elbow of that arm stays up and outside, over the pinned
+        // body — clear of the thigh that comes up from that hip.
+        static readonly Vector3 SideHipHand = new Vector3(0.26f, 0.04f, 0.02f);
+        static readonly Vector3 SideHipElbow = new Vector3(0.50f, 0.40f, 0.05f);
+
         public static BodyPose ComputeSideControlBottomPose(float nowMs)
         {
             float breath = BreathOscillator(nowMs, 0.32f);
@@ -1200,7 +1209,7 @@ namespace BJJSimulator.Platform
             // head-side leg sprawled on the toes. All by world target.
             BodyFrames fr = ComputeBodyFrames(pose, TopPlacement);
             ArmPose crossFace = ArmReach(pose, TopPlacement, 'L', new Vector3(0.14f, 0.15f, 0.64f), 0f, 1f);
-            ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', new Vector3(0.26f, 0.04f, 0.02f), 0f, 0.3f);
+            ArmPose hipBlock = ArmReach(pose, TopPlacement, 'R', SideHipHand, 0f, 0.3f, SideHipElbow);
             float px = fr.PelvisPos.x, pz = fr.PelvisPos.z;
             LegPose tucked = LegAim(pose, TopPlacement, 'R', new Vector3(px + 0.18f, KneeOnMat, pz - 0.26f), new Vector3(px - 0.16f, 0.05f, pz - 0.28f), 0.6f);
             LegPose sprawled = LegAim(pose, TopPlacement, 'L', new Vector3(px - 0.30f, 0.10f, pz + 0.17f), new Vector3(px - 0.62f, 0.05f, pz + 0.20f), -0.5f);
@@ -1305,6 +1314,22 @@ namespace BJJSimulator.Platform
                 TopLegs(topIn, tY, out LegPose tl, out LegPose tr);
                 t0.LegL = tl; t0.LegR = tr;
             }
+            // Driving a pass through a closed guard, the passer has come up
+            // beside the guard player's hip: the trailing knee tucks in under
+            // their own hips, and the guard player's legs are thrown to the far
+            // side.
+            float passT = (bottomIn.Guard == GuardState.Closed && topIn.HasPass) ? Clamp01(topIn.PassElapsedMs / 400f) : 0f;
+            float passDir = topIn.WeightLateral >= 0f ? 1f : -1f;
+            if (passT != 0f)
+            {
+                char passIn = passDir > 0f ? 'L' : 'R';
+                float kz = t0.PelvisZ + TopPlacement.Origin.z;
+                LegPose tucked = LegAim(t0, TopPlacement, passIn,
+                    V(t0.PelvisX + passDir * 0.10f, KneeOnMat, kz - 0.06f),
+                    V(t0.PelvisX + passDir * 0.10f, 0.04f, kz - 0.42f), 0.6f);
+                if (passIn == 'L') t0.LegL = LerpLeg(t0.LegL, tucked, passT);
+                else t0.LegR = LerpLeg(t0.LegR, tucked, passT);
+            }
 
             BodyFrames tF0 = ComputeBodyFrames(t0, TopPlacement);
             // 0. A locked closed guard wraps the waist where the waist actually
@@ -1314,10 +1339,60 @@ namespace BJJSimulator.Platform
             bool wrap = bottomIn.Guard == GuardState.Closed && !bottomIn.WindowOpen &&
                 bottomIn.LeftFoot == FootState.Locked && bottomIn.RightFoot == FootState.Locked;
             BodyPose b1 = b0;
-            if (wrap)
+            // Scissor entry: one shin across the belly (knee out past the far
+            // flank, foot hooked on the near hip), the other leg laid along the
+            // mat outside the knee it is about to chop.
+            bool scissor = bottomIn.Guard == GuardState.Closed && bottomIn.WindowOpen &&
+                bottomIn.HasWindowTechnique && bottomIn.WindowTechnique == Technique.ScissorSweep;
+            // Omoplata entry: the hips have turned out; the near leg swings up
+            // outside the trapped shoulder (foot beside it, knee flared), the
+            // other foot frames on the hip.
+            bool omoplata = bottomIn.Guard == GuardState.Closed && bottomIn.WindowOpen &&
+                bottomIn.HasWindowTechnique && bottomIn.WindowTechnique == Technique.Omoplata;
+            if (omoplata)
             {
-                b1.LegL = LockedLegAround(b0, tF0, 'L', 1f);
-                b1.LegR = LockedLegAround(b0, tF0, 'R', -1f);
+                b1.LegL = LegReach(b0, BottomPlacement, 'L', tF0.ShoulderR + V(0.13f, 0.06f, -0.02f), V(b0.PelvisX + 0.70f, 0.60f, b0.PelvisZ + 0.10f), 0.3f);
+                b1.LegR = FramedLegOn(b0, tF0, 'R', -1f);
+            }
+            else if (scissor)
+            {
+                Vector3 hipsAt = tF0.PelvisPos;
+                b1.LegR = LegReach(b0, BottomPlacement, 'R', hipsAt + V(0.17f, 0.05f, 0.18f), hipsAt + V(-0.34f, 0.16f, 0.22f), -0.1f);
+                b1.LegL = LegReach(b0, BottomPlacement, 'L', V(tF0.KneeR.x + 0.17f, 0.06f, tF0.KneeR.z - 0.34f), V(tF0.KneeR.x + 0.60f, 0.10f, tF0.KneeR.z + 0.10f), 0.3f);
+            }
+            else
+            {
+                if (wrap)
+                {
+                    b1.LegL = LockedLegAround(b0, tF0, 'L', 1f);
+                    b1.LegR = LockedLegAround(b0, tF0, 'R', -1f);
+                }
+                // An opened guard frames on the hips where the hips actually are.
+                // (A window entry that reshapes a leg keeps its own shape.)
+                WindowEntry entryLegs = (bottomIn.WindowOpen && bottomIn.HasWindowTechnique)
+                    ? WindowEntryFor(bottomIn.WindowTechnique) : new WindowEntry();
+                if (bottomIn.Guard == GuardState.Closed && bottomIn.LeftFoot == FootState.Unlocked && !entryLegs.HasLegL)
+                    b1.LegL = FramedLegOn(b0, tF0, 'L', 1f);
+                if (bottomIn.Guard == GuardState.Closed && bottomIn.RightFoot == FootState.Unlocked && !entryLegs.HasLegR)
+                    b1.LegR = FramedLegOn(b0, tF0, 'R', -1f);
+            }
+            if (passT != 0f)
+            {
+                // (The legs go first — they are out of the way before the passer arrives.)
+                float throwT = Clamp01(passT * 2f);
+                BodyPose bLegs = b1;
+                LegPose farLeg = LegAim(bLegs, BottomPlacement, passDir > 0f ? 'R' : 'L', V(-passDir * 0.40f, 0.22f, -0.28f), V(-passDir * 0.55f, 0.06f, -0.58f));
+                LegPose nearLeg = LegAim(bLegs, BottomPlacement, passDir > 0f ? 'L' : 'R', V(-passDir * 0.18f, 0.30f, -0.30f), V(-passDir * 0.36f, 0.08f, -0.60f));
+                if (passDir > 0f)
+                {
+                    b1.LegR = LerpLeg(bLegs.LegR, farLeg, throwT);
+                    b1.LegL = LerpLeg(bLegs.LegL, nearLeg, throwT);
+                }
+                else
+                {
+                    b1.LegL = LerpLeg(bLegs.LegL, farLeg, throwT);
+                    b1.LegR = LerpLeg(bLegs.LegR, nearLeg, throwT);
+                }
             }
             BodyFrames bF0 = ComputeBodyFrames(b1, BottomPlacement);
 
@@ -1435,6 +1510,15 @@ namespace BJJSimulator.Platform
             return LegFromWorld(fr, sx, kneeW, footW, hip, flex);
         }
 
+        // Where LegAim puts the knee and the ankle (world).
+        static void AimPoints(BodyPose pose, RigPlacement place, char side, Vector3 knee, Vector3 ankle, out Vector3 kneeW, out Vector3 footW)
+        {
+            BodyFrames fr = ComputeBodyFrames(pose, place);
+            Vector3 hip = HipWorld(fr, side == 'L' ? -1f : 1f);
+            kneeW = hip + V3Norm(knee - hip) * Thigh;
+            footW = kneeW + V3Norm(ankle - kneeW) * Shin;
+        }
+
         // Reach: two-bone IK that plants the ankle on `ankle` (clamped to the
         // leg's length), the knee bending toward `kneeHint`.
         public static LegPose LegReach(BodyPose pose, RigPlacement place, char side, Vector3 ankle, Vector3 kneeHint, float flex = 0f)
@@ -1521,6 +1605,18 @@ namespace BJJSimulator.Platform
             Vector3 ankle = waist + top.PelvisRot.MulV(V(sx * LockApart, 0.005f, -LockBehind));
             Vector3 hint = waist + top.PelvisRot.MulV(V(sx * 0.60f, 0.275f, 0.10f));
             return LegReach(b0, BottomPlacement, side, ankle, hint, 0.55f);
+        }
+        // An opened closed guard frames on the opponent's hips where the hips
+        // actually are: the sole on the front of the hip bone, the knee flared
+        // out and up. (The canned unlocked directions are right for a centred
+        // pair only.)
+        const float FrameHipX = 0.10f;     // each foot this far out from the opponent's midline
+        const float FrameHipFront = 0.16f; // trunk half-depth + foot half-thickness
+        static LegPose FramedLegOn(BodyPose b0, BodyFrames top, char side, float sx)
+        {
+            Vector3 ankle = top.PelvisPos + top.PelvisRot.MulV(V(sx * FrameHipX, 0.02f, FrameHipFront));
+            Vector3 hint = V(b0.PelvisX + sx * 0.45f, 1.20f, b0.PelvisZ + 0.05f);
+            return LegReach(b0, BottomPlacement, side, ankle, hint, -0.35f);
         }
         static float Smooth(float u) { float c = Clamp01(u); return c * c * (3f - 2f * c); }
 
@@ -1700,25 +1796,52 @@ namespace BJJSimulator.Platform
                     top.TorsoPitch = Ramp(0.55f, 0f, phase);
                     top.HeadPitch = 0.15f;
                     char lower = sg > 0f ? 'R' : 'L', upper = sg > 0f ? 'L' : 'R';
-                    LegPose lowLeg = LegAim(top, T, lower, V(sg * 0.30f, 0.07f, -0.02f), V(sg * 0.05f, 0.05f, -0.20f));
+                    // (They start on both knees and are cut over: the legs go with `phase`.)
+                    Vector3 kneelLow = V(sg * 0.36f, 0.06f, -0.02f);
+                    // The upper knee swings over the attacker's hips, not through them.
+                    // It leaves the mat only once the attacker's shin leg has come out.
+                    float lift = Smooth((phase - 0.55f) / 0.45f);
+                    float over = 0.22f * Mathf.Sin(Mathf.PI * lift);
+                    LegPose lowLeg = LegAim(top, T, lower, V3Lerp(kneelLow, V(sg * 0.30f, 0.07f, -0.02f), phase), V3Lerp(V(sg * 0.31f, 0.04f, -0.38f), V(sg * 0.05f, 0.05f, -0.20f), phase));
                     if (lower == 'L') top.LegL = lowLeg; else top.LegR = lowLeg;
-                    LegPose upLeg = LegAim(top, T, upper, V(sg * 0.22f, 0.30f, 0.04f), V(sg * -0.02f, 0.22f, -0.20f));
+                    LegPose upLeg = LegAim(top, T, upper,
+                        V3Lerp(V(sg * -0.07f, 0.06f, -0.02f), V(sg * 0.22f, 0.30f, 0.04f), lift) + V(0f, over, -over * 0.5f),
+                        V3Lerp(V(sg * -0.03f, 0.04f, -0.38f), V(sg * -0.02f, 0.22f, -0.20f), lift) + V(0f, over * 0.5f, 0f));
                     if (upper == 'L') top.LegL = upLeg; else top.LegR = upLeg;
                     ArmPose lowArm = ArmReach(top, T, lower, V(sg * 0.95f, 0.04f, -0.05f), 0.2f, 0f);
                     if (lower == 'L') top.ArmL = lowArm; else top.ArmR = lowArm;
                     ArmPose upArm = ArmReach(top, T, upper, V(sg * 0.55f, 0.05f, 0.25f), 0.2f, 0f);
                     if (upper == 'L') top.ArmL = upArm; else top.ArmR = upArm;
-                    bottom.PelvisX = sg * 0.005f;
+                    // (Hips out to the side and back while the legs are still the
+                    // scissor; they come under as the attacker follows the opponent over.)
+                    float cut = Clamp01(phase / 0.7f);
+                    float under = Smooth((phase - 0.45f) / 0.55f);
+                    bottom.PelvisX = sg * Lerp(0.10f, 0.005f, under);
                     bottom.PelvisY = 0.15f;
-                    bottom.PelvisZ = 0.04f;
+                    bottom.PelvisZ = Lerp(0.14f, 0.04f, under);
                     bottom.PelvisPitch = -Mathf.PI / 2f + Ramp(0.30f, 1.00f, phase);
                     bottom.PelvisYaw = -sg * 0.55f;
                     bottom.TorsoPitch = 0.25f;
                     bottom.HeadPitch = 0.35f;
                     char near = sg > 0f ? 'L' : 'R', far = sg > 0f ? 'R' : 'L';
-                    LegPose nearLeg = LegAim(bottom, B, near, V(sg * Ramp(0.505f, 0.53f, phase), Ramp(0.35f, 0.38f, phase), Ramp(-0.07f, 0.05f, phase)), V(sg * 0.35f, 0.13f, 0.20f));
+                    // Before the cut the legs are still the scissor: the far shin
+                    // across the belly, the near leg along the mat outside the knee
+                    // it chops. The feet and knees travel in world space, so the legs
+                    // go round the opponent instead of through them: the shin leg
+                    // comes back round the front of the knee it was above, then out
+                    // to post.
+                    Vector3 tp = ComputeBodyFrames(top, T).PelvisPos;
+                    Vector3 upKnee, upFoot;
+                    AimPoints(bottom, B, near, V(sg * Ramp(0.505f, 0.53f, phase), Ramp(0.35f, 0.38f, phase), Ramp(-0.07f, 0.05f, phase)), V(sg * 0.35f, 0.13f, 0.20f), out upKnee, out upFoot);
+                    LegPose nearLeg = LegReach(bottom, B, near,
+                        V3Lerp(V(kneelLow.x + sg * 0.17f, 0.06f, -0.36f), upFoot, cut),
+                        V3Lerp(V(kneelLow.x + sg * 0.60f, 0.10f, 0.08f), upKnee, cut), Lerp(0.3f, 0f, cut));
                     if (near == 'L') bottom.LegL = nearLeg; else bottom.LegR = nearLeg;
-                    LegPose farLeg = LegReach(bottom, B, far, V(-sg * 0.28f, 0.05f, -0.42f), V(-sg * 0.35f, 0.45f, -0.25f));
+                    Vector3 farWay = V(-sg * 0.27f, 0.10f, 0.04f), farWayHint = V(-sg * 0.45f, 0.42f, 0.25f);
+                    LegPose farLeg = LegReach(bottom, B, far,
+                        cut < 0.5f ? V3Lerp(tp + V(sg * 0.17f, 0.05f, 0.18f), farWay, cut * 2f) : V3Lerp(farWay, V(-sg * 0.28f, 0.05f, -0.42f), cut * 2f - 1f),
+                        cut < 0.5f ? V3Lerp(tp + V(-sg * 0.34f, 0.16f, 0.22f), farWayHint, cut * 2f) : V3Lerp(farWayHint, V(-sg * 0.35f, 0.45f, -0.25f), cut * 2f - 1f),
+                        Lerp(-0.1f, 0f, cut));
                     if (far == 'L') bottom.LegL = farLeg; else bottom.LegR = farLeg;
                     BodyFrames tf = ComputeBodyFrames(top, T);
                     Vector3 chest = tf.TorsoPos + tf.TorsoRot.MulV(V(0f, 0.28f, 0.12f));

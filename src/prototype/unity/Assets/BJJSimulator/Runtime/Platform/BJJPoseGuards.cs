@@ -120,7 +120,7 @@ namespace BJJSimulator.Platform
             u.PelvisRoll = Keyed(a, K, 0f, -0.15f, -0.30f, -0.20f);
             u.TorsoPitch = Keyed(a, K, 0.40f, 0.45f, 0.35f, 0.20f);
             u.HeadPitch = 0.3f;
-            Vector3 heldAnkle = Keyed3(a, K, V(-0.34f, 0.10f, 0.16f), V(-0.34f, 0.12f, 0.14f), V(-0.14f, 0.34f, 0.02f), V(-0.02f, 0.50f, -0.22f));
+            Vector3 heldAnkle = Keyed3(a, K, V(-0.34f, 0.10f, 0.16f), V(-0.34f, 0.12f, 0.14f), V(-0.30f, 0.42f, 0.04f), V(-0.02f, 0.50f, -0.22f));
             u.LegL = LegReach(u, T, 'L', heldAnkle, V(-0.5f, 0.6f, uz + 0.5f), 0f);
             Vector3 farFoot = Keyed3(a, K, V(0.34f, 0.07f, -0.24f), V(0.62f, 0.28f, -0.50f), V(1.02f, 0.10f, -0.88f), V(1.16f, 0.08f, -0.98f));
             u.LegR = LegReach(u, T, 'R', farFoot, V(farFoot.x * 1.1f, 0.75f, uz + 0.4f), 0f);

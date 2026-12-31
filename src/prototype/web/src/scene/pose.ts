@@ -653,6 +653,7 @@ function windowEntry(tech: Technique): WindowEntry {
 
 // -----------------------------------------------------------------------------
 
+const HIP_ESCAPE_BACK = 0.25;
 export function computeBottomPose(input: BottomPoseInput): BodyPose {
   const fatigue = clamp01(1 - input.stamina);
   // Breathing speeds up as stamina drains (§5.4's "呼吸が重い" zone). Two
@@ -726,7 +727,9 @@ export function computeBottomPose(input: BottomPoseInput): BodyPose {
     pelvisY:
       0.16 + (legsLocked ? 0.16 : 0) + Math.abs(input.hipPush) * 0.03 + coil * 0.04 +
       (entry.pelvisY ?? 0),
-    pelvisZ: input.hipPush * 0.42 + sway2 * 0.008,
+    // A hip escape goes out *and away*: the hips cannot slide sideways into
+    // the kneeling opponent's knee.
+    pelvisZ: input.hipPush * 0.42 + sway2 * 0.008 + Math.abs(input.hipLateral) * HIP_ESCAPE_BACK,
     // Supine: −π/2 lays the body flat with the chest facing up and (after
     // the rig's yaw flip) the head toward the camera; the small addition
     // keeps the shoulders just off the mat.
@@ -951,6 +954,14 @@ function legAim(pose: BodyPose, place: RigPlacement, side: "L" | "R", knee: V3, 
   const kneeW = v3add(hip, v3scale(v3norm(v3sub(knee, hip)), RIG_DIMS.thigh));
   const footW = v3add(kneeW, v3scale(v3norm(v3sub(ankle, kneeW)), RIG_DIMS.shin));
   return legFromWorld(fr, sx, kneeW, footW, hip, flex);
+}
+
+// Where legAim puts the knee and the ankle (world).
+function aimPoints(pose: BodyPose, place: RigPlacement, side: "L" | "R", knee: V3, ankle: V3): { knee: V3; foot: V3 } {
+  const fr = computeBodyFrames(pose, place);
+  const hip = hipWorld(fr, side === "L" ? -1 : 1);
+  const kneeW = v3add(hip, v3scale(v3norm(v3sub(knee, hip)), RIG_DIMS.thigh));
+  return { knee: kneeW, foot: v3add(kneeW, v3scale(v3norm(v3sub(ankle, kneeW)), RIG_DIMS.shin)) };
 }
 
 // Reach: two-bone IK that plants the ankle on `ankle` (clamped to the leg's
@@ -1184,15 +1195,27 @@ export function computeFinishPoses(kind: FinishKind, tMs: number, stage: FinishS
       // knees drawn up.
       const lower: "L" | "R" = s > 0 ? "R" : "L";
       const upper: "L" | "R" = s > 0 ? "L" : "R";
+      // (They start on both knees and are cut over: the legs go with `phase`.)
+      const kneelLow: V3 = [s * 0.36, 0.06, -0.02];
+      // The upper knee swings over the attacker's hips, not through them.
+      // It leaves the mat only once the attacker's shin leg has come out.
+      const lift = ease((phase - 0.55) / 0.45);
+      const over = 0.22 * Math.sin(Math.PI * lift);
       top[lower === "L" ? "legL" : "legR"] =
-        legAim(top, T, lower, [s * 0.30, 0.07, -0.02], [s * 0.05, 0.05, -0.20]);
+        legAim(top, T, lower, mix3(kneelLow, [s * 0.30, 0.07, -0.02], phase), mix3([s * 0.31, 0.04, -0.38], [s * 0.05, 0.05, -0.20], phase));
       top[upper === "L" ? "legL" : "legR"] =
-        legAim(top, T, upper, [s * 0.22, 0.30, 0.04], [s * -0.02, 0.22, -0.20]);
+        legAim(top, T, upper,
+          v3add(mix3([s * -0.07, 0.06, -0.02], [s * 0.22, 0.30, 0.04], lift), [0, over, -over * 0.5]),
+          v3add(mix3([s * -0.03, 0.04, -0.38], [s * -0.02, 0.22, -0.20], lift), [0, over * 0.5, 0]));
       top[lower === "L" ? "armL" : "armR"] = armReach(top, T, lower, [s * 0.95, 0.04, -0.05], 0.2, 0);
       top[upper === "L" ? "armL" : "armR"] = armReach(top, T, upper, [s * 0.55, 0.05, 0.25], 0.2, 0);
-      bottom.pelvisX = s * 0.005;
+      // (Hips out to the side and back while the legs are still the scissor;
+      // they come under as the attacker follows the opponent over.)
+      const cut = clamp01(phase / 0.7);
+      const under = ease((phase - 0.45) / 0.55);
+      bottom.pelvisX = s * mix(0.10, 0.005, under);
       bottom.pelvisY = 0.15;
-      bottom.pelvisZ = 0.04;
+      bottom.pelvisZ = mix(0.14, 0.04, under);
       bottom.pelvisPitch = -Math.PI / 2 + ramp(0.30, 1.00);
       bottom.pelvisYaw = -s * 0.55;
       bottom.torsoPitch = 0.25;
@@ -1200,10 +1223,23 @@ export function computeFinishPoses(kind: FinishKind, tMs: number, stage: FinishS
       // Near knee slides over the hips to take the top; far foot posts.
       const near: "L" | "R" = s > 0 ? "L" : "R";
       const far: "L" | "R" = s > 0 ? "R" : "L";
-      bottom[near === "L" ? "legL" : "legR"] =
-        legAim(bottom, B, near, [s * ramp(0.505, 0.53), ramp(0.35, 0.38), ramp(-0.07, 0.05)], [s * 0.35, 0.13, 0.20]);
-      bottom[far === "L" ? "legL" : "legR"] =
-        legReach(bottom, B, far, [-s * 0.28, 0.05, -0.42], [-s * 0.35, 0.45, -0.25]);
+      // Before the cut the legs are still the scissor: the far shin across the
+      // belly, the near leg along the mat outside the knee it chops.
+      // The feet and knees travel in world space, so the legs go round the
+      // opponent instead of through them: the shin leg comes back round the
+      // front of the knee it was above, then out to post.
+      const tp = computeBodyFrames(top, T).pelvisPos;
+      const up = aimPoints(bottom, B, near, [s * ramp(0.505, 0.53), ramp(0.35, 0.38), ramp(-0.07, 0.05)], [s * 0.35, 0.13, 0.20]);
+      bottom[near === "L" ? "legL" : "legR"] = legReach(bottom, B, near,
+        mix3([kneelLow[0] + s * 0.17, 0.06, -0.36], up.foot, cut),
+        mix3([kneelLow[0] + s * 0.60, 0.10, 0.08], up.knee, cut), mix(0.3, 0, cut));
+      bottom[far === "L" ? "legL" : "legR"] = legReach(bottom, B, far,
+        cut < 0.5
+          ? mix3(v3add(tp, [s * 0.17, 0.05, 0.18]), [-s * 0.27, 0.10, 0.04], cut * 2)
+          : mix3([-s * 0.27, 0.10, 0.04], [-s * 0.28, 0.05, -0.42], cut * 2 - 1),
+        cut < 0.5
+          ? mix3(v3add(tp, [-s * 0.34, 0.16, 0.22]), [-s * 0.45, 0.42, 0.25], cut * 2)
+          : mix3([-s * 0.45, 0.42, 0.25], [-s * 0.35, 0.45, -0.25], cut * 2 - 1), mix(-0.1, 0, cut));
       const tf = computeBodyFrames(top, T);
       const chest = v3add(tf.torsoPos, m3MulV(tf.torsoRot, [0, 0.28, 0.12]));
       bottom.armL = armReach(bottom, B, "L", v3add(chest, [0.06, 0.03, 0]), 0.3, 0.9);
@@ -1606,7 +1642,9 @@ export function computeOpponentMountPoses(tMs: number, mount = 1, deep = 0): Sce
   const uf = computeBodyFrames(under, B);
   const collarAt = (x: number): V3 => v3add(uf.torsoPos, m3MulV(uf.torsoRot, [x, 0.44, 0.11]));
   over.armL = armReach(over, T, "L", mix3([0.14, 0.15, 0.64], collarAt(0.06), e), dp * 0.4, 0.95);
-  over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], collarAt(-0.06), e), dp * 0.4, mix(0.3, 0.95, e));
+  over.armR = lerpArm(
+    armReach(over, T, "R", mix3(SIDE_HIP_HAND, collarAt(-0.06), e), dp * 0.4, mix(0.3, 0.95, e), SIDE_HIP_ELBOW),
+    armReach(over, T, "R", mix3(SIDE_HIP_HAND, collarAt(-0.06), e), dp * 0.4, mix(0.3, 0.95, e)), e);
   // Underneath: the frames move from the chest to the hips, then push at
   // the elbows as the choke comes on.
   const of = computeBodyFrames(over, T);
@@ -1645,7 +1683,9 @@ export function computeAmericanaPoses(tMs: number, pin = 0, crank = 0): ScenePos
   // Head-side hand pins that wrist; hip-side hand threads under the upper
   // arm and takes its own wrist.
   over.armL = armReach(over, T, "L", mix3([0.14, 0.15, 0.64], v3add(wrist, [0, 0.04, 0]), pinned), 0.2 + cr * 0.3, 0.95);
-  over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], v3add(wrist, [-0.05, 0.05, -0.05]), threaded), 0.2 + cr * 0.3, mix(0.3, 0.95, threaded));
+  over.armR = lerpArm(
+    armReach(over, T, "R", mix3(SIDE_HIP_HAND, v3add(wrist, [-0.05, 0.05, -0.05]), threaded), 0.2 + cr * 0.3, mix(0.3, 0.95, threaded), SIDE_HIP_ELBOW),
+    armReach(over, T, "R", mix3(SIDE_HIP_HAND, v3add(wrist, [-0.05, 0.05, -0.05]), threaded), 0.2 + cr * 0.3, mix(0.3, 0.95, threaded)), threaded);
   return { bottom: under, top: over };
 }
 
@@ -1679,7 +1719,7 @@ export function computeKneeOnBellyPoses(tMs: number, kob = 1): ScenePoses {
   // (the far knee is out of reach from up here).
   const uf = computeBodyFrames(under, B);
   over.armL = armReach(over, T, "L", mix3([0.14, 0.15, 0.64], v3add(uf.torsoPos, m3MulV(uf.torsoRot, [0.05, 0.44, 0.11])), e), 0.1, 0.95);
-  over.armR = armReach(over, T, "R", mix3([0.26, 0.04, 0.02], v3add(knee, [-0.06, 0.09, 0.03]), e), 0.1, mix(0.3, 0.9, e));
+  over.armR = armReach(over, T, "R", mix3(SIDE_HIP_HAND, v3add(knee, [-0.06, 0.09, 0.03]), e), 0.1, mix(0.3, 0.9, e), SIDE_HIP_ELBOW);
   // Underneath: hands come to the knee on the belly to push it off.
   for (const side of ["L", "R"] as const) {
     const solved = armReach(under, B, side, v3add(knee, [side === "L" ? 0.06 : -0.06, 0.04, 0.03]), 0.3, 0.7);
@@ -1848,15 +1888,17 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
   for (const sx of [-1, 1]) {
     const side: "L" | "R" = sx < 0 ? "L" : "R";
     const standing: V3 = [sx * 0.18, 0.07, -0.37];
-    const lifted: V3 = [sx * 0.20, 0.30, -0.25];
-    const landed: V3 = [sx * 0.34, 0.06, -0.52];
+    const lifted: V3 = [sx > 0 ? 0.10 : -0.20, 0.30, -0.25];
+    // The attacker cuts the corner and lands astride the leg on their side
+    // (+x): that leg ends long between their knees, the other knee up and wide.
+    const landed: V3 = sx > 0 ? [0.19, 0.06, -0.24] : [-0.48, 0.06, -0.52];
     const foot = fall < 0.5 ? mix3(standing, lifted, fall * 2) : mix3(lifted, landed, fall * 2 - 1);
-    u[legKey(side)] = legReach(u, T, side, foot, [sx * 0.30, 0.9, uz + 0.5]);
+    u[legKey(side)] = legReach(u, T, side, foot, [sx > 0 ? 0.18 - 0.16 * fallArc : -0.45, 0.9, uz + 0.5]);
   }
 
   // Attacker: drop the level with the back straight, shoot the lead knee to
   // the mat, drive through, finish on both knees over the hips.
-  w.pelvisX = 0.22 * shoot;
+  w.pelvisX = mix(0.22 * shoot, 0.12, ease((p - 0.8) / 0.2));
   w.pelvisY = mix(mix(0.86, 0.56, lvl), 0.36, drive) + 0.145 * shoot;
   const wz = mix(mix(0.37, 0.30, lvl), mix(-0.02, -0.74, fall), drive) + 0.20 * shoot;
   w.pelvisZ = wz;
@@ -1870,9 +1912,9 @@ export function computeTakedownPoses(tMs: number, shot = 0): ScenePoses {
     const lead = sx < 0;
     const stand: V3 = [sx * 0.17, 0.07, mix(lead ? 0.33 : 0.45, lead ? 0.24 : 0.52, lvl)];
     const shotFoot: V3 = lead ? [sx * 0.10, 0.05, wz + 0.34] : [sx * 0.24, 0.07, wz + 0.50];
-    const endFoot: V3 = [sx * 0.26, 0.05, wz + 0.36];
+    const endFoot: V3 = [lead ? -0.07 : 0.40, 0.05, wz + 0.36];
     const ankle = mix3(mix3(stand, shotFoot, drive), endFoot, fall);
-    const hint: V3 = [sx * 0.30, lead ? -0.2 : 0.2, wz - 0.6];
+    const hint: V3 = [mix(sx * 0.30, lead ? -0.07 : 0.42, fall), lead ? -0.2 : 0.2, wz - 0.6];
     w[legKey(side)] = legReach(w, B, side, ankle, hint, 0.4 * drive);
   }
   const sunk = 0.04 - lowestJointY(w, B);
@@ -2007,6 +2049,7 @@ export function computeStandingPoses(tMs: number, gap = 0.72, a: StandingSide = 
 // chest to chest; 0.3–0.75 = bridge and roll over that side, both bodies
 // turning about their own length; 1 = up on the knees inside their closed
 // guard.
+const UPA_ABREAST = 0.08;
 export function computeUpaPoses(tMs: number, roll = 0): ScenePoses {
   const r = clamp01(roll);
   const hug = ease(r / 0.3);
@@ -2024,8 +2067,7 @@ export function computeUpaPoses(tMs: number, roll = 0): ScenePoses {
 
   // Opponent: pulled down flat, rolled onto the back (a turn about the
   // spine is yaw once the body is lying along z), ending as a guard player.
-  u.pelvisX = X - 0.085 * orb;
-  u.pelvisY = mix(mix(0.39, 0.33, hug), 0.30, turn) + bridge * 0.10 - 0.095 * orb - 0.23 * over - 0.045 * hug * (1 - turn);
+  // (Their hips are placed from the escaper's, below: the pair turns as one.)
   const uz = mix(0.12, 0.16, turn) + 0.025 * orb;
   u.pelvisZ = topZ(uz);
   u.pelvisPitch = mix(mix(0.25, 1.25, hug), Math.PI / 2 + 0.30, turn);
@@ -2037,7 +2079,9 @@ export function computeUpaPoses(tMs: number, roll = 0): ScenePoses {
   // Escaper: bridge, roll with them (yaw about the spine), then push up to
   // a kneel between their legs.
   w.pelvisX = X + 0.23 * orb;
-  w.pelvisY = mix(0.12, 0.30, turn) + bridge * 0.14 + rise * 0.13 - 0.035 * orb + 0.115 * over;
+  // (Coming over the top they ride high: the opponent is underneath by then.)
+  w.pelvisY = mix(0.12, 0.30, turn) + bridge * 0.14 + rise * 0.13 - 0.035 * orb + 0.115 * over +
+    0.09 * Math.sin(Math.PI * clamp01((turn - 0.35) / 0.65));
   const wz = mix(0.0, -0.20, turn) + 0.015 * orb + 0.015 * over;
   w.pelvisZ = wz;
   w.pelvisPitch = mix(-Math.PI / 2 - 0.05, -0.30, rise);
@@ -2063,15 +2107,27 @@ export function computeUpaPoses(tMs: number, roll = 0): ScenePoses {
   const sunkW = 0.04 - lowestJointY(w, B);
   if (sunkW > 0) w.pelvisY += sunkW;
   const wf = computeBodyFrames(w, B);
+  // The opponent's hips ride round the escaper's as the pair turns: above at
+  // the start, alongside half-way, underneath at the end.
+  const apart = mix(mix(0.27, 0.20, hug), 0.22, turn) + UPA_ABREAST * orb;
+  u.pelvisX = wf.pelvisPos[0] - apart * Math.sin(Math.PI * turn);
+  u.pelvisY = wf.pelvisPos[1] + apart * Math.cos(Math.PI * turn);
   for (const side of ["L", "R"] as const) {
     const s0 = side === "R" ? 1 : -1; // top rig: R starts on +x
-    const s1 = -s0;
-    // Astride on the knees → legs locked behind the escaper's back.
-    const kneel: V3 = [s0 * 0.30, KNEE_ON_MAT, 0.24];
-    const kneelFoot: V3 = [s0 * 0.26, 0.05, -0.12];
-    const lockKnee: V3 = [X + s1 * 0.30, wf.pelvisPos[1] + 0.16, wz + 0.10];
-    const lockFoot: V3 = [X - s1 * 0.04, wf.pelvisPos[1] + 0.06, wz - 0.12];
-    u[legKey(side)] = legAim(u, T, side, mix3(kneel, lockKnee, turn), mix3(kneelFoot, lockFoot, turn), mix(0.6, 0.55, turn));
+    // Astride on the knees → legs locked behind the escaper's back. The legs
+    // stay astride the escaper's trunk all the way round: knee and foot are
+    // offsets from the escaper's hips, turned with the roll (the −x knee
+    // stays down as the pivot, the +x leg goes up and over).
+    const th = Math.PI * turn;
+    const about = (fx: number, fy: number, z: number): V3 => [
+      wf.pelvisPos[0] + fx * Math.cos(th) - fy * Math.sin(th),
+      wf.pelvisPos[1] + fx * Math.sin(th) + fy * Math.cos(th),
+      z,
+    ];
+    const lock = ease((turn - 0.5) / 0.5);
+    const knee = about(s0 * 0.30, mix(KNEE_ON_MAT - wf.pelvisPos[1], -0.16, turn), mix(0.24, wz + 0.10, turn));
+    const foot = about(mix(s0 * 0.26, -s0 * 0.04, lock), mix(0.05 - wf.pelvisPos[1], -0.06, turn), mix(-0.12, wz - 0.17, turn));
+    u[legKey(side)] = legAim(u, T, side, knee, foot, mix(0.6, 0.55, turn));
   }
   const sunkU = 0.04 - lowestJointY(u, T);
   if (sunkU > 0) u.pelvisY += sunkU;
@@ -2092,7 +2148,9 @@ export function computeUpaPoses(tMs: number, roll = 0): ScenePoses {
   for (const side of ["L", "R"] as const) {
     const s0 = side === "R" ? 1 : -1;
     const collar = v3add(wf2.torsoPos, m3MulV(wf2.torsoRot, [-s0 * 0.07, 0.42, 0.11]));
-    const matPost: V3 = [s0 * 0.34, 0.04, 0.72];
+    // The arm on the side they travel to is the trapped one: it stays hugged
+    // to the escaper's chest and cannot post.
+    const matPost: V3 = s0 > 0 ? collar : [s0 * 0.34, 0.04, 0.72];
     const guardGrip = v3add(wf2.torsoPos, m3MulV(wf2.torsoRot, [s0 * 0.08, 0.40, 0.12]));
     u[armKey(side)] = armReach(u, T, side, mix3(mix3(collar, matPost, hug), guardGrip, rise), 0.2, 0.8);
   }
@@ -2232,7 +2290,8 @@ export function computeXGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePoses
   u.torsoPitch = keyed(a, K, [0.40, 0.45, 0.35, 0.20]);
   u.headPitch = 0.3;
   // The leg on the shoulder, then carried up as the guard player rises.
-  const heldAnkle = keyed3(a, K, [[-0.34, 0.10, 0.16], [-0.34, 0.12, 0.14], [-0.14, 0.34, 0.02], [-0.02, 0.50, -0.22]]);
+  // (Sitting up, it is under the armpit beside the ribs — not through the trunk.)
+  const heldAnkle = keyed3(a, K, [[-0.34, 0.10, 0.16], [-0.34, 0.12, 0.14], [-0.30, 0.42, 0.04], [-0.02, 0.50, -0.22]]);
   u.legL = legReach(u, T, "L", heldAnkle, [-0.5, 0.6, uz + 0.5], 0);
   const farFoot = keyed3(a, K, [[0.34, 0.07, -0.24], [0.62, 0.28, -0.50], [1.02, 0.10, -0.88], [1.16, 0.08, -0.98]]);
   u.legR = legReach(u, T, "R", farFoot, [farFoot[0] * 1.1, 0.75, uz + 0.4], 0);
@@ -2847,7 +2906,7 @@ function kneelGuardPass(tMs: number, pass: number, lasso: boolean): ScenePoses {
   // Hands free of the sleeve grips and onto the knees.
   // then, once the legs are out of the way, the hip-side hand to the mat
   // past the far hip and the other toward the head.
-  u.armR = armReach(u, T, "R", keyed3(a, K, [guardSleeveR(lasso), v3add(wf.kneeL, [0, 0.04, 0]), [0.26, 0.04, 0.02]]), 0.1, keyed(a, K, [0.3, 0.9, 0.3]));
+  u.armR = armReach(u, T, "R", keyed3(a, K, [guardSleeveR(lasso), v3add(wf.kneeL, [0, 0.04, 0]), SIDE_HIP_HAND]), 0.1, keyed(a, K, [0.3, 0.9, 0.3]));
   u.armL = armReach(u, T, "L", keyed3(a, K, [guardSleeveL(), v3add(wf.kneeR, [0, 0.04, 0]), [0.05, 0.25, 0.50]]), 0.1, keyed(a, K, [0.3, 0.9, 0.9]));
   const uf = computeBodyFrames(u, T);
   // The guard player's hands lose the sleeves and come back to frame.
@@ -2976,7 +3035,7 @@ export function computeDlrGuardPoses(tMs: number, sweep = 0, pass = 0): ScenePos
       : keyed3(a, K, [sleeve, [-0.30, 0.50, uz + 0.35], [-0.32, 0.04, uz - 0.32], [-0.34, 0.04, uz - 0.30]]), 0.1, 0.3);
   u.armR = armReach(u, T, "R",
     passing
-      ? keyed3(a, K, [v3add(wf.kneeL, [0, 0.06, 0]), collar, [0.26, 0.04, 0.02]])
+      ? keyed3(a, K, [v3add(wf.kneeL, [0, 0.06, 0]), collar, SIDE_HIP_HAND])
       : keyed3(a, K, [v3add(wf.kneeL, [0, 0.06, 0]), [0.40, 0.50, uz + 0.35], [0.42, 0.04, uz - 0.32], [0.44, 0.04, uz - 0.30]]), 0.1, 0.3);
   const uf2 = computeBodyFrames(u, T);
 
@@ -3787,6 +3846,12 @@ function lookAt(ownPose: BodyPose, ownFrames: BodyFrames, targetWorld: V3): { pi
 
 export type ScenePoses = Readonly<{ bottom: BodyPose; top: BodyPose }>;
 
+// Where the hip-side hand of a side control plants: on the mat past the far
+// hip, at the waist — clear of the thigh that comes up from that hip.
+const SIDE_HIP_HAND: V3 = [0.26, 0.04, 0.02];
+// The elbow of that arm stays up and outside, over the pinned body.
+const SIDE_HIP_ELBOW: V3 = [0.50, 0.40, 0.05];
+
 // ---- Side control tableau --------------------------------------------------
 // Once the pass completes (GuardState SIDE_CONTROL) the bodies settle into the
 // recognisable side-control hold: the bottom player flat on their back, pinned;
@@ -3872,7 +3937,7 @@ function computeSideControlTopPose(nowMs: number, arrive = 1): BodyPose {
   const headSide: "L" | "R" = "L";
   const hipSide: "L" | "R" = headSide === "L" ? "R" : "L";
   const crossFace = armReach(pose, TOP_PLACEMENT, headSide, [0.14, 0.15, 0.64], 0, 1);
-  const hipBlock = armReach(pose, TOP_PLACEMENT, hipSide, [0.26, 0.04, 0.02], 0, 0.3);
+  const hipBlock = armReach(pose, TOP_PLACEMENT, hipSide, SIDE_HIP_HAND, 0, 0.3, SIDE_HIP_ELBOW);
   // Legs by world target too: hip-side knee tucked against the opponent's
   // hip, head-side leg sprawled back on the toes. Offsets ride the pelvis so
   // the shape holds while the body is still arriving.
@@ -3958,6 +4023,19 @@ function lockedLegsAround(b0: BodyPose, top: BodyFrames): { legL: LegPose; legR:
   return { legL: solve("L", 1), legR: solve("R", -1) };
 }
 
+// An opened closed guard frames on the opponent's hips where the hips actually
+// are: the sole on the front of the hip bone, the knee flared out and up. (The
+// canned unlocked directions are right for a centred pair only; once the guard
+// player's hips have moved off to one side they run a thigh through the
+// kneeling opponent's leg.)
+const FRAME_HIP_X = 0.10;    // each foot this far out from the opponent's midline
+const FRAME_HIP_FRONT = 0.16; // trunk half-depth + foot half-thickness
+function framedLegOn(b0: BodyPose, top: BodyFrames, side: "L" | "R", sx: number): LegPose {
+  const ankle = v3add(top.pelvisPos, m3MulV(top.pelvisRot, [sx * FRAME_HIP_X, 0.02, FRAME_HIP_FRONT]));
+  const hint: V3 = [b0.pelvisX + sx * 0.45, 1.20, b0.pelvisZ + 0.05];
+  return legReach(b0, BOTTOM_PLACEMENT, side, ankle, hint, -0.35);
+}
+
 function solveScenePoses(
   bottomIn: BottomPoseInput,
   topIn: TopPoseInput,
@@ -3990,12 +4068,26 @@ function solveScenePoses(
   // ride on the kneeling thighs, not half a metre away.
   const close = bottomIn.guard === "CLOSED" ? CLOSED_GUARD_CLOSENESS : 0;
   const tY = tBase.pelvisY - sink;
-  const t0: BodyPose = {
+  const tKneel: BodyPose = {
     ...tBase,
     torsoPitch: tBase.torsoPitch + fold,
     pelvisY: tY,
     pelvisZ: tBase.pelvisZ + close + fold * 0.12,
     ...topLegs(topIn, tY),
+  };
+  // Driving a pass through a closed guard, the passer has come up beside the
+  // guard player's hip: the trailing knee tucks in under their own hips (not
+  // under the body they are passing), and the guard player's legs are being
+  // thrown to the far side.
+  const passT = bottomIn.guard === "CLOSED" && topIn.passElapsedMs !== null ? clamp01(topIn.passElapsedMs / 400) : 0;
+  const passDir = topIn.weightLateral >= 0 ? 1 : -1;
+  const passIn: "L" | "R" = passDir > 0 ? "L" : "R";
+  const t0: BodyPose = passT === 0 ? tKneel : {
+    ...tKneel,
+    [legKey(passIn)]: lerpLeg(tKneel[legKey(passIn)],
+      legAim(tKneel, TOP_PLACEMENT, passIn,
+        [tKneel.pelvisX + passDir * 0.10, KNEE_ON_MAT, tKneel.pelvisZ + TOP_PLACEMENT.origin[2] - 0.06],
+        [tKneel.pelvisX + passDir * 0.10, 0.04, tKneel.pelvisZ + TOP_PLACEMENT.origin[2] - 0.42], 0.6), passT),
   };
 
   // 1. Defender hands plant on the attacker's torso-level anchors. (Cut
@@ -4010,7 +4102,44 @@ function solveScenePoses(
   const wrap =
     bottomIn.guard === "CLOSED" && !bottomIn.windowOpen &&
     bottomIn.leftFootState === "LOCKED" && bottomIn.rightFootState === "LOCKED";
-  const b1: BodyPose = wrap ? { ...b0, ...lockedLegsAround(b0, tFrames0) } : b0;
+  const bWrapped: BodyPose = wrap ? { ...b0, ...lockedLegsAround(b0, tFrames0) } : b0;
+  // (A window entry that reshapes a leg keeps its own shape.)
+  const entryLegs: WindowEntry =
+    bottomIn.windowOpen && bottomIn.windowTechnique != null ? windowEntry(bottomIn.windowTechnique) : {};
+  const frames = (state: string, taken: LegPose | undefined): boolean =>
+    bottomIn.guard === "CLOSED" && state === "UNLOCKED" && taken === undefined;
+  // Scissor entry: one shin across the belly (knee out past the far flank,
+  // foot hooked on the near hip), the other leg laid along the mat outside
+  // the knee it is about to chop.
+  const scissor = bottomIn.guard === "CLOSED" && bottomIn.windowOpen && bottomIn.windowTechnique === "SCISSOR_SWEEP";
+  // Omoplata entry: the hips have turned out; the near leg swings up outside
+  // the trapped shoulder (foot beside it, knee flared), the other foot frames
+  // on the hip.
+  const omoplata = bottomIn.guard === "CLOSED" && bottomIn.windowOpen && bottomIn.windowTechnique === "OMOPLATA";
+  const tp = tFrames0.pelvisPos;
+  // (The legs go first — they are out of the way before the passer arrives.)
+  const throwT = clamp01(passT * 2);
+  const thrown = (b: BodyPose): BodyPose => passT === 0 ? b : {
+    ...b,
+    [legKey(passDir > 0 ? "R" : "L")]: lerpLeg(b[legKey(passDir > 0 ? "R" : "L")],
+      legAim(b, BOTTOM_PLACEMENT, passDir > 0 ? "R" : "L", [-passDir * 0.40, 0.22, -0.28], [-passDir * 0.55, 0.06, -0.58]), throwT),
+    [legKey(passDir > 0 ? "L" : "R")]: lerpLeg(b[legKey(passDir > 0 ? "L" : "R")],
+      legAim(b, BOTTOM_PLACEMENT, passDir > 0 ? "L" : "R", [-passDir * 0.18, 0.30, -0.30], [-passDir * 0.36, 0.08, -0.60]), throwT),
+  };
+  const bLegs: BodyPose = scissor ? {
+    ...b0,
+    legR: legReach(b0, BOTTOM_PLACEMENT, "R", v3add(tp, [0.17, 0.05, 0.18]), v3add(tp, [-0.34, 0.16, 0.22]), -0.1),
+    legL: legReach(b0, BOTTOM_PLACEMENT, "L", [tFrames0.kneeR[0] + 0.17, 0.06, tFrames0.kneeR[2] - 0.34], [tFrames0.kneeR[0] + 0.60, 0.10, tFrames0.kneeR[2] + 0.10], 0.3),
+  } : omoplata ? {
+    ...b0,
+    legL: legReach(b0, BOTTOM_PLACEMENT, "L", v3add(tFrames0.shoulderR, [0.13, 0.06, -0.02]), [b0.pelvisX + 0.70, 0.60, b0.pelvisZ + 0.10], 0.3),
+    legR: framedLegOn(b0, tFrames0, "R", -1),
+  } : {
+    ...bWrapped,
+    ...(frames(bottomIn.leftFootState, entryLegs.legL) ? { legL: framedLegOn(b0, tFrames0, "L", 1) } : {}),
+    ...(frames(bottomIn.rightFootState, entryLegs.legR) ? { legR: framedLegOn(b0, tFrames0, "R", -1) } : {}),
+  };
+  const b1 = thrown(bLegs);
   const bFrames0 = computeBodyFrames(b1, BOTTOM_PLACEMENT);
 
   const topArmL =
